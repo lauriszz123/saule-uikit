@@ -14,6 +14,7 @@ from layout.Stacks import *
 from layout.ZStack import *
 from scrolling.Controller import *
 from scrolling.ScrollBar import *
+from painting.LazyView import *
 
 -- ============================================================================
 -- Scroll views
@@ -119,6 +120,11 @@ end
 --
 -- Nothing about it is stateful from the outside: the offset lives in element
 -- scratch, so it survives rebuilds without a `State` object.
+--
+-- The content is kept as a picture (`LazyView`), so that a scroll step is
+-- the same picture drawn somewhere else rather than every row drawn again.
+-- `lazy: false` for content that changes on nearly every frame, where the
+-- picture would only be drawn again each time.
 export class ScrollView extends View
 	child: View?
 	axis: ScrollAxis
@@ -131,6 +137,9 @@ export class ScrollView extends View
 	showBar: boolean
 	barColor: Color?
 
+	-- Keep the content as a picture.
+	lazy: boolean
+
 	fn init(
 		child: View? = nil,
 		axis: ScrollAxis = ScrollAxis.Vertical,
@@ -138,6 +147,7 @@ export class ScrollView extends View
 		step: float = 48.0,
 		showBar: boolean = true,
 		barColor: Color? = nil,
+		lazy: boolean = true,
 		key: string? = nil,
 		content: Action? = nil
 	)
@@ -149,6 +159,7 @@ export class ScrollView extends View
 		self.step = step
 		self.showBar = showBar
 		self.barColor = barColor
+		self.lazy = lazy
 	end
 
 	-- It has a tick to run: see `View.ticks`.
@@ -199,7 +210,13 @@ export class ScrollView extends View
 
 		local vertical: boolean = self.axis == ScrollAxis.Vertical
 
-		local viewport: View = Viewport(child: self.child, axis: self.axis, controller: controller)
+		local content: View? = self.child
+
+		if self.lazy and content != nil then
+			content = LazyView(child: content)
+		end
+
+		local viewport: View = Viewport(child: content, axis: self.axis, controller: controller)
 
 		if self.showBar then
 			viewport = ZStack(

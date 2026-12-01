@@ -68,6 +68,13 @@ class LazyBuilt
 
 	-- The cell last brought into view because the list asked (`reveal`).
 	revealed: integer
+	-- How many times everything had been built anew when the cells were
+	-- made (`Element.remakes`).
+	look: integer
+	-- How many times the cells were made anew for a new list: part of a
+	-- cell's key where there are no stamps, so that a cell made again is
+	-- a new cell (see `LazyBody.damagesWhenBuilt`).
+	made: integer
 
 	fn init()
 		self.maker = nil
@@ -77,6 +84,8 @@ class LazyBuilt
 		self.last = 0
 		self.columns = 1
 		self.revealed = 0
+		self.made = 0
+		self.look = 0
 	end
 end
 
@@ -269,13 +278,18 @@ export class LazyBody extends View
 		return fit
 	end
 
-	-- The rows that show, from 0: the first and the last.
+	-- The rows that show, from 0: the first and the last. Those the wheel
+	-- is gliding to as well, from where it is: they are built as the glide
+	-- starts, all at once, and not a few at a time in frames that should
+	-- each only move the list.
 	local fn rowsShown(columns: integer, height: float) -> (integer, integer)
 		local pitch: float = self.cellHeight + self.runSpacing
 		local rows: integer = (self.count + columns - 1) / columns
-		local top: float = self.controller.offset - self.insets.top
+		local nearer: float = Math.min(self.controller.offset, self.controller.target)
+		local farther: float = Math.max(self.controller.offset, self.controller.target)
+		local top: float = nearer - self.insets.top
 		local first: integer = Math.floor(top / pitch)
-		local last: integer = Math.floor((top + height) / pitch)
+		local last: integer = Math.floor((farther - self.insets.top + height) / pitch)
 
 		if first < 0 then
 			first = 0
@@ -299,6 +313,13 @@ export class LazyBody extends View
 		data.scratch.lazy = made
 
 		return made
+	end
+
+	-- Building again only adds the rows that came into reach and lets go
+	-- of those that left, each a row of its own: layout marks those, and
+	-- the rest of a kept picture of the list is as it was.
+	fn damagesWhenBuilt() -> boolean
+		return false
 	end
 
 	-- Scrolling moves the offset without building anything
@@ -366,6 +387,18 @@ export class LazyBody extends View
 		-- its stamps say are as they were.
 		local same: boolean = built.maker == self
 		local stamp: (fn(integer) -> string)? = self.stamp
+
+		-- Everything was built anew (the app's colours changed, say): made
+		-- again, every one.
+		if built.look != Element.remakes then
+			built.look = Element.remakes
+			built.cells = {}
+			built.made = built.made + 1
+		end
+
+		if not same and stamp == nil then
+			built.made = built.made + 1
+		end
 		local cells: table<integer, View> = {}
 		local stamps: table<integer, string> = {}
 		local children: table<View> = {}
@@ -386,8 +419,18 @@ export class LazyBody extends View
 
 			if cell == nil then
 				local shown: View = make(i)
+				local key: string = shown.key ?? ("cell#" .. i)
 
-				cell = LazyCell(shown, shown.key ?? ("cell#" .. i))
+				-- A row made again for what it shows has a key of its own,
+				-- so it is a new row to layout, which marks its box to be
+				-- drawn again (see `damagesWhenBuilt`).
+				if said != nil then
+					key = key .. "|" .. said!
+				else
+					key = key .. "@" .. built.made
+				end
+
+				cell = LazyCell(shown, key)
 			end
 
 			cells[i] = cell!

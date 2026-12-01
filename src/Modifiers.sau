@@ -2,6 +2,7 @@ from core.Geometry import *
 from core.Color import *
 from framework.Framework import *
 from painting.Paint import *
+from painting.LazyView import *
 from gestures.Gesture import *
 from layout.Boxes import *
 from layout.Stacks import *
@@ -65,6 +66,10 @@ export class UIKitModifiers implements ViewModifiers
 
 	fn opacity(child: View, value: float) -> View
 		return Opacity(value, child)
+	end
+
+	fn lazy(child: View, bleed: float) -> View
+		return LazyView(child, bleed)
 	end
 
 	-- One entry point for both buttons: the pointer system routes them the

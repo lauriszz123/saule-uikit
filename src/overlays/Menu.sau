@@ -93,7 +93,7 @@ export fn showMenu(
 								child: Box(
 									color: Colors.surfaceLight,
 									border: Colors.border,
-									radius: 8.0,
+									radius: Colors.corner(8.0),
 									padding: EdgeInsets.all(6.0),
 									child: VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, children: rows)
 								)
@@ -167,7 +167,7 @@ export class MenuRow extends View
 
 		local row: View = Box(
 			color: fill,
-			radius: 4.0,
+			radius: Colors.corner(4.0),
 			padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
 			alignment: Alignment.centerLeft(),
 			child: Text(self.item.label, style: TextStyle(color: label))

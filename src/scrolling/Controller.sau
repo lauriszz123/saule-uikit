@@ -55,6 +55,9 @@ export class ScrollController
 	viewport: Element?
 	local glide: Tracker
 
+	-- The most of a glide one frame moves on, in seconds (see `settle`).
+	static longestStep: float = 1.0 / 30.0
+
 	fn init(offset: float = 0.0)
 		self.offset = offset
 		self.target = offset
@@ -92,8 +95,13 @@ export class ScrollController
 
 	-- Advance a running glide. True when the offset moved, which is the signal
 	-- the scroll view uses to lay itself out again.
+	--
+	-- A frame that took long (rows coming into reach built, on a slow
+	-- machine) moves the glide on by `ScrollController.longestStep` at
+	-- most: timed by the clock alone, the frame after it showed the glide
+	-- all but over, and the list stood still and then jumped.
 	fn settle(dt: float) -> boolean
-		if not self.glide.step(dt) then
+		if not self.glide.step(Math.min(dt, ScrollController.longestStep)) then
 			return false
 		end
 
@@ -173,7 +181,7 @@ export class ScrollController
 		end
 
 		viewport!.markNeedsLayout()
-		Repaint.request()
+		viewport!.markNeedsPaint()
 
 		return true
 	end

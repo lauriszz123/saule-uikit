@@ -73,7 +73,20 @@ export class TextStyle
 	-- width, for code and for columns that must line up.
 	face: string?
 
+	-- The font this style last bound, and the scale and system face it was
+	-- bound for: what `applyFont` hands the engine again while neither has
+	-- changed, without working out its key (a text is measured and drawn
+	-- with it several times a frame).
+	local bound: Font?
+	local boundScale: float
+	local boundFace: string?
+
 	static local fonts: table<string, Font> = {}
+
+	-- The system's typeface, for every style without one of its own: a
+	-- font file's path, or nil for the engine's. A desktop sets it from
+	-- what its settings chose; a program on its own leaves it.
+	static systemFace: string? = nil
 
 	-- Where systems keep a fixed-width face, in the order tried.
 	static local fixedFaces: table<string> = {
@@ -96,6 +109,9 @@ export class TextStyle
 		self.color = color ?? Colors.text
 		self.size = size
 		self.face = face
+		self.bound = nil
+		self.boundScale = 0.0
+		self.boundFace = nil
 	end
 
 	fn withColor(color: Color) -> TextStyle
@@ -148,8 +164,16 @@ export class TextStyle
 		-- Rasterize at the *physical* size: a glyph built at 13px and then
 		-- magnified by the root transform is blurry, and type is the one thing
 		-- that shows it immediately.
+		local face: string? = self.face ?? TextStyle.systemFace
+		local bound: Font? = self.bound
+
+		if bound != nil and self.boundScale == scale and self.boundFace == face then
+			Graphics.setFont(bound!)
+
+			return
+		end
+
 		local physical: float = size! * scale
-		local face: string? = self.face
 		local key: string = String.format("%.2f", physical) .. (face ?? "")
 		local cached = fonts[key]
 
@@ -167,10 +191,13 @@ export class TextStyle
 			end
 
 			fonts[key] = created
-			Graphics.setFont(created)
-		else
-			Graphics.setFont(cached!)
+			cached = created
 		end
+
+		self.bound = cached
+		self.boundScale = scale
+		self.boundFace = face
+		Graphics.setFont(cached!)
 	end
 
 	-- Font *and* colour — what `paint` wants.

@@ -1,0 +1,559 @@
+from shine import Graphics, Timer
+from core.Geometry import *
+from framework.Framework import *
+from framework.Diagnostics import *
+
+-- ============================================================================
+-- LazyView
+-- ============================================================================
+
+-- A view that keeps a picture of what it painted, and shows the picture
+-- again for as long as nothing in it has changed.
+--
+--     LazyView(child: sidebar)
+--     page.lazy()
+--
+-- Drawing a part of a window again, frame after frame, costs every shape and
+-- every line of text in it, when all that changed was somewhere else: a row
+-- hovered in another part, a list scrolled past it. Kept, the part is one
+-- picture drawn, whatever is in it.
+--
+-- It is drawn again when something in it changes, which the framework tells
+-- it: a rebuild below it, a layout that ran there, or a view's own
+-- `el.markNeedsPaint()`. Views that animate inside `paint` off the clock
+-- (a caret, a busy bar) say so through `Repaint`, and the picture is drawn
+-- again when they asked to be. A `Repaint.request()` made outside painting,
+-- with no element to it, has every kept picture drawn again: always right,
+-- never cheap.
+--
+-- Moving the view does not make the picture out of date: a scrolled list in
+-- a `LazyView` is the same picture, drawn further up. Inside a scroll view,
+-- only the part in sight is drawn into the picture, with as much again
+-- either side, so that scrolling a little is still the same picture.
+--
+-- What it costs is memory: a picture the size of the view, four bytes a
+-- pixel (and again on the graphics chip). Keep parts that are seen often and
+-- change rarely: a sidebar, a page, a panel, a window's contents. A view
+-- larger than `LazyView.largest` on either side is not kept, only drawn.
+--
+-- What is painted outside the view's own box (a shadow round it, a focus
+-- ring past its edge) is cut off at `bleed` past it. Something that reads
+-- back what is under it (`Backdrop`) cannot be kept in a picture.
+export class LazyView extends SingleChildView
+	bleed: float
+
+	-- The most pixels a kept picture has on either side: what the graphics
+	-- chips this runs on take as a texture.
+	static largest: integer = 2048
+
+	-- How many pictures were drawn whole, how many in part, and how many
+	-- shown again as they were, since the last `reset`: what tells whether
+	-- keeping one is worth it.
+	-- Whether pictures are kept at all: not where `SAULE_LAZY` is `0`,
+	-- for telling whether something wrong on the screen is a kept
+	-- picture's. Read the first time it is asked.
+	static local asked: boolean = false
+	static local enabled: boolean = true
+
+	static drawn: integer = 0
+	static parts: integer = 0
+	static reused: integer = 0
+
+	fn init(child: View? = nil, bleed: float = 0.0, key: string? = nil)
+		self.super(child, key)
+
+		self.bleed = bleed
+	end
+
+	fn keepsPicture() -> boolean
+		return true
+	end
+
+	-- Built again from above, the picture is out of date as a whole,
+	-- unless what is in it marks what it changes itself (a lazy list).
+	fn staleWhenBuilt() -> boolean
+		local child: View? = self.child
+
+		return child == nil or child!.damagesWhenBuilt()
+	end
+
+	static fn reset() -> nil
+		LazyView.drawn = 0
+		LazyView.parts = 0
+		LazyView.reused = 0
+	end
+
+	-- Whether what was drawn is kept at all (see `enabled`): a blur
+	-- behind a panel (`Backdrop`) asks too.
+	static fn keeping() -> boolean
+		if not LazyView.asked then
+			LazyView.asked = true
+			LazyView.enabled = Os.getenv("SAULE_LAZY") != "0"
+		end
+
+		return LazyView.enabled
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		if not LazyView.keeping() then
+			el.takeNeedsPaint()
+			el.paintChildren(x, y)
+
+			return
+		end
+
+		local density: float = Display.scale()
+		local bleed: float = self.bleed
+
+		-- The picture's box, in the screen's pixels: whole ones, so that the
+		-- picture lands on them exactly as the shapes in it would have.
+		local left: float = Math.floor((x - bleed) * density) as float
+		local top: float = Math.floor((y - bleed) * density) as float
+		local width: integer = Math.ceil((x + el.size.width + bleed) * density - left)
+		local height: integer = Math.ceil((y + el.size.height + bleed) * density - top)
+
+		if width <= 0 or height <= 0 then
+			return
+		end
+
+		-- The picture is at most `largest` each way: of a view taller than
+		-- that (a long list) it is a window onto the part in sight, which
+		-- moves when what is seen goes past its edge.
+		local pictureWidth: integer = Math.min(width, LazyView.largest)
+		local pictureHeight: integer = Math.min(height, LazyView.largest)
+
+		-- Where the box would be drawn now, against where it was: the
+		-- picture moves with the view, but only by whole pixels.
+		local fx: float = (x - bleed) * density - left
+		local fy: float = (y - bleed) * density - top
+
+		-- The part that can be seen, in the picture's pixels.
+		local seenLeft: float = 0.0
+		local seenTop: float = 0.0
+		local seenRight: float = width as float
+		local seenBottom: float = height as float
+
+		if PaintClip.active then
+			seenLeft = Math.max(seenLeft, PaintClip.left * density - left)
+			seenTop = Math.max(seenTop, PaintClip.top * density - top)
+			seenRight = Math.min(seenRight, PaintClip.right * density - left)
+			seenBottom = Math.min(seenBottom, PaintClip.bottom * density - top)
+		end
+
+		-- Nothing of it in sight: whatever changed is still to be drawn,
+		-- and stays marked until it is.
+		if seenRight <= seenLeft or seenBottom <= seenTop then
+			return
+		end
+
+		-- The part out of date, if only a part is, in the picture's pixels.
+		local damaged: boolean = el.damaged
+		local damageLeft: float = Math.floor((x + el.damageLeft) * density - left) as float
+		local damageTop: float = Math.floor((y + el.damageTop) * density - top) as float
+		local damageRight: float = Math.ceil((x + el.damageRight) * density - left) as float
+		local damageBottom: float = Math.ceil((y + el.damageBottom) * density - top) as float
+		local whole: boolean = el.takeNeedsPaint()
+
+		local scratch: table = el.data.scratch
+		local canvas: Canvas? = scratch.lazyCanvas as Canvas
+		local size: string = pictureWidth .. "x" .. pictureHeight
+		local originX: float = scratch.lazyOriginX as float ?? 0.0
+		local originY: float = scratch.lazyOriginY as float ?? 0.0
+
+		-- What was drawn last time: the part of the picture that is right,
+		-- given it is the same size, in the same place between pixels, and
+		-- nothing has asked for everything to be drawn again.
+		local same: boolean = canvas != nil
+			and scratch.lazySize == size
+			and scratch.lazyFx == fx
+			and scratch.lazyFy == fy
+			and scratch.lazyEverything == Repaint.everything
+			and scratch.lazyAgain != true
+		local keptLeft: float = scratch.lazyLeft as float ?? 0.0
+		local keptTop: float = scratch.lazyTop as float ?? 0.0
+		local keptRight: float = scratch.lazyRight as float ?? 0.0
+		local keptBottom: float = scratch.lazyBottom as float ?? 0.0
+		local at: float = scratch.lazyAt as float ?? -1.0
+
+		-- What the views in it asked to be drawn again at must not have
+		-- come.
+		if same and at >= 0.0 and Timer.getTime() >= at then
+			same = false
+		end
+
+		-- And all that is seen has to be in it.
+		local kept: boolean = same
+			and keptLeft <= seenLeft
+			and keptTop <= seenTop
+			and keptRight >= seenRight
+			and keptBottom >= seenBottom
+
+		-- Scrolled past what it holds, the picture is drawn again for
+		-- where the view is now; what it held and still holds is moved,
+		-- not drawn (`LazyView.moveOn`).
+		if not kept and not whole and same and self.moveOn(el, canvas!, x, y, left, top, width, height, pictureWidth, pictureHeight, seenLeft, seenTop, seenRight, seenBottom, damaged, damageTop, damageBottom) then
+			canvas = scratch.lazyCanvas as Canvas
+			originX = scratch.lazyOriginX as float ?? 0.0
+			originY = scratch.lazyOriginY as float ?? 0.0
+			LazyView.parts = LazyView.parts + 1
+		elseif not kept or whole then
+			if canvas == nil or scratch.lazySize != size then
+				canvas = Graphics.newCanvas(pictureWidth, pictureHeight)
+				scratch.lazyCanvas = canvas
+				scratch.lazySize = size
+			end
+
+			-- As much again as is seen, either side, within the view and
+			-- within what the picture can hold.
+			local across: float = seenRight - seenLeft
+			local down: float = seenBottom - seenTop
+			local l: float, r: float = LazyView.span(seenLeft, seenRight, across, width, pictureWidth)
+			local t: float, b: float = LazyView.span(seenTop, seenBottom, down, height, pictureHeight)
+
+			-- Where the picture's corner is in the view: the start of what it
+			-- holds, unless all of the view fits.
+			originX = 0.0
+			originY = 0.0
+			if width > pictureWidth then
+				originX = l
+			end
+			if height > pictureHeight then
+				originY = t
+			end
+			scratch.lazyOriginX = originX
+			scratch.lazyOriginY = originY
+
+			self.draw(el, canvas!, x, y, left, top, originX, originY, l, t, r, b, true, -1.0)
+
+			scratch.lazyFx = fx
+			scratch.lazyFy = fy
+			scratch.lazyEverything = Repaint.everything
+			scratch.lazyLeft = l
+			scratch.lazyTop = t
+			scratch.lazyRight = r
+			scratch.lazyBottom = b
+			LazyView.drawn = LazyView.drawn + 1
+		elseif damaged then
+			-- Only what changed, within what is kept.
+			local l: float = Math.max(damageLeft, keptLeft)
+			local t: float = Math.max(damageTop, keptTop)
+			local r: float = Math.min(damageRight, keptRight)
+			local b: float = Math.min(damageBottom, keptBottom)
+
+			-- A change much larger than what is seen (all of a long text,
+			-- say) is drawn only where it is seen, and the rest of what
+			-- was kept is let go of: drawing more than is seen is only
+			-- worth it for the next few scroll steps.
+			local seenL: float = Math.max(Math.floor(seenLeft) as float, keptLeft)
+			local seenT: float = Math.max(Math.floor(seenTop) as float, keptTop)
+			local seenR: float = Math.min(Math.ceil(seenRight) as float, keptRight)
+			local seenB: float = Math.min(Math.ceil(seenBottom) as float, keptBottom)
+
+			if (r - l) * (b - t) > 1.5 * (seenR - seenL) * (seenB - seenT) then
+				l = Math.max(l, seenL)
+				t = Math.max(t, seenT)
+				r = Math.min(r, seenR)
+				b = Math.min(b, seenB)
+				scratch.lazyLeft = seenL
+				scratch.lazyTop = seenT
+				scratch.lazyRight = seenR
+				scratch.lazyBottom = seenB
+			end
+
+			if r > l and b > t then
+				self.draw(el, canvas!, x, y, left, top, originX, originY, l, t, r, b, false, at)
+				LazyView.parts = LazyView.parts + 1
+			elseif at >= 0.0 then
+				Repaint.requestAt(at)
+			end
+		else
+			-- Still to come: the frame loop has to come back for it.
+			if at >= 0.0 then
+				Repaint.requestAt(at)
+			end
+
+			LazyView.reused = LazyView.reused + 1
+		end
+
+		-- Its pixels are already weighed by their alpha (they were drawn over
+		-- nothing), so they go over what is behind as they are.
+		local mode: string = Graphics.getBlendMode()
+		local back: float = 1.0 / density
+
+		Graphics.setBlendMode("premultiplied")
+		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+		Graphics.draw(canvas!, (left + originX) * back, (top + originY) * back, 0.0, back, back)
+		Graphics.setBlendMode(mode)
+	end
+
+	-- From `seenStart` to `seenEnd` along one side of a view `whole` long,
+	-- with `more` either side where there is room: no more than `most`
+	-- in all, kept round what is seen, and inside the view.
+	static fn span(seenStart: float, seenEnd: float, more: float, whole: integer, most: integer) -> (float, float)
+		local start: float = Math.max(0.0, Math.floor(seenStart - more) as float)
+		local stop: float = Math.min(whole as float, Math.ceil(seenEnd + more) as float)
+
+		if stop - start > (most as float) then
+			local middle: float = (seenStart + seenEnd) / 2.0
+			start = Math.max(0.0, Math.floor(middle - (most as float) / 2.0) as float)
+			stop = start + (most as float)
+
+			if stop > (whole as float) then
+				stop = whole as float
+				start = stop - (most as float)
+			end
+		end
+
+		return start, stop
+	end
+
+	-- The picture for a view scrolled up or down past what it holds: what
+	-- it held that is still wanted is moved to where it now goes, and only
+	-- the band that was not in it is drawn (with what changed in the
+	-- part kept, `damaged`). A long list then costs a scroll step the rows
+	-- that came into sight, where it cost every row in the picture, three
+	-- times what is seen, each time the edge was passed. False where this
+	-- is not that (the view moved sideways, or little of the picture is
+	-- still wanted): it is all drawn again then.
+	local fn moveOn(
+		el: Element,
+		canvas: Canvas,
+		x: float,
+		y: float,
+		left: float,
+		top: float,
+		width: integer,
+		height: integer,
+		pictureWidth: integer,
+		pictureHeight: integer,
+		seenLeft: float,
+		seenTop: float,
+		seenRight: float,
+		seenBottom: float,
+		damaged: boolean,
+		damageTop: float,
+		damageBottom: float
+	) -> boolean
+		local scratch: table = el.data.scratch
+		local keptLeft: float = scratch.lazyLeft as float ?? 0.0
+		local keptTop: float = scratch.lazyTop as float ?? 0.0
+		local keptRight: float = scratch.lazyRight as float ?? 0.0
+		local keptBottom: float = scratch.lazyBottom as float ?? 0.0
+		local wasX: float = scratch.lazyOriginX as float ?? 0.0
+		local wasY: float = scratch.lazyOriginY as float ?? 0.0
+
+		-- What the picture is to hold now, as drawing it all would have it.
+		local l: float, r: float = LazyView.span(seenLeft, seenRight, seenRight - seenLeft, width, pictureWidth)
+		local t: float, b: float = LazyView.span(seenTop, seenBottom, seenBottom - seenTop, height, pictureHeight)
+		local originX: float = 0.0
+		local originY: float = 0.0
+
+		if width > pictureWidth then
+			originX = l
+		end
+
+		if height > pictureHeight then
+			originY = t
+		end
+
+		-- Up and down only, and with most of it still wanted.
+		if l != keptLeft or r != keptRight or originX != wasX then
+			return false
+		end
+
+		local stillTop: float = Math.max(t, keptTop)
+		local stillBottom: float = Math.min(b, keptBottom)
+
+		if (stillBottom - stillTop) * 2.0 < b - t then
+			return false
+		end
+
+		-- The band to draw: above what is still wanted, or below it.
+		local bandTop: float = stillBottom
+		local bandBottom: float = stillBottom
+
+		if t < stillTop and b > stillBottom then
+			return false
+		elseif t < stillTop then
+			bandTop = t
+			bandBottom = stillTop
+		elseif b > stillBottom then
+			bandTop = stillBottom
+			bandBottom = b
+		end
+
+		-- What changed in the part kept goes with it.
+		if damaged then
+			local changedTop: float = Math.max(damageTop, t)
+			local changedBottom: float = Math.min(damageBottom, b)
+
+			if changedBottom > changedTop then
+				if bandBottom <= bandTop then
+					bandTop = changedTop
+					bandBottom = changedBottom
+				else
+					bandTop = Math.min(bandTop, changedTop)
+					bandBottom = Math.max(bandBottom, changedBottom)
+				end
+			end
+		end
+
+		-- The picture's pixels moved, where its corner did: into the spare
+		-- picture, which becomes this one.
+		if originY != wasY then
+			local spare: Canvas? = scratch.lazySpare as Canvas
+
+			if spare == nil or spare!.getWidth() != canvas.getWidth() or spare!.getHeight() != canvas.getHeight() then
+				spare = Graphics.newCanvas(canvas.getWidth(), canvas.getHeight())
+			end
+
+			local target: Canvas? = Graphics.getCanvas()
+			local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+			local mode: string = Graphics.getBlendMode()
+
+			Graphics.setCanvas(spare!)
+			Graphics.push()
+			Graphics.origin()
+			Graphics.setScissor()
+			Graphics.clear(0.0, 0.0, 0.0, 0.0)
+			-- Its pixels already weighed by their alpha, onto nothing: as
+			-- they are.
+			Graphics.setBlendMode("premultiplied")
+			Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+			Graphics.draw(canvas, wasX - originX, wasY - originY)
+			Graphics.pop()
+
+			if target != nil then
+				Graphics.setCanvas(target!)
+			else
+				Graphics.setCanvas()
+			end
+
+			Graphics.setScissor(sx, sy, sw, sh)
+			Graphics.setBlendMode(mode)
+
+			scratch.lazySpare = canvas
+			scratch.lazyCanvas = spare!
+		end
+
+		scratch.lazyOriginX = originX
+		scratch.lazyOriginY = originY
+		scratch.lazyLeft = l
+		scratch.lazyTop = t
+		scratch.lazyRight = r
+		scratch.lazyBottom = b
+
+		if bandBottom > bandTop then
+			local at: float = scratch.lazyAt as float ?? -1.0
+			local now: Canvas? = scratch.lazyCanvas as Canvas
+			self.draw(el, now!, x, y, left, top, originX, originY, l, bandTop, r, bandBottom, false, at)
+		end
+
+		return true
+	end
+
+	-- Draw the view into `canvas` from (`l`, `t`) to (`r`, `b`) of its
+	-- pixels, `left` and `top` where the picture's corner is on the screen.
+	-- `fresh`: the rest of the picture is cleared too; otherwise what is
+	-- there stays, and `at` is when what it shows asked to be drawn again.
+	local fn draw(
+		el: Element,
+		canvas: Canvas,
+		x: float,
+		y: float,
+		left: float,
+		top: float,
+		originX: float,
+		originY: float,
+		l: float,
+		t: float,
+		r: float,
+		b: float,
+		fresh: boolean,
+		at: float
+	) -> nil
+		local scratch: table = el.data.scratch
+		local density: float = Display.scale()
+		local back: float = 1.0 / density
+		local target: Canvas? = Graphics.getCanvas()
+		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+		local mode: string = Graphics.getBlendMode()
+
+		local active: boolean = PaintClip.active
+		local clipLeft: float = PaintClip.left
+		local clipTop: float = PaintClip.top
+		local clipRight: float = PaintClip.right
+		local clipBottom: float = PaintClip.bottom
+
+		-- What the views inside ask of the frame loop while they are drawn
+		-- is theirs: kept apart from what was asked before, and put with it
+		-- after.
+		local outerNext: boolean = Repaint.askedNext()
+		local outerAt: float = Repaint.askedAt()
+		Repaint.setAsked(false, -1.0)
+
+		Graphics.setCanvas(canvas)
+		Graphics.push()
+		Graphics.origin()
+
+		-- The picture holds the view from (`originX`, `originY`) on.
+		local cl: float = l - originX
+		local ct: float = t - originY
+
+		if fresh then
+			Graphics.setScissor()
+			Graphics.clear(0.0, 0.0, 0.0, 0.0)
+			Graphics.setScissor(cl, ct, r - l, b - t)
+		else
+			-- Cleared through the clip: on a graphics chip a clear is the
+			-- chip's own, where a rectangle drawn to replace what is there
+			-- is not, and had the whole picture read back to the processor
+			-- and sent up again for every part drawn.
+			Graphics.setScissor(cl, ct, r - l, b - t)
+			Graphics.clear(0.0, 0.0, 0.0, 0.0)
+		end
+
+		Graphics.translate(-(left + originX), -(top + originY))
+		Graphics.scale(density, density)
+
+		-- Only what goes into the picture is painted, and what is near
+		-- enough to draw into it.
+		local m: float = Element.paintMargin
+		PaintClip.restore(
+			true,
+			(left + l) * back - m,
+			(top + t) * back - m,
+			(left + r) * back + m,
+			(top + b) * back + m
+		)
+		el.paintChildren(x, y)
+
+		Graphics.pop()
+
+		if target != nil then
+			Graphics.setCanvas(target!)
+		else
+			Graphics.setCanvas()
+		end
+
+		Graphics.setScissor(sx, sy, sw, sh)
+		Graphics.setBlendMode(mode)
+		PaintClip.restore(active, clipLeft, clipTop, clipRight, clipBottom)
+
+		local next: boolean = Repaint.askedNext()
+		local asked: float = Repaint.askedAt()
+
+		if asked < 0.0 or (at >= 0.0 and at < asked) then
+			asked = at
+		end
+
+		scratch.lazyAgain = next
+		scratch.lazyAt = asked
+
+		if outerAt >= 0.0 and (asked < 0.0 or outerAt < asked) then
+			asked = outerAt
+		end
+
+		Repaint.setAsked(outerNext or next, asked)
+	end
+end

@@ -62,14 +62,322 @@ end
 -- itself off the wall clock — a blinking caret, an indeterminate progress bar —
 -- and nothing marks those dirty. They call `request` while painting, and that
 -- is what brings the next frame around.
+--
+-- Kept pictures (`LazyView`) are told what changed by the element that
+-- changed (`Element.markNeedsPaint`). A request made here while the tree is
+-- being painted is one a kept picture finds out about itself, from what the
+-- views inside it asked while it was being drawn. One made at any other time
+-- names nothing, so nothing kept can be trusted: every kept picture is drawn
+-- again.
 export class Repaint
 	static local requested: boolean = false
 	static local deadline: float = -1.0
+
+	-- The earliest moment a `requestAt` made outside painting is for, when
+	-- every kept picture has to be drawn again.
+	static local blindDeadline: float = -1.0
+
+	-- The same two, for changes already marked on their elements
+	-- (`Element.markNeedsPaint`, `markNeedsPaintAt`): kept apart from what
+	-- a kept picture takes as asked of it while it is drawn.
+	static local markedNext: boolean = false
+	static local markedDeadline: float = -1.0
+
+	-- Whether the tree is being painted now: the frame loop says.
+	static painting: boolean = false
+
+	-- Counts the requests that named nothing; a kept picture drawn under an
+	-- earlier count is out of date.
+	static everything: integer = 0
+
+	-- What has changed on the window since it was last painted, in its
+	-- logical coordinates: boxes, four numbers each, or all of it. Only
+	-- kept while somebody reads it (`listening`, which a `Backdrop` sets):
+	-- elements report their changes up to here (`Element.markNeedsPaint`
+	-- and the rest), and a request that names nothing is all of it.
+	static listening: boolean = false
+	static local changes: table<float> = {}
+	static local everywhere: boolean = true
+
+	-- Changes made while the window is being painted, which that painting
+	-- has not drawn: the next frame's.
+	static local later: table<float> = {}
+
+	-- The panels that blur what is under them (`Backdrop`): where they
+	-- were, four numbers each. A change under one is drawn again with all
+	-- of the panel, whose blur reaches across it.
+	static local panels: table<float> = {}
+	static local panelsSeen: table<float> = {}
+
+	-- Whether this frame is painting only what changed (`region`), and how
+	-- many frames were painted whole.
+	static partial: boolean = false
+	static wholeFrames: integer = 0
+
+	-- Why the last frame `region` was asked about is painted whole.
+	static whole: string = ""
+
+	-- What `region` worked out: the box to paint, in logical coordinates.
+	static regionLeft: float = 0.0
+	static regionTop: float = 0.0
+	static regionRight: float = 0.0
+	static regionBottom: float = 0.0
+
+	-- How many times the window has been painted.
+	static frame: integer = 0
 
 	-- Repaint on the very next frame. For something that moves continuously,
 	-- like an indeterminate progress bar.
 	static fn request() -> nil
 		Repaint.requested = true
+
+		if not Repaint.painting then
+			Repaint.everything = Repaint.everything + 1
+			Repaint.everywhere = true
+		end
+	end
+
+	-- The box from (`left`, `top`) to (`right`, `bottom`) of the window has
+	-- changed. Past sixteen boxes they are one, round them all.
+	static fn changed(left: float, top: float, right: float, bottom: float) -> nil
+		if Repaint.painting then
+			Repaint.addBox(Repaint.later, left, top, right, bottom)
+
+			return
+		end
+
+		if Repaint.everywhere then
+			return
+		end
+
+		Repaint.addBox(Repaint.changes, left, top, right, bottom)
+	end
+
+	-- A box into `boxes`; past sixteen, they are one round them all.
+	static local fn addBox(boxes: table<float>, left: float, top: float, right: float, bottom: float) -> nil
+
+		if #boxes >= 64 then
+			local l: float = left
+			local t: float = top
+			local r: float = right
+			local b: float = bottom
+			local i: integer = 1
+
+			while i <= #boxes do
+				l = Math.min(l, boxes[i]!)
+				t = Math.min(t, boxes[i + 1]!)
+				r = Math.max(r, boxes[i + 2]!)
+				b = Math.max(b, boxes[i + 3]!)
+				i = i + 4
+			end
+
+			while #boxes > 0 do
+				Table.remove(boxes)
+			end
+
+			Table.insert(boxes, l)
+			Table.insert(boxes, t)
+			Table.insert(boxes, r)
+			Table.insert(boxes, b)
+
+			return
+		end
+
+		Table.insert(boxes, left)
+		Table.insert(boxes, top)
+		Table.insert(boxes, right)
+		Table.insert(boxes, bottom)
+	end
+
+	-- All of the window has changed: it was resized, or something asked to
+	-- be drawn again without saying where.
+	static fn changedEverywhere() -> nil
+		Repaint.everywhere = true
+	end
+
+	-- Whether anything has changed since the window was last painted in the
+	-- box from (`left`, `top`) to (`right`, `bottom`).
+	static fn changedWithin(left: float, top: float, right: float, bottom: float) -> boolean
+		if Repaint.everywhere then
+			return true
+		end
+
+		local boxes: table<float> = Repaint.changes
+		local i: integer = 1
+
+		while i <= #boxes do
+			if boxes[i]! < right and boxes[i + 2]! > left and boxes[i + 1]! < bottom and boxes[i + 3]! > top then
+				return true
+			end
+
+			i = i + 4
+		end
+
+		return false
+	end
+
+	-- A panel that blurs what is under it was drawn from (`left`, `top`) to
+	-- (`right`, `bottom`).
+	static fn panel(left: float, top: float, right: float, bottom: float) -> nil
+		local seen: table<float> = Repaint.panelsSeen
+		local i: integer = 1
+
+		while i <= #seen do
+			if seen[i] == left and seen[i + 1] == top and seen[i + 2] == right and seen[i + 3] == bottom then
+				return
+			end
+
+			i = i + 4
+		end
+
+		Table.insert(seen, left)
+		Table.insert(seen, top)
+		Table.insert(seen, right)
+		Table.insert(seen, bottom)
+	end
+
+	-- Whether it is known that nothing at all has changed since the window
+	-- was last painted: a frame asked for to keep the loop going.
+	static fn unchanged() -> boolean
+		return Repaint.listening and not Repaint.everywhere and #Repaint.changes == 0
+	end
+
+	-- Whether this frame can paint only what changed in a window `width`
+	-- by `height`, and if so, the box that is (`regionLeft` and the rest),
+	-- widened by `margin` (what is drawn past its own box) and to whole
+	-- pixels at `density`. Not when all of it changed, nothing is known of
+	-- what did, or the changes cover most of it anyway.
+	static fn region(width: float, height: float, margin: float, density: float) -> boolean
+		local boxes: table<float> = Repaint.changes
+
+		if Repaint.everywhere then
+			Repaint.whole = "everywhere"
+			return false
+		end
+
+		if not Repaint.listening or #boxes == 0 then
+			Repaint.whole = "nothing known"
+			return false
+		end
+
+		local l: float = boxes[1]!
+		local t: float = boxes[2]!
+		local r: float = boxes[3]!
+		local b: float = boxes[4]!
+		local i: integer = 5
+
+		while i <= #boxes do
+			l = Math.min(l, boxes[i]!)
+			t = Math.min(t, boxes[i + 1]!)
+			r = Math.max(r, boxes[i + 2]!)
+			b = Math.max(b, boxes[i + 3]!)
+			i = i + 4
+		end
+
+		l = l - margin
+		t = t - margin
+		r = r + margin
+		b = b + margin
+
+		-- A panel the box meets is drawn whole: twice round, for one that
+		-- the first grew it into.
+		local panels: table<float> = Repaint.panels
+
+		for round = 1, 2 do
+			local j: integer = 1
+
+			while j <= #panels do
+				if panels[j]! < r and panels[j + 2]! > l and panels[j + 1]! < b and panels[j + 3]! > t then
+					l = Math.min(l, panels[j]!)
+					t = Math.min(t, panels[j + 1]!)
+					r = Math.max(r, panels[j + 2]!)
+					b = Math.max(b, panels[j + 3]!)
+				end
+
+				j = j + 4
+			end
+		end
+
+		l = Math.max(0.0, (Math.floor(l * density) as float) / density)
+		t = Math.max(0.0, (Math.floor(t * density) as float) / density)
+		r = Math.min(width, (Math.ceil(r * density) as float) / density)
+		b = Math.min(height, (Math.ceil(b * density) as float) / density)
+
+		if r <= l or b <= t then
+			return false
+		end
+
+		if (r - l) * (b - t) > 0.85 * width * height then
+			Repaint.whole = "most of it"
+			return false
+		end
+
+		Repaint.regionLeft = l
+		Repaint.regionTop = t
+		Repaint.regionRight = r
+		Repaint.regionBottom = b
+
+		return true
+	end
+
+	-- The window has been painted: the frame loop, after painting.
+	static fn painted() -> nil
+		Repaint.frame = Repaint.frame + 1
+
+		if not Repaint.partial then
+			Repaint.wholeFrames = Repaint.wholeFrames + 1
+			Repaint.panels = Repaint.panelsSeen
+		else
+			local i: integer = 1
+			local seen: table<float> = Repaint.panelsSeen
+			local keptOn: table<float> = Repaint.panels
+			Repaint.panelsSeen = keptOn
+
+			while i <= #seen do
+				Repaint.panel(seen[i]!, seen[i + 1]!, seen[i + 2]!, seen[i + 3]!)
+				i = i + 4
+			end
+
+			Repaint.panels = Repaint.panelsSeen
+		end
+
+		Repaint.panelsSeen = {}
+		Repaint.partial = false
+		Repaint.changes = Repaint.later
+		Repaint.later = {}
+		Repaint.everywhere = false
+	end
+
+	-- Repaint on the next frame, for a change already marked on the element
+	-- it is in: what `Element.markNeedsPaint` asks with.
+	static fn requestMarked() -> nil
+		Repaint.markedNext = true
+	end
+
+	-- Repaint once the clock reaches `at`, for a change that will be
+	-- marked on its element then (`Element.markNeedsPaintAt`).
+	static fn requestMarkedAt(at: float) -> nil
+		if Repaint.markedDeadline < 0.0 or at < Repaint.markedDeadline then
+			Repaint.markedDeadline = at
+		end
+	end
+
+	-- What has been asked for so far, as a picture being drawn reads it
+	-- (`LazyView`): whether the next frame, and the earliest moment asked
+	-- for, -1 for none.
+	static fn askedNext() -> boolean
+		return Repaint.requested
+	end
+
+	static fn askedAt() -> float
+		return Repaint.deadline
+	end
+
+	-- Put back what `askedNext` and `askedAt` said, the picture's own
+	-- asking taken out or added in.
+	static fn setAsked(next: boolean, at: float) -> nil
+		Repaint.requested = next
+		Repaint.deadline = at
 	end
 
 	-- Repaint once the clock reaches `at`, whenever that is. Several callers
@@ -83,6 +391,12 @@ export class Repaint
 		if Repaint.deadline < 0.0 or at < Repaint.deadline then
 			Repaint.deadline = at
 		end
+
+		if not Repaint.painting then
+			if Repaint.blindDeadline < 0.0 or at < Repaint.blindDeadline then
+				Repaint.blindDeadline = at
+			end
+		end
 	end
 
 	-- `longest`, or the time left until the clock reaches what `requestAt`
@@ -90,9 +404,14 @@ export class Repaint
 	-- without being late for it.
 	static fn within(longest: float) -> float
 		local at: float = Repaint.deadline
+		local marked: float = Repaint.markedDeadline
 
-		if Repaint.requested then
+		if Repaint.requested or Repaint.markedNext then
 			return 0.0
+		end
+
+		if marked >= 0.0 and (at < 0.0 or marked < at) then
+			at = marked
 		end
 
 		if at < 0.0 then
@@ -119,14 +438,36 @@ export class Repaint
 
 	-- Consume whatever is due; the frame loop calls this once per frame.
 	static fn take() -> boolean
-		local wanted: boolean = Repaint.requested
+		-- Asked for while painting, by a view that does not say what of it
+		-- will look different: anywhere might.
+		if Repaint.requested then
+			Repaint.everywhere = true
+		end
+
+		local wanted: boolean = Repaint.requested or Repaint.markedNext
 		Repaint.requested = false
+		Repaint.markedNext = false
+
+		local marked: float = Repaint.markedDeadline
+
+		if marked >= 0.0 and Timer.getTime() >= marked then
+			Repaint.markedDeadline = -1.0
+			wanted = true
+		end
 
 		local at: float = Repaint.deadline
 
 		if at >= 0.0 and Timer.getTime() >= at then
 			Repaint.deadline = -1.0
+			Repaint.everywhere = true
 			wanted = true
+		end
+
+		local blind: float = Repaint.blindDeadline
+
+		if blind >= 0.0 and Timer.getTime() >= blind then
+			Repaint.blindDeadline = -1.0
+			Repaint.everything = Repaint.everything + 1
 		end
 
 		return wanted

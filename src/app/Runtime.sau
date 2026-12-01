@@ -7,6 +7,7 @@ from framework.Framework import *
 from framework.Diagnostics import *
 from painting.Paint import *
 from overlays.Manager import *
+from painting.LazyView import *
 
 -- ============================================================================
 -- The frame loop
@@ -34,6 +35,19 @@ from overlays.Manager import *
 -- ctrl and alt only, so this is the one modifier that has to be read at level.
 local fn metaDown() -> boolean
 	return Keyboard.isAnyDown({"lgui", "rgui"})
+end
+
+-- Whether `events` are the pointer moving and nothing else (none at all
+-- counts).
+local fn onlyMoves(events: table<Event>) -> boolean
+	for event: Event in events do
+		match event
+			case Event.MouseMoved(_, _, _, _) then nil
+			case _ then return false
+		end
+	end
+
+	return true
 end
 
 local fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
@@ -125,6 +139,7 @@ export fn runApp(
 	title: string = "Saule",
 	background: Color? = nil,
 	keyRepeat: boolean = true,
+	backgroundOf: (fn() -> Color)? = nil,
 	resizable: boolean = true
 ) -> nil
 	Window.create(width, height, title, resizable)
@@ -137,7 +152,18 @@ export fn runApp(
 	-- Everything runs under the overlay host, so a dialog opened from anywhere
 	-- in the tree has somewhere to go.
 	local rootElement: Element = owner.attachRoot(OverlayHost(root, owner.overlay()))
-	local clear: Color = background ?? Colors.surface
+
+	-- `backgroundOf`, where given, is asked again whenever everything is
+	-- built anew (`AppLoop.watch`): a colour the app keeps itself, that
+	-- can change while it runs.
+	local fill = fn() -> Color
+		if backgroundOf != nil then
+			return backgroundOf!()
+		end
+
+		return background ?? Colors.surface
+	end
+	local clear: Color = fill()
 
 	-- Repainting is the expensive half of a frame, and most frames change
 	-- nothing: the pointer sits still, no animation is running, and the tree
@@ -152,6 +178,12 @@ export fn runApp(
 
 	AppLoop.reset()
 
+	if AppLoop.partial then
+		Repaint.listening = true
+	end
+
+	AppLoop.traceFromEnv(title)
+
 	-- `SAULE_IDLE_WAIT`, in seconds, in place of `AppLoop.idleWait`: 0 to
 	-- have the loop go round at the screen's rate whatever happens, for
 	-- telling whether a fault is the waiting's.
@@ -163,6 +195,15 @@ export fn runApp(
 
 	while Window.isOpen() and not AppLoop.quitting() do
 		local events: table<Event> = pollEvents()
+
+		-- Something the whole app is drawn in changed (`AppLoop.watch`):
+		-- everything is built and drawn again.
+		if AppLoop.checkWatched() then
+			clear = fill()
+			Element.remakes = Element.remakes + 1
+			rootElement.markNeedsBuild()
+			Repaint.request()
+		end
 
 		-- Both of these can change while running: the window is resizable, and
 		-- moving it to another monitor can change the density.
@@ -190,6 +231,7 @@ export fn runApp(
 			match event
 				case Event.Resized(_, _) then
 					needsPaint = true
+					Repaint.changedEverywhere()
 
 				case _ then nil
 			end
@@ -279,24 +321,78 @@ export fn runApp(
 		-- A caret or an indeterminate bar animates inside `paint` off the
 		-- clock, with no rebuild behind it. The previous frame's paint is what
 		-- asks for this one.
+		Element.markTimed()
+
 		if Repaint.take() then
 			needsPaint = true
 		end
 
-		if #events > 0 or needsPaint then
+		-- The pointer moving over what does not change with it is not
+		-- something happening: the loop goes on to wait (where the next
+		-- move ends the wait), rather than round at the screen's rate for
+		-- as long as the mouse moves.
+		if needsPaint or not onlyMoves(events) then
 			quiet = 0
 		else
 			quiet = quiet + 1
 		end
 
+		-- Asked for, but nothing in it is known to have changed: the
+		-- window is as the last frame left it.
+		if needsPaint and AppLoop.partial and LazyView.keeping() and Repaint.unchanged() then
+			needsPaint = false
+			AppLoop.traced(false, false, 0.0)
+		end
+
 		if needsPaint then
-			Graphics.clear(clear.r, clear.g, clear.b)
+			local density: float = Display.scale()
+			local margin: float = Element.paintMargin
+			local partial: boolean = AppLoop.partial
+				and LazyView.keeping()
+				and Repaint.region(logical.width, logical.height, margin, density)
+
+			Repaint.partial = partial
+
+			if not AppLoop.partial then
+				Repaint.whole = "not asked"
+			end
+
+			if partial then
+				local area: float = (Repaint.regionRight - Repaint.regionLeft)
+					* (Repaint.regionBottom - Repaint.regionTop)
+				AppLoop.traced(false, true, area / (logical.width * logical.height))
+			else
+				AppLoop.traced(true, false, 0.0)
+			end
 
 			-- One transform turns the whole logical tree into physical pixels.
 			Graphics.push()
-			Graphics.scale(Display.scale(), Display.scale())
-			PaintClip.reset()
+			Graphics.scale(density, density)
+
+			if partial then
+				-- Only the part that changed, and what is within a margin of
+				-- it, drawn over what is there.
+				local l: float = Repaint.regionLeft
+				local t: float = Repaint.regionTop
+				local r: float = Repaint.regionRight
+				local b: float = Repaint.regionBottom
+
+				Graphics.setScissor(l, t, r - l, b - t)
+				Graphics.clear(clear.r, clear.g, clear.b)
+				PaintClip.restore(true, l - margin, t - margin, r + margin, b + margin)
+			else
+				Graphics.clear(clear.r, clear.g, clear.b)
+				PaintClip.reset()
+			end
+
+			Repaint.painting = true
 			rootElement.paint(0.0, 0.0)
+			Repaint.painting = false
+			Repaint.painted()
+
+			if partial then
+				Graphics.setScissor()
+			end
 			Graphics.pop()
 
 			needsPaint = false
@@ -317,7 +413,11 @@ export fn runApp(
 		-- gets its turn.
 		local wait: float = Repaint.within(AppLoop.idleWait)
 
-		if quiet >= AppLoop.quietFrames and wait > 0.0 then
+		local resting: boolean = quiet >= AppLoop.quietFrames and wait > 0.0
+
+		AppLoop.tracedTurn(events, resting, wait)
+
+		if resting then
 			Window.waitEvents(wait)
 		else
 			Graphics.present()
@@ -350,6 +450,152 @@ export class AppLoop
 	-- command prints into a terminal that was sitting still. 0 never waits.
 	static idleWait: float = 0.1
 	static quietFrames: integer = 3
+
+	-- Paint only the part of the window that changed, where that is known
+	-- (`Repaint.region`), over what the last frame left. What paints there
+	-- also has to say what it changes (see `Element.markNeedsPaint`): a
+	-- display server's, which draws other programs' windows and nothing it
+	-- does not know about, is the program this is for. Off where
+	-- `SAULE_LAZY` is `0`.
+	static partial: boolean = false
+
+	-- What the app has asked to be watched, every frame: a function that
+	-- says whether something the whole app is drawn in has changed (its
+	-- colours, say, which the app keeps itself). When one does, every view
+	-- is built again and the window drawn again.
+	static local watched: table<fn() -> boolean> = {}
+
+	static fn watch(changed: fn() -> boolean) -> nil
+		Table.insert(AppLoop.watched, changed)
+	end
+
+	static fn checkWatched() -> boolean
+		local any: boolean = false
+
+		for changed: fn() -> boolean in AppLoop.watched do
+			if changed() then
+				any = true
+			end
+		end
+
+		return any
+	end
+
+	-- `SAULE_TRACE_PAINT`: every two seconds, on standard output, how many
+	-- frames were painted whole, in part (and how much of the window
+	-- that was), or not at all though asked for.
+	static local tracing: boolean = false
+	static local traceSince: float = 0.0
+	static local traceWhole: integer = 0
+	static local tracePart: integer = 0
+	static local traceSkipped: integer = 0
+	static local traceArea: float = 0.0
+	static local traceWhy: table<string, integer> = {}
+	static local traceName: string = ""
+	static local turnsSince: float = 0.0
+	static local turns: integer = 0
+	static local turnsWithEvents: integer = 0
+	static local turnsRested: integer = 0
+	static local turnKinds: table<string, integer> = {}
+	static local shortestWait: float = 10.0
+
+	-- With `SAULE_TRACE_PAINT`: every two seconds, how often the loop went
+	-- round, how many of those turns had events (and of what kinds) and
+	-- how many rested instead of presenting: what keeps a program that
+	-- should be idle awake.
+	static fn tracedTurn(events: table<Event>, rested: boolean, wait: float) -> nil
+		if not AppLoop.tracing then
+			return
+		end
+		AppLoop.turns = AppLoop.turns + 1
+		if #events > 0 then
+			AppLoop.turnsWithEvents = AppLoop.turnsWithEvents + 1
+			for ev: Event in events do
+				local kind: string = String.split(tostring(ev), "(")[1] ?? "?"
+				AppLoop.turnKinds[kind] = (AppLoop.turnKinds[kind] ?? 0) + 1
+			end
+		end
+		if rested then
+			AppLoop.turnsRested = AppLoop.turnsRested + 1
+			AppLoop.shortestWait = Math.min(AppLoop.shortestWait, wait)
+		end
+		local now: float = Timer.getTime()
+		if now - AppLoop.turnsSince < 2.0 then
+			return
+		end
+		local kinds: table<string> = {}
+		for kind: string, count: integer in AppLoop.turnKinds do
+			Table.insert(kinds, kind .. " " .. tostring(count))
+		end
+		println(String.format(
+			"loop %s: %d turns, %d with events (%s), %d rested (shortest wait %.3f s)",
+			AppLoop.traceName,
+			AppLoop.turns,
+			AppLoop.turnsWithEvents,
+			String.join(", ", kinds),
+			AppLoop.turnsRested,
+			AppLoop.shortestWait
+		))
+		AppLoop.turnsSince = now
+		AppLoop.turns = 0
+		AppLoop.turnsWithEvents = 0
+		AppLoop.turnsRested = 0
+		AppLoop.turnKinds = {}
+		AppLoop.shortestWait = 10.0
+	end
+
+	static fn traceFromEnv(name: string) -> nil
+		AppLoop.traceName = name
+		AppLoop.tracing = (Os.getenv("SAULE_TRACE_PAINT") ?? "") != ""
+	end
+
+	static fn traced(whole: boolean, part: boolean, area: float) -> nil
+		if not AppLoop.tracing then
+			return
+		end
+
+		if whole then
+			AppLoop.traceWhole = AppLoop.traceWhole + 1
+			local why: string = Repaint.whole
+			AppLoop.traceWhy[why] = (AppLoop.traceWhy[why] ?? 0) + 1
+		elseif part then
+			AppLoop.tracePart = AppLoop.tracePart + 1
+			AppLoop.traceArea = AppLoop.traceArea + area
+		else
+			AppLoop.traceSkipped = AppLoop.traceSkipped + 1
+		end
+
+		local now: float = Timer.getTime()
+
+		if now - AppLoop.traceSince >= 2.0 then
+			local share: float = 0.0
+
+			if AppLoop.tracePart > 0 then
+				share = 100.0 * AppLoop.traceArea / (AppLoop.tracePart as float)
+			end
+
+			local whys: table<string> = {}
+			for why: string, count: integer in AppLoop.traceWhy do
+				Table.insert(whys, why .. " " .. tostring(count))
+			end
+
+			println(String.format(
+				"paint %s: %d whole (%s), %d in part (%.0f%% of the window each), %d not needed",
+				AppLoop.traceName,
+				AppLoop.traceWhole,
+				String.join(", ", whys),
+				AppLoop.tracePart,
+				share,
+				AppLoop.traceSkipped
+			))
+			AppLoop.traceWhy = {}
+			AppLoop.traceSince = now
+			AppLoop.traceWhole = 0
+			AppLoop.tracePart = 0
+			AppLoop.traceSkipped = 0
+			AppLoop.traceArea = 0.0
+		end
+	end
 
 	-- The window was asked to close.
 	static fn closeRequested() -> nil

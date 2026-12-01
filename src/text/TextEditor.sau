@@ -136,11 +136,14 @@ export class EditableParagraph extends View
 			i = i + 1
 		end
 
-		if self.caretVisible and self.caret == self.anchor and blinkOn() then
+		if self.caretVisible and self.caret == self.anchor then
 			local at: Offset = map.pointAt(self.caret)
-			style.apply()
-			Graphics.setLineWidth(1.0)
-			Graphics.line(x + at.dx, y + at.dy + 1.0, x + at.dx, y + at.dy + height - 1.0)
+
+			if blinkOn(el, at.dx, at.dy, height) then
+				style.apply()
+				Graphics.setLineWidth(1.0)
+				Graphics.line(x + at.dx, y + at.dy + 1.0, x + at.dx, y + at.dy + height - 1.0)
+			end
 		end
 	end
 
@@ -341,7 +344,7 @@ export class TextEditor extends View
 			),
 			width: self.width,
 			color: self.background ?? theme.surface,
-			radius: self.radius,
+			radius: Colors.corner(self.radius),
 			border: edge,
 			padding: padding,
 			clip: true

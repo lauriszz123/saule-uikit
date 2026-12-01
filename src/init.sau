@@ -20,6 +20,7 @@ export from core.Input import *
 export from core.Callbacks import *
 export from core.ZStackData import *
 export from core.Date import *
+export from core.Locale import *
 
 -- The two-tree kernel, and the per-frame bookkeeping around it.
 export from framework.Diagnostics import *
@@ -42,6 +43,7 @@ export from painting.Icon import *
 export from painting.Shortcut import *
 export from painting.Blur import *
 export from painting.Backdrop import *
+export from painting.LazyView import *
 
 -- Input and motion.
 export from gestures.Gesture import *

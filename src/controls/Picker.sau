@@ -151,7 +151,7 @@ export class Picker extends View
 			width: self.width,
 			color: theme.surface,
 			border: edge,
-			radius: theme.radius,
+			radius: Colors.corner(theme.radius),
 			padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
 			child: HStack() do
 				Text(label, style: style, softWrap: false, maxLines: 1).expanded()

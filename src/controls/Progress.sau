@@ -95,7 +95,7 @@ export class ProgressTrack extends View
 		end
 
 		if trackerIn(el.data.scratch, "fill", atLeastZero(atMost(value!, 1.0))).step(dt) then
-			Repaint.request()
+			el.markNeedsPaint()
 		end
 	end
 
@@ -124,7 +124,7 @@ export class ProgressTrack extends View
 		-- Indeterminate: a short bar sweeping back and forth once a second.
 		-- The sweep comes off the clock rather than a rebuild, so it has to ask
 		-- for the next frame itself.
-		Repaint.request()
+		el.markNeedsPaint()
 
 		local phase: float = Timer.getTime() - ((Timer.getTime() as integer) as float)
 		local sweep: float = el.size.width * 0.3

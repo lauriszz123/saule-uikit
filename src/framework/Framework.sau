@@ -1,4 +1,4 @@
-from shine import Keyboard
+from shine import Keyboard, Timer
 from core.Geometry import *
 from core.Color import *
 from core.ThemeData import *
@@ -602,6 +602,31 @@ export class View
 		return false
 	end
 
+	-- Whether this view keeps a picture of what it painted, to show again
+	-- while nothing in it has changed (see `LazyView`). Its element is then
+	-- told whenever something below it does: a rebuild, a layout that ran,
+	-- or `el.markNeedsPaint()`.
+	fn keepsPicture() -> boolean
+		return false
+	end
+
+	-- Whether building this view again can change what is drawn in its
+	-- box beyond which children it has and where they are. True by
+	-- default. A view that only arranges children it keeps the same
+	-- (a lazy list adding the rows that came into reach) says false:
+	-- the rows that came and went are marked by layout, and the rest is
+	-- the picture it was.
+	fn damagesWhenBuilt() -> boolean
+		return true
+	end
+
+	-- For a view that keeps a picture: whether being built again as part
+	-- of something above makes all of the picture out of date. True by
+	-- default: what is inside was described anew, and may draw anything.
+	fn staleWhenBuilt() -> boolean
+		return true
+	end
+
 	-- Whether being handed to its element a second time, the same object,
 	-- means nothing has changed beneath it.
 	--
@@ -772,6 +797,12 @@ export class View
 		return Modifiers.get().opacity(self, value)
 	end
 
+	-- Keep a picture of this subtree and show it again while nothing in it
+	-- changes: `LazyView`.
+	fn lazy(bleed: float = 0.0) -> View
+		return Modifiers.get().lazy(self, bleed)
+	end
+
 	-- `fn()`. Left button.
 	fn onTapGesture(action: fn() -> nil) -> View
 		return Modifiers.get().onTap(self, action, false)
@@ -823,6 +854,7 @@ export interface ViewModifiers
 	fn align(child: View, alignment: Alignment) -> View
 	fn clip(child: View) -> View
 	fn opacity(child: View, value: float) -> View
+	fn lazy(child: View, bleed: float) -> View
 	fn onTap(child: View, action: fn() -> nil, secondary: boolean) -> View
 	fn onHover(child: View, action: fn(boolean) -> nil) -> View
 	fn tooltip(child: View, message: string) -> View
@@ -1579,6 +1611,26 @@ export class Hit
 	static Claimed: integer = 2
 end
 
+-- A box of an element to be marked out of date at a moment to come
+-- (`Element.markNeedsPaintAt`).
+class TimedMark
+	element: Element
+	at: float
+	left: float
+	top: float
+	right: float
+	bottom: float
+
+	fn init(element: Element, at: float, left: float, top: float, right: float, bottom: float)
+		self.element = element
+		self.at = at
+		self.left = left
+		self.top = top
+		self.right = right
+		self.bottom = bottom
+	end
+end
+
 export class Element
 	-- The view currently describing this position. Swapped on every
 	-- reconcile, so never cache it across frames.
@@ -1614,6 +1666,30 @@ export class Element
 	local tickers: integer
 	local ticksItself: boolean
 
+	-- The map of kept pictures (see `View.keepsPicture`): whether this
+	-- element keeps one, the nearest element above it that does, and, for
+	-- one that does, whether all of it is out of date (never drawn, or
+	-- described anew from above). A change marks its
+	-- box out of date in every picture above it (`damageRect`): a rebuild
+	-- the box of what was built again, a layout the boxes of what it moved
+	-- or resized.
+	local keeps: boolean
+	local enclosing: Element?
+	local paintStale: boolean
+
+	-- Whether this element is rebuilding now: what its children, built
+	-- again inside its rebuild, need not mark, its own box holding theirs.
+	local building: boolean
+
+	-- For one that keeps a picture and is not out of date as a whole: the
+	-- part that is, while `damaged`, from its own top-left corner. What
+	-- changed without moving anything (`markNeedsPaint`) is only there.
+	damaged: boolean
+	damageLeft: float
+	damageTop: float
+	damageRight: float
+	damageBottom: float
+
 	-- The pointer router's map: whether this subtree has to hear the next
 	-- pointer *move* even if it lands outside — because the pointer was
 	-- inside it last time (so a hover has to end), or something in it is
@@ -1638,6 +1714,15 @@ export class Element
 		self.tickers = 0
 		self.ticksItself = false
 		self.engaged = false
+		self.keeps = view.keepsPicture()
+		self.building = false
+		self.enclosing = nil
+		self.paintStale = true
+		self.damaged = false
+		self.damageLeft = 0.0
+		self.damageTop = 0.0
+		self.damageRight = 0.0
+		self.damageBottom = 0.0
 	end
 
 	-- --- lifecycle -----------------------------------------------------------
@@ -1646,6 +1731,14 @@ export class Element
 		self.parent = parent
 		self.owner = owner
 		self.mounted = true
+
+		if parent != nil then
+			if parent!.keeps then
+				self.enclosing = parent
+			else
+				self.enclosing = parent!.enclosing
+			end
+		end
 
 		local created: State? = self.view.createState()
 		if created != nil then
@@ -1746,6 +1839,164 @@ export class Element
 		return self.dirty
 	end
 
+	-- How far past its own box an element may draw and still have a
+	-- change to it seen in a kept picture: a focus ring, a ring round
+	-- what is chosen, a small shadow.
+	static paintMargin: float = 16.0
+
+	-- Something this element draws has changed without a rebuild or a
+	-- layout to say so: a control's motion stepped, a bar was dragged.
+	-- In every picture it shows in, its box is out of date, and the next
+	-- frame paints.
+	fn markNeedsPaint() -> nil
+		self.damageOwn()
+		Repaint.requestMarked()
+	end
+
+	-- This element's box, as it is now, out of date in every kept picture
+	-- it shows in.
+	local fn damageOwn() -> nil
+		local m: float = Element.paintMargin
+
+		self.damageRect(-m, -m, self.size.width + m, self.size.height + m)
+	end
+
+	-- The box from (`left`, `top`) to (`right`, `bottom`) of this element's
+	-- own coordinates out of date in every kept picture it shows in: each
+	-- picture from this element up is told the box in its own coordinates.
+	-- Nothing to do where no element above keeps a picture.
+	--
+	-- And at the top, the window is told (`Repaint.changed`), when anything
+	-- there wants to know.
+	local fn damageRect(left: float, top: float, right: float, bottom: float) -> nil
+		local pictures: boolean = self.keeps or self.enclosing != nil
+		local window: boolean = Repaint.listening
+
+		if not pictures and not window then
+			return
+		end
+
+		local l: float = left
+		local t: float = top
+		local r: float = right
+		local b: float = bottom
+		local node: Element? = self
+
+		while node != nil do
+			local current: Element = node!
+
+			if pictures and current.keeps then
+				-- To be drawn whole: and whatever holds it was told.
+				if current.paintStale then
+					pictures = false
+				else
+					current.addDamage(l, t, r, b)
+
+					if current.enclosing == nil then
+						pictures = false
+					end
+				end
+
+				if not pictures and not window then
+					return
+				end
+			end
+
+			l = l + current.offset.dx
+			r = r + current.offset.dx
+			t = t + current.offset.dy
+			b = b + current.offset.dy
+			node = current.parent
+		end
+
+		if window then
+			Repaint.changed(l, t, r, b)
+		end
+	end
+
+	-- How many times the whole app has been built anew for something it
+	-- is all drawn in (see `AppLoop.watch`): what keeps a view that keeps
+	-- what it built (a lazy list's rows) from keeping it past that.
+	static remakes: integer = 0
+
+	-- What is waiting for its moment (`markNeedsPaintAt`).
+	static local timed: table<TimedMark> = {}
+
+	-- The box from (`left`, `top`) to (`right`, `bottom`) of this element
+	-- will look different once the clock reaches `at`, with nothing else
+	-- to say so: a caret's next blink. It is marked out of date then
+	-- (`markTimed`), and the frame loop comes back for it.
+	fn markNeedsPaintAt(at: float, left: float, top: float, right: float, bottom: float) -> nil
+		Repaint.requestMarkedAt(at)
+
+		for mark: TimedMark in Element.timed do
+			if mark.element == self and mark.at == at then
+				mark.left = left
+				mark.top = top
+				mark.right = right
+				mark.bottom = bottom
+
+				return
+			end
+		end
+
+		Table.insert(Element.timed, TimedMark(self, at, left, top, right, bottom))
+	end
+
+	-- Mark what has come to its moment: the frame loop, before painting.
+	static fn markTimed() -> nil
+		if #Element.timed == 0 then
+			return
+		end
+
+		local now: float = Timer.getTime()
+		local waiting: table<TimedMark> = {}
+
+		for mark: TimedMark in Element.timed do
+			if mark.at > now then
+				Table.insert(waiting, mark)
+			elseif mark.element.isMounted() then
+				mark.element.damageRect(mark.left, mark.top, mark.right, mark.bottom)
+				Repaint.requestMarked()
+			end
+		end
+
+		Element.timed = waiting
+	end
+
+	local fn addDamage(left: float, top: float, right: float, bottom: float) -> nil
+		if not self.damaged then
+			self.damaged = true
+			self.damageLeft = left
+			self.damageTop = top
+			self.damageRight = right
+			self.damageBottom = bottom
+
+			return
+		end
+
+		self.damageLeft = Math.min(self.damageLeft, left)
+		self.damageTop = Math.min(self.damageTop, top)
+		self.damageRight = Math.max(self.damageRight, right)
+		self.damageBottom = Math.max(self.damageBottom, bottom)
+	end
+
+	-- For the view keeping a picture here: whether anything in it changed
+	-- since it was last drawn, all of it or a part (`damaged`).
+	fn needsPaint() -> boolean
+		return self.paintStale or self.damaged
+	end
+
+	-- Whether all of it is out of date; and from now on, nothing is: it is
+	-- being drawn. Read `damaged` and its box before.
+	fn takeNeedsPaint() -> boolean
+		local was: boolean = self.paintStale
+		self.paintStale = false
+		self.damaged = false
+
+		return was
+	end
+
 	fn isMounted() -> boolean
 		return self.mounted
 	end
@@ -1773,7 +2024,23 @@ export class Element
 		ViewBuilder.reset()
 
 		self.dirty = false
+
+		-- What is built again looks different, maybe, in its own box. Built
+		-- again as part of something above, the box is that one's; but a
+		-- picture kept here is of what is all described anew, and is out
+		-- of date as a whole.
+		local parent: Element? = self.parent
+		if parent == nil or not parent!.building then
+			if self.view.damagesWhenBuilt() then
+				self.damageOwn()
+			end
+		elseif self.keeps and self.view.staleWhenBuilt() then
+			self.paintStale = true
+		end
+
+		self.building = true
 		self.kids = Element.reconcile(self, self.kids, self.describeChildren(), self.owner)
+		self.building = false
 		self.recount()
 	end
 
@@ -2026,11 +2293,113 @@ export class Element
 
 		LayoutStats.ran = LayoutStats.ran + 1
 
+		-- Under new constraints, anything in its box can be drawn anew:
+		-- the box before and the box after are out of date in any kept
+		-- picture, and on the window where that is tracked
+		-- (`Repaint.listening`). Under the same ones (laid out again for
+		-- something below) only what it moves or resizes is.
+		local tracked: boolean = self.keeps or self.enclosing != nil or Repaint.listening
+		local renewed: boolean = cached == nil or not cached!.sameAs(constraints)
+
+		if tracked and renewed then
+			self.damageOwn()
+		end
+
+		local kids: table<Element> = {}
+		local places: table<float> = {}
+
+		if tracked and not renewed then
+			for kid: Element in self.kids do
+				Table.insert(kids, kid)
+				Table.insert(places, kid.offset.dx)
+				Table.insert(places, kid.offset.dy)
+				Table.insert(places, kid.size.width)
+				Table.insert(places, kid.size.height)
+			end
+		end
+
 		self.size = self.view.layout(self, constraints)
 		self.lastConstraints = constraints
 		self.staleLayout = false
 
+		if tracked then
+			if renewed then
+				self.damageOwn()
+			else
+				self.damageMoved(kids, places)
+			end
+		end
+
 		return self.size
+	end
+
+	-- What layout did to the children, against where they were (`kids`,
+	-- and four of `places` each: x, y, width, height): each child that
+	-- moved or changed size has its old and new box out of date, one that
+	-- is new its new box, and one that has gone its old box. Children are
+	-- matched by who they are, in order, so a list that gains a row at one
+	-- end and loses one at the other marks just those two.
+	local fn damageMoved(kids: table<Element>, places: table<float>) -> nil
+		local m: float = Element.paintMargin
+		local p: integer = 1
+
+		for kid: Element in self.kids do
+			local found: integer = 0
+			local q: integer = p
+
+			while q <= #kids and found == 0 do
+				if kids[q] == kid then
+					found = q
+				end
+
+				q = q + 1
+			end
+
+			local nx: float = kid.offset.dx
+			local ny: float = kid.offset.dy
+			local nw: float = kid.size.width
+			local nh: float = kid.size.height
+
+			if found == 0 then
+				self.damageRect(nx - m, ny - m, nx + nw + m, ny + nh + m)
+			else
+				-- Those passed over have gone.
+				while p < found do
+					self.damageGone(places, p)
+					p = p + 1
+				end
+
+				local x: float = places[4 * found - 3]!
+				local y: float = places[4 * found - 2]!
+				local w: float = places[4 * found - 1]!
+				local h: float = places[4 * found]!
+
+				if nx != x or ny != y or nw != w or nh != h then
+					self.damageRect(
+						Math.min(x, nx) - m,
+						Math.min(y, ny) - m,
+						Math.max(x + w, nx + nw) + m,
+						Math.max(y + h, ny + nh) + m
+					)
+				end
+
+				p = found + 1
+			end
+		end
+
+		while p <= #kids do
+			self.damageGone(places, p)
+			p = p + 1
+		end
+	end
+
+	-- The box child `i` of `places` was in, out of date: it has gone.
+	local fn damageGone(places: table<float>, i: integer) -> nil
+		local m: float = Element.paintMargin
+		local x: float = places[4 * i - 3]!
+		local y: float = places[4 * i - 2]!
+
+		self.damageRect(x - m, y - m, x + places[4 * i - 1]! + m, y + places[4 * i]! + m)
 	end
 
 	-- Force the next layout to run even if the constraints match. Render views

@@ -82,7 +82,7 @@ export class CheckMark extends View
 		end
 
 		if moved then
-			Repaint.request()
+			el.markNeedsPaint()
 		end
 	end
 

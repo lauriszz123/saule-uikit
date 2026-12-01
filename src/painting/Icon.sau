@@ -73,7 +73,7 @@ export class IconFont
 
 		if created == nil then
 			IconFont.missing = true
-			println("IconFont: cannot load " .. resolved .. " — icons will not draw")
+			println("IconFont: cannot load " .. resolved .. " — the common icons are drawn as lines")
 
 			return nil
 		end
@@ -109,9 +109,18 @@ export class Icon extends View
 	end
 
 	fn paint(el: Element, x: float, y: float) -> nil
+		if self.codepoint == 0 then
+			return
+		end
+
 		local handle: Font? = IconFont.handleFor(self.size)
 
-		if handle == nil or self.codepoint == 0 then
+		-- No icon font (an app that ships none): the icons uikit's own
+		-- controls use are drawn as lines instead, so a menu still shows
+		-- its arrow and a date its chevrons.
+		if handle == nil then
+			IconShapes.draw(self.codepoint, x, y, el.size.width, el.size.height, self.size, self.color ?? Colors.text)
+
 			return
 		end
 
@@ -148,6 +157,93 @@ export class Icon extends View
 		Graphics.print(glyph, px, py)
 		Graphics.pop()
 		Graphics.setFont(previous)
+	end
+end
+
+-- The commonest icons, drawn as lines: what an icon is when there is no
+-- icon font to draw it from. Each is drawn in a square `size` wide, in the
+-- middle of the `w`×`h` box at (`x`, `y`). Any other icon is left out.
+export class IconShapes
+	static fn draw(codepoint: integer, x: float, y: float, w: float, h: float, size: float, tint: Color) -> nil
+		local cx: float = x + w / 2.0
+		local cy: float = y + h / 2.0
+		-- A unit: the icons are drawn on Material's 24-point grid.
+		local u: float = size / 24.0
+		local was: float = Graphics.getLineWidth()
+
+		tint.apply()
+		Graphics.setLineWidth(Math.max(1.5, 2.0 * u))
+
+		local chevron = fn(dx: float, dy: float)
+			-- An arrowhead pointing (dx, dy), its tip a little past the middle.
+			local tipX: float = cx + dx * 3.5 * u
+			local tipY: float = cy + dy * 3.5 * u
+			local backX: float = cx - dx * 2.5 * u
+			local backY: float = cy - dy * 2.5 * u
+			Graphics.line(backX - dy * 6.0 * u, backY + dx * 6.0 * u, tipX, tipY)
+			Graphics.line(tipX, tipY, backX + dy * 6.0 * u, backY - dx * 6.0 * u)
+		end
+
+		local arrow = fn(dx: float, dy: float)
+			Graphics.line(cx - dx * 7.0 * u, cy - dy * 7.0 * u, cx + dx * 7.0 * u, cy + dy * 7.0 * u)
+			local tipX: float = cx + dx * 7.0 * u
+			local tipY: float = cy + dy * 7.0 * u
+			Graphics.line(tipX, tipY, tipX - dx * 5.0 * u - dy * 5.0 * u, tipY - dy * 5.0 * u + dx * 5.0 * u)
+			Graphics.line(tipX, tipY, tipX - dx * 5.0 * u + dy * 5.0 * u, tipY - dy * 5.0 * u - dx * 5.0 * u)
+		end
+
+		if codepoint == Icons.expandMore then
+			chevron(0.0, 1.0)
+		elseif codepoint == Icons.expandLess then
+			chevron(0.0, -1.0)
+		elseif codepoint == Icons.chevronLeft then
+			chevron(-1.0, 0.0)
+		elseif codepoint == Icons.chevronRight then
+			chevron(1.0, 0.0)
+		elseif codepoint == Icons.arrowBack then
+			arrow(-1.0, 0.0)
+		elseif codepoint == Icons.arrowForward then
+			arrow(1.0, 0.0)
+		elseif codepoint == Icons.arrowUpward then
+			arrow(0.0, -1.0)
+		elseif codepoint == Icons.arrowDownward then
+			arrow(0.0, 1.0)
+		elseif codepoint == Icons.close or codepoint == Icons.clear then
+			Graphics.line(cx - 6.0 * u, cy - 6.0 * u, cx + 6.0 * u, cy + 6.0 * u)
+			Graphics.line(cx - 6.0 * u, cy + 6.0 * u, cx + 6.0 * u, cy - 6.0 * u)
+		elseif codepoint == Icons.check or codepoint == Icons.done then
+			Graphics.line(cx - 7.0 * u, cy, cx - 2.0 * u, cy + 5.0 * u)
+			Graphics.line(cx - 2.0 * u, cy + 5.0 * u, cx + 8.0 * u, cy - 5.0 * u)
+		elseif codepoint == Icons.add then
+			Graphics.line(cx - 7.0 * u, cy, cx + 7.0 * u, cy)
+			Graphics.line(cx, cy - 7.0 * u, cx, cy + 7.0 * u)
+		elseif codepoint == Icons.remove then
+			Graphics.line(cx - 7.0 * u, cy, cx + 7.0 * u, cy)
+		elseif codepoint == Icons.menu then
+			for row: integer = -1, 1 do
+				local at: float = cy + (row as float) * 6.0 * u
+				Graphics.line(cx - 8.0 * u, at, cx + 8.0 * u, at)
+			end
+		elseif codepoint == Icons.moreHoriz or codepoint == Icons.moreVert then
+			for dot: integer = -1, 1 do
+				local d: float = (dot as float) * 6.0 * u
+				if codepoint == Icons.moreHoriz then
+					Graphics.circle("fill", cx + d, cy, 1.8 * u)
+				else
+					Graphics.circle("fill", cx, cy + d, 1.8 * u)
+				end
+			end
+		elseif codepoint == Icons.search then
+			Graphics.circle("line", cx - 2.0 * u, cy - 2.0 * u, 5.5 * u)
+			Graphics.line(cx + 2.0 * u, cy + 2.0 * u, cx + 8.0 * u, cy + 8.0 * u)
+		elseif codepoint == Icons.calendarToday then
+			Graphics.rectangle("line", cx - 8.0 * u, cy - 6.0 * u, 16.0 * u, 15.0 * u, 2.0 * u)
+			Graphics.line(cx - 8.0 * u, cy - 1.0 * u, cx + 8.0 * u, cy - 1.0 * u)
+			Graphics.line(cx - 4.0 * u, cy - 9.0 * u, cx - 4.0 * u, cy - 5.0 * u)
+			Graphics.line(cx + 4.0 * u, cy - 9.0 * u, cx + 4.0 * u, cy - 5.0 * u)
+		end
+
+		Graphics.setLineWidth(was)
 	end
 end
 

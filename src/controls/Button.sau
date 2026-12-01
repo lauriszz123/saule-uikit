@@ -135,7 +135,7 @@ export class Button extends View
 		)
 			.aligned(Alignment.center())
 			.padding(insets: self.padding ?? EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0))
-			.background(fill, radius: self.radius, border: ring)
+			.background(fill, radius: Colors.corner(self.radius), border: ring)
 
 		-- A disabled button is not focusable either — returning the bare inner
 		-- keeps it out of the Tab order.

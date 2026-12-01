@@ -138,7 +138,7 @@ export class ScrollBar extends View
 				-- not by itself repaint anything — so the bar has to ask, or it
 				-- keeps drawing at its old width until something unrelated
 				-- happens to trigger a frame.
-				Repaint.request()
+				el.markNeedsPaint()
 			end
 
 			return false
@@ -146,7 +146,7 @@ export class ScrollBar extends View
 
 		if event.kind == PointerKind.Up then
 			if el.data.dragging then
-				Repaint.request()
+				el.markNeedsPaint()
 			end
 
 			el.data.dragging = false
@@ -171,7 +171,7 @@ export class ScrollBar extends View
 			el.data.dragging = true
 			el.data.scratch.grab = along - start
 
-			Repaint.request()
+			el.markNeedsPaint()
 
 			-- Clicked the track: page toward the click.
 		else
@@ -232,7 +232,7 @@ export class ScrollBar extends View
 		end
 
 		if self.activeMotion(el).step(dt) then
-			Repaint.request()
+			el.markNeedsPaint()
 		end
 	end
 

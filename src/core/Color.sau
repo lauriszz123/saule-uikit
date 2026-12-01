@@ -59,6 +59,14 @@ end
 -- reference the class it is declared in.
 export class Colors
 	static transparent: Color = Color(0.0, 0.0, 0.0, 0.0)
+
+	-- How round the controls' corners are drawn, as a share of the sizes
+	-- they were made with: an app (or what themes it) sets it.
+	static roundness: float = 1.0
+
+	static fn corner(radius: float) -> float
+		return radius * Colors.roundness
+	end
 	static black: Color = Color(0.0, 0.0, 0.0)
 	static white: Color = Color(1.0, 1.0, 1.0)
 

@@ -47,6 +47,12 @@ export class Blur
 	static local kept: table<string, table<Canvas>> = {}
 	static local wanted: table<string> = {}
 	static local most: integer = 10
+	-- Whether the images `imagesFor` gave were made just now.
+	static local made: boolean = false
+	-- How many blurs were worked out, and how many kept ones shown again
+	-- as they were: what tells whether keeping them is worth it.
+	static workedOut: integer = 0
+	static shownAgain: integer = 0
 
 	-- Each pixel of the five round it: itself four times, and the four
 	-- diagonally out by `reach` of its pixels.
@@ -85,6 +91,7 @@ export class Blur
 			"uniform vec2 scale;",
 			"uniform float radius;",
 			"uniform float fading;",
+			"uniform float saturation;",
 			"#ifdef PIXEL",
 			"vec4 effect(vec4 colour, sampler2D image, vec2 uv, vec2 pixel) {",
 			"    vec2 p = pixel * scale;",
@@ -92,7 +99,10 @@ export class Blur
 			"    float cornered = sign(abs(off.x)) * sign(abs(off.y));",
 			"    float cover = mix(1.0, clamp(radius - length(off) + 0.5, 0.0, 1.0), cornered);",
 			"    float left = clamp((extent.y - p.y) * fading, 0.0, 1.0);",
-			"    return vec4(Texel(image, uv).rgb, cover * left * colour.a);",
+			"    vec3 c = Texel(image, uv).rgb;",
+			"    float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));",
+			"    c = clamp(mix(vec3(grey), c, saturation), 0.0, 1.0);",
+			"    return vec4(c, cover * left * colour.a);",
 			"}",
 			"#endif",
 		})
@@ -117,8 +127,15 @@ export class Blur
 	-- the current coordinates: pixels within about `radius` of each other
 	-- mix. `corner` rounds the rectangle's corners, `opacity` shows that
 	-- much of the blur over what was there, and `fade` melts it away over
-	-- that much of the rectangle's bottom. False where nothing was done:
+	-- that much of the rectangle's bottom. `saturation` above 1 makes the
+	-- blur's colours stronger than what it blurs (frosted glass does), 0
+	-- makes it grey. False where nothing was done:
 	-- there is no shader here.
+	--
+	-- `keep` names images of this blur's own, kept from one frame to the
+	-- next (a panel's, say); with `again` false, what is under the
+	-- rectangle is known to be what it was the last time this `keep` was
+	-- drawn, and the blur is that one, not worked out again.
 	static fn draw(
 		x: float,
 		y: float,
@@ -127,7 +144,10 @@ export class Blur
 		radius: float,
 		corner: float = 0.0,
 		opacity: float = 1.0,
-		fade: float = 0.0
+		fade: float = 0.0,
+		keep: string = "",
+		again: boolean = true,
+		saturation: float = 1.0
 	) -> boolean
 		if not Blur.ready() then
 			return false
@@ -142,7 +162,7 @@ export class Blur
 		local target: Canvas? = Graphics.getCanvas()
 		Blur.pushed = false
 		try
-			Blur.work(x, y, w, h, radius, corner, opacity, fade, target)
+			Blur.work(x, y, w, h, radius, corner, opacity, fade, target, keep, again, saturation)
 		catch e: string
 			Graphics.setShader()
 			if target != nil then
@@ -173,7 +193,10 @@ export class Blur
 		corner: float,
 		opacity: float,
 		fade: float,
-		target: Canvas?
+		target: Canvas?,
+		keep: string,
+		again: boolean,
+		saturation: float
 	) -> nil
 		-- How many of the target's pixels one of the units given is, by
 		-- where the current coordinates put two points one apart.
@@ -201,9 +224,32 @@ export class Blur
 		-- images.
 		local wide: integer = Blur.sized(w * density / 2.0)
 		local high: integer = Blur.sized(h * density / 2.0)
-		local images: table<Canvas> = Blur.imagesFor(wide, high, levels)
+		local images: table<Canvas> = Blur.imagesFor(keep, wide, high, levels)
 		local soften: Shader = Blur.soften!
 		local paste: Shader = Blur.paste!
+
+		if keep == "" or again or Blur.made then
+			Blur.blurUnder(images, x, y, w, h, spread, target)
+			Blur.workedOut = Blur.workedOut + 1
+		else
+			Blur.shownAgain = Blur.shownAgain + 1
+		end
+
+		Blur.pasteOver(images[1], paste, x, y, w, h, wide, high, corner, opacity, fade, saturation)
+	end
+
+	-- What is under the rectangle into the first of `images`, and blurred
+	-- there.
+	static local fn blurUnder(
+		images: table<Canvas>,
+		x: float,
+		y: float,
+		w: float,
+		h: float,
+		spread: float,
+		target: Canvas?
+	) -> nil
+		local soften: Shader = Blur.soften!
 
 		Graphics.capture(images[1], x, y, w, h)
 
@@ -229,8 +275,24 @@ export class Blur
 		end
 		Graphics.pop()
 		Blur.pushed = false
+	end
 
-		-- Back over the rectangle, in the coordinates it was given in.
+	-- The blurred `image` back over the rectangle, in the coordinates it
+	-- was given in.
+	static local fn pasteOver(
+		image: Canvas,
+		paste: Shader,
+		x: float,
+		y: float,
+		w: float,
+		h: float,
+		wide: integer,
+		high: integer,
+		corner: float,
+		opacity: float,
+		fade: float,
+		saturation: float
+	) -> nil
 		local fading: float = 1000000.0
 		if fade > 0.0 then
 			fading = 1.0 / fade
@@ -239,9 +301,10 @@ export class Blur
 		paste.send("scale", w / (wide as float), h / (high as float))
 		paste.send("radius", Math.min(corner, Math.min(w, h) / 2.0))
 		paste.send("fading", fading)
+		paste.send("saturation", saturation)
 		Graphics.setShader(paste)
 		Graphics.setColor(1.0, 1.0, 1.0, Math.min(opacity, 1.0))
-		Graphics.draw(images[1], x, y, 0.0, w / (wide as float), h / (high as float))
+		Graphics.draw(image, x, y, 0.0, w / (wide as float), h / (high as float))
 		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
 		Graphics.setShader()
 	end
@@ -268,8 +331,10 @@ export class Blur
 
 	-- The images for a blur whose first is `wide` by `high`: `levels` of
 	-- them, each half the one before, down to no less than four pixels.
-	static local fn imagesFor(wide: integer, high: integer, levels: integer) -> table<Canvas>
-		local key: string = wide .. "x" .. high .. "/" .. levels
+	--
+	-- A blur kept (`keep`) has images of its own.
+	static local fn imagesFor(keep: string, wide: integer, high: integer, levels: integer) -> table<Canvas>
+		local key: string = keep .. ":" .. wide .. "x" .. high .. "/" .. levels
 		local found: table<Canvas>? = Blur.kept[key]
 		-- Wanted last, whichever it was.
 		local order: table<string> = {}
@@ -280,6 +345,7 @@ export class Blur
 		end
 		Table.insert(order, key)
 		Blur.wanted = order
+		Blur.made = found == nil
 		if found != nil then
 			return found!
 		end

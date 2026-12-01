@@ -17,8 +17,10 @@ from text.TextEngine import *
 -- ============================================================================
 
 -- Half a second on, half a second off, straight off the clock — no rebuild and
--- no per-frame state. Shared with `TextEditor`.
-export fn blinkOn() -> boolean
+-- no per-frame state. Shared with `TextEditor`. `el` is the view the caret
+-- is drawn in, at (`x`, `y`) of it and `height` tall: only that line is
+-- drawn again at the flip, wherever the view is kept in a picture.
+export fn blinkOn(el: Element, x: float, y: float, height: float) -> boolean
 	local now: float = Timer.getTime()
 	local second: float = (now as integer) as float
 	local phase: float = now - second
@@ -28,15 +30,14 @@ export fn blinkOn() -> boolean
 	-- the caret would freeze on whatever phase it stopped at. Asking for the
 	-- next flip rather than the next frame is what keeps an idle text field
 	-- from costing a full repaint sixty times a second.
+	local flip: float = second + 1.0
 	if phase < 0.5 then
-		Repaint.requestAt(second + 0.5)
-
-		return true
+		flip = second + 0.5
 	end
 
-	Repaint.requestAt(second + 1.0)
+	el.markNeedsPaintAt(flip, x - 2.0, y - 1.0, x + 2.0, y + height + 1.0)
 
-	return false
+	return phase < 0.5
 end
 
 -- Draws a string, a selection highlight, and a caret.
@@ -141,13 +142,15 @@ export class EditableText extends View
 		end
 
 		-- A visible selection replaces the caret, the way every editor does it.
-		if self.caretVisible and caret == anchor and blinkOn() then
-			-- Measuring rebinds the font, so re-apply the style before drawing.
+		if self.caretVisible and caret == anchor then
 			local prefix: float = style.measure(String.sub(self.text, 1, caret)).width
 
-			style.apply()
-			Graphics.setLineWidth(1.0)
-			Graphics.line(x + prefix, y + 1.0, x + prefix, y + el.size.height - 1.0)
+			if blinkOn(el, prefix, 0.0, el.size.height) then
+				-- Measuring rebinds the font, so re-apply the style before drawing.
+				style.apply()
+				Graphics.setLineWidth(1.0)
+				Graphics.line(x + prefix, y + 1.0, x + prefix, y + el.size.height - 1.0)
+			end
 		end
 	end
 end
@@ -359,7 +362,7 @@ export class TextField extends View
 			),
 			width: self.width,
 			color: self.background ?? Colors.surface,
-			radius: self.radius,
+			radius: Colors.corner(self.radius),
 			border: self.borderColor(focused, data),
 			padding: self.padding ?? EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
 			alignment: Alignment.centerLeft(),

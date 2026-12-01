@@ -4,6 +4,7 @@ from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
 from core.Date import *
+from core.Locale import *
 from core.Input import *
 from framework.Framework import *
 from Theme import *
@@ -193,7 +194,7 @@ export class CalendarCard extends View
 		return Box(
 			color: theme.surfaceLight,
 			border: theme.border,
-			radius: 8.0,
+			radius: Colors.corner(8.0),
 			padding: EdgeInsets.all(10.0),
 			child: VStack(
 				alignment: StackAlignment.Fill,
@@ -237,7 +238,7 @@ export class CalendarCard extends View
 		local i: integer = 0
 
 		while i <= 6 do
-			cells[#cells + 1] = Text(Date.weekdayName(i), style: theme.caption)
+			cells[#cells + 1] = Text(Date.weekdayName((i + Locale.firstWeekday()) % 7), style: theme.caption)
 				.centered()
 				.expanded()
 
@@ -247,11 +248,12 @@ export class CalendarCard extends View
 		return HStack(children: cells)
 	end
 
-	-- Six rows of seven, starting from the Sunday on or before the 1st, so
-	-- every month renders in the same amount of space.
+	-- Six rows of seven, starting from the first day of the week on or
+	-- before the 1st (`Locale.firstWeekday`), so every month renders in
+	-- the same amount of space.
 	local fn grid(theme: ThemeData) -> View
 		local first: Date = self.month.startOfMonth()
-		local start: Date = first.addDays(-first.weekday())
+		local start: Date = first.addDays(-Locale.intoWeek(first))
 		local rows: table<View> = {}
 		local row: integer = 0
 
@@ -318,7 +320,7 @@ export class CalendarStep extends View
 		return GestureArea(
 			child: Box(
 				color: self.theme.surface.withAlpha(lit),
-				radius: 4.0,
+				radius: Colors.corner(4.0),
 				padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
 				child: Icon(self.icon, 18.0, self.theme.text)
 			),
@@ -411,7 +413,7 @@ export class CalendarDay extends View
 			child: Box(
 				color: fill,
 				border: edge,
-				radius: 4.0,
+				radius: Colors.corner(4.0),
 				padding: EdgeInsets.symmetric(horizontal: 2.0, vertical: 5.0),
 				alignment: Alignment.center(),
 				child: Text(self.date.day .. "", style: TextStyle(color: ink))
@@ -520,7 +522,7 @@ export class DateField extends View
 		local value: Date? = self.value
 
 		if value != nil then
-			label = value!.describe()
+			label = Locale.shortDate(value!)
 			style = theme.body
 		end
 
@@ -533,7 +535,7 @@ export class DateField extends View
 			width: self.width,
 			color: theme.surface,
 			border: edge,
-			radius: theme.radius,
+			radius: Colors.corner(theme.radius),
 			padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
 			child: HStack() do
 				Text(label, style: style, softWrap: false, maxLines: 1).expanded()

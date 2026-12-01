@@ -115,7 +115,7 @@ export class ToggleTrack extends View
 		end
 
 		if moved then
-			Repaint.request()
+			el.markNeedsPaint()
 		end
 	end
 
@@ -140,7 +140,9 @@ export class ToggleTrack extends View
 		local throwX: float = x + el.size.width - radius
 		local knobX: float = restX + (throwX - restX) * thrown
 
-		self.theme.text.apply()
+		-- White on the track whatever the theme: a knob in the text colour
+		-- was black, and lost, on a light one.
+		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
 		Graphics.circle("fill", knobX, y + radius, radius - 3.0)
 
 		if ringAt > 0.0 then

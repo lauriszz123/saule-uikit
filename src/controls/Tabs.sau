@@ -197,7 +197,7 @@ export class TabIndicator extends SingleChildView
 		)
 
 		if grow.step(dt) then
-			Repaint.request()
+			el.markNeedsPaint()
 		end
 	end
 

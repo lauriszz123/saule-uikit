@@ -265,19 +265,37 @@ export class Text extends View
 
 	-- Wrapping costs a measurement per word, so the result is cached on the
 	-- element and only recomputed when the text or the available width changes.
+	--
+	-- Asked at every layout and every paint, so the question is put as
+	-- cheaply as it can be: the text and the width (to a tenth of a
+	-- point) compared as they are, with no key made of them.
 	local fn lines(el: Element, maxWidth: float) -> table<string>
-		local signature: string = String.format("%s|%.1f|%d", self.data, maxWidth, #self.data)
+		local scratch: table = el.data.scratch
+		local width: float = maxWidth
+
+		if maxWidth < Math.huge then
+			width = (Math.floor(maxWidth * 10.0 + 0.5) as float) / 10.0
+		end
 
 		-- The scratch is untyped, so the cached value has to be recovered
 		-- rather than assumed. A miss re-wraps, which is also what happens
 		-- when the key matches but the slot holds something else.
-		local cached: table<string>? = el.data.scratch.textLines as table<string>
+		local cached: table<string>? = scratch.textLines as table<string>
+		local style: TextStyle = self.resolved()
+		local scale: float = Display.scale()
 
-		if el.data.scratch.textKey == signature and cached != nil then
+		-- And in the font it was worked out in: a size, a face or a screen
+		-- of another density wraps and cuts it short elsewhere.
+		if cached != nil
+			and scratch.textWidth == width
+			and scratch.textData == self.data
+			and scratch.textSize == style.size
+			and scratch.textFace == style.face
+			and scratch.textScale == scale
+		then
 			return cached!
 		end
 
-		local style: TextStyle = self.resolved()
 		local out: table<string> = {}
 
 		if self.softWrap and maxWidth < Math.huge then
@@ -318,10 +336,32 @@ export class Text extends View
 			end
 		end
 
-		el.data.scratch.textKey = signature
-		el.data.scratch.textLines = out
+		-- Each line's width, measured once with them: layout and painting
+		-- (right-aligned text) asked for it every time, a call into Shine
+		-- for every line of every text, which on a netbook was most of what
+		-- drawing a list's rows cost.
+		local widths: table<float> = {}
+
+		for row: string in out do
+			widths[#widths + 1] = style.measure(row).width
+		end
+
+		scratch.textData = self.data
+		scratch.textWidth = width
+		scratch.textSize = style.size
+		scratch.textFace = style.face
+		scratch.textScale = scale
+		scratch.textLines = out
+		scratch.textWidths = widths
 
 		return out
+	end
+
+	-- The width of each of `lines`' lines, as they were measured with them.
+	local fn widths(el: Element, maxWidth: float) -> table<float>
+		self.lines(el, maxWidth)
+
+		return (el.data.scratch.textWidths as table<float>) ?? {}
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
@@ -329,8 +369,13 @@ export class Text extends View
 		local rows: table<string> = self.lines(el, constraints.maxWidth)
 		local widest: float = 0.0
 
-		for row: string in rows do
-			widest = atLeast(widest, style.measure(row).width)
+		-- Painted as laid out: at the width the lines were worked out for
+		-- here, not the (narrower) width they came to, which would be a
+		-- second set of lines, worked out again at every paint.
+		el.data.scratch.textLaidOut = constraints.maxWidth
+
+		for measured: float in self.widths(el, constraints.maxWidth) do
+			widest = atLeast(widest, measured)
 		end
 
 		return constraints.constrain(Size(widest, style.lineHeight() * ((#rows) as float)))
@@ -338,7 +383,9 @@ export class Text extends View
 
 	fn paint(el: Element, x: float, y: float) -> nil
 		local style: TextStyle = self.resolved()
-		local rows: table<string> = self.lines(el, el.size.width)
+		local laidOut: float = (el.data.scratch.textLaidOut as float?) ?? el.size.width
+		local rows: table<string> = self.lines(el, laidOut)
+		local measured: table<float> = self.widths(el, laidOut)
 
 		local height: float = style.lineHeight()
 		local i: integer = 1
@@ -348,7 +395,7 @@ export class Text extends View
 			local offset: float = 0.0
 
 			if self.align != TextAlign.Left then
-				local slack: float = el.size.width - style.measure(row).width
+				local slack: float = el.size.width - (measured[i] ?? style.measure(row).width)
 
 				if self.align == TextAlign.Center then
 					offset = slack / 2.0
@@ -420,7 +467,11 @@ export class Opacity extends SingleChildView
 
 		-- Render the subtree into the canvas at its origin: the children paint
 		-- in window coordinates, so the transform shifts them back to 0,0.
+		-- Back to what was being drawn into afterwards: the screen, or a
+		-- picture this is part of (a `LazyView`'s), which went on without
+		-- what came after this when it was always the screen.
 		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+		local target: Canvas? = Graphics.getCanvas()
 
 		Graphics.setCanvas(canvas)
 		Graphics.push()
@@ -432,7 +483,11 @@ export class Opacity extends SingleChildView
 		el.paintChildren(x, y)
 		Graphics.pop()
 
-		Graphics.setCanvas()
+		if target != nil then
+			Graphics.setCanvas(target!)
+		else
+			Graphics.setCanvas()
+		end
 		Graphics.setScissor(sx, sy, sw, sh)
 
 		-- `draw` tints by the current colour, so the alpha *is* the opacity.

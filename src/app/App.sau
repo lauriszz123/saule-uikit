@@ -60,6 +60,7 @@ export class WindowGroup extends Scene
 	width: integer
 	height: integer
 	background: Color?
+	backgroundOf: (fn() -> Color)?
 	keyRepeat: boolean
 	-- Whether the window can be resized. One that can't stays the size it
 	-- asks for, and a window manager may float it rather than tile it.
@@ -71,6 +72,7 @@ export class WindowGroup extends Scene
 		width: integer = 800,
 		height: integer = 600,
 		background: Color? = nil,
+		backgroundOf: (fn() -> Color)? = nil,
 		keyRepeat: boolean = true,
 		resizable: boolean = true,
 		root: View? = nil,
@@ -82,6 +84,7 @@ export class WindowGroup extends Scene
 		self.width = width
 		self.height = height
 		self.background = background
+		self.backgroundOf = backgroundOf
 		self.keyRepeat = keyRepeat
 		self.resizable = resizable
 		self.root = childOf(root, content)
@@ -94,6 +97,7 @@ export class WindowGroup extends Scene
 			height: self.height,
 			title: self.title,
 			background: self.background,
+			backgroundOf: self.backgroundOf,
 			keyRepeat: self.keyRepeat,
 			resizable: self.resizable
 		)
