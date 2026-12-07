@@ -249,7 +249,7 @@ export fn runApp(
 		-- Nothing arrived and nothing was already dirty, so no hit test can have
 		-- changed its answer and no handler has anything to run. Skipping the
 		-- focus walk and the hover pass is most of what an idle frame saves.
-		if #events > 0 or needsPaint then
+		if #events > 0 or needsPaint or #AppLoop.pressed > 0 then
 			-- Focus order follows the tree, so it has to be re-derived after the
 			-- rebuilds above and before anything is routed.
 			focus.refresh(rootElement)
@@ -278,6 +278,14 @@ export fn runApp(
 			-- which the old per-frame edge queries could not express.
 			for event: Event in events do
 				dispatchEvent(focus, rootElement, event)
+			end
+
+			-- Then keys the app pressed itself (`AppLoop.press`): a menu's
+			-- item doing what its shortcut does.
+			local pressed: table<KeyEvent> = AppLoop.pressed
+			AppLoop.pressed = {}
+			for e: KeyEvent in pressed do
+				focus.dispatchKey(rootElement, e)
 			end
 		end
 
@@ -450,6 +458,38 @@ export class AppLoop
 	-- command prints into a terminal that was sitting still. 0 never waits.
 	static idleWait: float = 0.1
 	static quietFrames: integer = 3
+
+	-- Keys pressed by the app itself, handed to what has the keyboard on
+	-- the next frame as if typed: a menu's item that does what its
+	-- shortcut does presses the shortcut. `keys` as `Shortcut` names
+	-- them, the modifiers first: {"ctrl", "shift", "s"}.
+	static pressed: table<KeyEvent> = {}
+
+	static fn press(keys: table<string>) -> nil
+		local shift: boolean = false
+		local ctrl: boolean = false
+		local alt: boolean = false
+		local meta: boolean = false
+		local key: string = ""
+
+		for name: string in keys do
+			match name
+				case "shift" then shift = true
+				case "ctrl" then ctrl = true
+				case "alt" then alt = true
+				case "super" then meta = true
+				case "cmd" then meta = true
+				case _ then key = name
+			end
+		end
+
+		if key == "" then
+			return
+		end
+
+		Table.insert(AppLoop.pressed, KeyEvent(KeyEventKind.Down, key, "", shift, ctrl, alt, meta))
+		Table.insert(AppLoop.pressed, KeyEvent(KeyEventKind.Up, key, "", shift, ctrl, alt, meta))
+	end
 
 	-- Paint only the part of the window that changed, where that is known
 	-- (`Repaint.region`), over what the last frame left. What paints there

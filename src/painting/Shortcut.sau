@@ -75,6 +75,9 @@ export class KeyCap extends View
 			case "shift" then "Shift"
 			case "escape" then "Esc"
 			case "return" then "Enter"
+			case "kpenter" then "Enter"
+			case "pageup" then "PgUp"
+			case "pagedown" then "PgDn"
 			case _ then KeyCap.capitalised(name)
 		end
 	end

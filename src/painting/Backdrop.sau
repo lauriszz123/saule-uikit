@@ -14,7 +14,8 @@ from painting.LazyView import *
 -- an optional tint over the blur and rounded corners; its child is drawn on
 -- top. The blur is uikit's own (`Blur`): a shader, where the graphics
 -- chip draws. Where the processor draws there is none, and the tint is
--- laid on thicker, so that what is on the panel can still be read.
+-- laid on nearly solid (`Backdrop.thick`), so that what is on the panel
+-- can still be read.
 --
 --     Backdrop(
 --         blur: 30.0,
@@ -127,14 +128,17 @@ export class Backdrop extends SingleChildView
 		el.paintChildren(x, y)
 	end
 
-	-- The tint as it is laid on: as given over a blur, and with less than
-	-- half of what is behind showing through where there is no blur to
-	-- soften it.
+	-- The tint as it is laid on: as given over a blur; nearly solid where
+	-- there is no blur to soften what is behind, with no more of it than
+	-- `unblurred` showing through: its colour comes through, and text
+	-- behind can't be read through it.
+	static unblurred: float = 0.06
+
 	static fn thick(tint: Color) -> Color
 		if Blur.ready() then
 			return tint
 		end
-		return tint.withAlpha(1.0 - (1.0 - tint.a) * 0.4)
+		return tint.withAlpha(1.0 - Math.min(1.0 - tint.a, Backdrop.unblurred))
 	end
 
 	-- `tint` over the rectangle, fading out over `fade` pixels up from its
