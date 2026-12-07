@@ -58,7 +58,7 @@ export class IconFont
 		-- Physical size, like `TextStyle`: an icon magnified by the root
 		-- transform would be as soft as magnified type.
 		local key: string = String.format("%.1f", size * Display.scale())
-		local cached = handles[key]
+		local cached: Font? = handles[key]
 
 		if cached != nil then
 			return cached

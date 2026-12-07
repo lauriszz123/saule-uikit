@@ -163,7 +163,7 @@ export class Blur
 		Blur.pushed = false
 		try
 			Blur.work(x, y, w, h, radius, corner, opacity, fade, target, keep, again, saturation)
-		catch e: string
+		catch e: Error
 			Graphics.setShader()
 			if target != nil then
 				Graphics.setCanvas(target!)
@@ -174,7 +174,7 @@ export class Blur
 				Graphics.pop()
 			end
 			Graphics.setColor(1.0, 1.0, 1.0, 1.0)
-			Blur.problem = e
+			Blur.problem = e.message
 			Blur.soften = nil
 			Blur.paste = nil
 			return false

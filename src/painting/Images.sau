@@ -33,7 +33,7 @@ export class Images
 	-- first purely to find out whether it existed — opening it twice, and still
 	-- racing anything that removed it in between.
 	static fn load(path: string) -> Image?
-		local cached = handles[path]
+		local cached: Image? = handles[path]
 
 		if cached != nil then
 			return cached

@@ -881,7 +881,7 @@ export class Modifiers
 		local impl: ViewModifiers? = Modifiers.impl
 
 		if impl == nil then
-			throw "view modifiers are not installed — import UIKit, not Framework on its own"
+			throw Error("view modifiers are not installed — import UIKit, not Framework on its own")
 		end
 
 		return impl!
@@ -1187,7 +1187,7 @@ export class State
 	end
 
 	fn body(context: BuildContext) -> View
-		throw "State.body must be overridden"
+		throw Error("State.body must be overridden")
 	end
 
 	-- --- framework interface -------------------------------------------------
@@ -1446,7 +1446,7 @@ export class Overlays
 		local make: (fn() -> OverlayRegistry)? = Overlays.makeRegistry
 
 		if make == nil then
-			throw "the overlay is not installed — import UIKit, not Framework on its own"
+			throw Error("the overlay is not installed — import UIKit, not Framework on its own")
 		end
 
 		return make!()
@@ -1456,7 +1456,7 @@ export class Overlays
 		local make: (fn(OverlayRegistry) -> RouteStack)? = Overlays.makeRoutes
 
 		if make == nil then
-			throw "the overlay is not installed — import UIKit, not Framework on its own"
+			throw Error("the overlay is not installed — import UIKit, not Framework on its own")
 		end
 
 		return make!(registry)

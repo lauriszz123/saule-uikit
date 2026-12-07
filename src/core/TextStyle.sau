@@ -175,7 +175,7 @@ export class TextStyle
 
 		local physical: float = size! * scale
 		local key: string = String.format("%.2f", physical) .. (face ?? "")
-		local cached = fonts[key]
+		local cached: Font? = fonts[key]
 
 		if cached == nil then
 			local created: Font = Graphics.newFont(physical)
@@ -185,7 +185,7 @@ export class TextStyle
 				-- text in the wrong typeface, not none.
 				try
 					created = Graphics.newFont(physical, face!)
-				catch e: string
+				catch e: Error
 					created = Graphics.newFont(physical)
 				end
 			end
