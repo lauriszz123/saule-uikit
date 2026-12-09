@@ -8,6 +8,7 @@ from framework.Diagnostics import *
 from Theme import *
 from animation.Animation import *
 from core.Tween import *
+from shine import Timer
 
 -- ============================================================================
 -- Scroll position
@@ -55,8 +56,22 @@ export class ScrollController
 	viewport: Element?
 	local glide: Tracker
 
+	-- How fast the last step of a glide moved the offset, in pixels a
+	-- second; what of that a finger caught, landing on it, and when (see
+	-- `halt` and `fling`).
+	local speed: float
+	local caught: float
+	local caughtAt: float
+
 	-- The most of a glide one frame moves on, in seconds (see `settle`).
 	static longestStep: float = 1.0 / 30.0
+
+	-- A flick within this many seconds of catching a coasting glide, the
+	-- same way, carries on with the glide's speed as well as its own:
+	-- flicked again and again, a long list goes faster and faster, as a
+	-- phone's does. Up to `fastest` pixels a second.
+	static addWithin: float = 0.6
+	static fastest: float = 12000.0
 
 	fn init(offset: float = 0.0)
 		self.offset = offset
@@ -64,6 +79,9 @@ export class ScrollController
 		self.maxOffset = 0.0
 		self.dirty = false
 		self.viewport = nil
+		self.speed = 0.0
+		self.caught = 0.0
+		self.caughtAt = 0.0
 		self.glide = Tracker(value: offset, duration: 0.18, easing: EasingTypes.OutCubic)
 	end
 
@@ -93,6 +111,51 @@ export class ScrollController
 		return true
 	end
 
+	-- Stop a glide where it has got to. True when one was running: a
+	-- finger landing on a coasting list catches it, and taps nothing.
+	fn halt() -> boolean
+		if self.target == self.offset then
+			return false
+		end
+
+		self.caught = self.speed
+		self.caughtAt = Timer.getTime()
+		self.speed = 0.0
+		self.target = self.offset
+		self.glide.snap(self.offset)
+
+		return true
+	end
+
+	-- A finger let go of while moving the offset at `velocity` pixels a
+	-- second: the offset carries on and slows to a stop, as a list flicked
+	-- on a phone does. Eased out over `coastTime`, a glide starts at three
+	-- times the speed it averages, so it goes a third of `velocity` times
+	-- that time to leave the finger's speed unbroken.
+	static coastTime: float = 0.9
+
+	fn fling(velocity: float) -> nil
+		-- A glide this finger caught, going the same way, adds its speed.
+		local since: float = Timer.getTime() - self.caughtAt
+		if since < ScrollController.addWithin and self.caught * velocity > 0.0 then
+			local fastest: float = ScrollController.fastest
+			velocity = Math.clamp(velocity + self.caught, -fastest, fastest)
+		end
+		self.caught = 0.0
+
+		local seconds: float = ScrollController.coastTime
+		local aim: float = atLeastZero(atMost(self.offset + velocity * seconds / 3.0, self.maxOffset))
+
+		if aim == self.offset then
+			return
+		end
+
+		self.target = aim
+		self.glide.snap(self.offset)
+		self.glide.targetOver(aim, seconds)
+		self.dirty = true
+	end
+
 	-- Advance a running glide. True when the offset moved, which is the signal
 	-- the scroll view uses to lay itself out again.
 	--
@@ -101,11 +164,17 @@ export class ScrollController
 	-- most: timed by the clock alone, the frame after it showed the glide
 	-- all but over, and the list stood still and then jumped.
 	fn settle(dt: float) -> boolean
-		if not self.glide.step(Math.min(dt, ScrollController.longestStep)) then
+		local step: float = Math.min(dt, ScrollController.longestStep)
+		if not self.glide.step(step) then
+			self.speed = 0.0
 			return false
 		end
 
+		local was: float = self.offset
 		self.offset = atLeastZero(atMost(self.glide.current, self.maxOffset))
+		if step > 0.0 then
+			self.speed = (self.offset - was) / step
+		end
 		self.dirty = true
 
 		return true

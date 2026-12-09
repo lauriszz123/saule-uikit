@@ -39,6 +39,14 @@ end
 --
 -- The pressed / hovered flags live in the element scratch rather than on the
 -- view: the view is thrown away and rebuilt constantly, the element is not.
+-- A press a finger made that a scroll view has taken over to scroll by
+-- (see `ScrollView`): what the finger first landed on is not tapped when
+-- it lifts, and stops looking pressed. Set by the scroll view as it
+-- starts to follow the finger, and cleared when the finger lifts.
+export class TouchScroll
+	static taken: boolean = false
+end
+
 export class GestureArea extends SingleChildView
 	onTap: Action?
 	onTapDown: Action?
@@ -68,6 +76,11 @@ export class GestureArea extends SingleChildView
 	onSecondaryTap: Action?
 	onSecondaryTapAt: PointAction?
 
+	-- `fn(scale: float, x: float, y: float) -> boolean` — two fingers drawn
+	-- apart (`scale` above 1) or together since the last, about `x`, `y`
+	-- local to this view. Return true to claim it.
+	onZoom: (fn(float, float, float) -> boolean)?
+
 	fn init(
 		child: View? = nil,
 		onTap: Action? = nil,
@@ -80,9 +93,11 @@ export class GestureArea extends SingleChildView
 		onDoubleTapAt: PointAction? = nil,
 		onSecondaryTap: Action? = nil,
 		onSecondaryTapAt: PointAction? = nil,
+		onZoom: (fn(float, float, float) -> boolean)? = nil,
 		key: string? = nil
 	)
 		self.super(child, key)
+		self.onZoom = onZoom
 
 		self.onTap = onTap
 		self.onTapDown = onTapDown
@@ -143,6 +158,45 @@ export class GestureArea extends SingleChildView
 		return self.onTap != nil or self.onTapDown != nil or self.onTapUp != nil or self.onTapAt != nil or self.onDoubleTapAt != nil or self.onDragTo != nil
 	end
 
+	-- Is `el` inside something a finger scrolls? Then a finger's press
+	-- here only counts once it lifts without having scrolled, as on a
+	-- phone: tapping a row in a list chooses it, sliding over it does not.
+	-- A list still coasting is caught by the press, which then taps
+	-- nothing; the finger may still go on to drag it.
+	static fn inFingerScroll(el: Element) -> boolean
+		local at: Element? = el.parent
+		local inside: boolean = false
+		el.data.scratch.pressCaught = false
+
+		while at != nil do
+			if at!.view.catchesFinger(at!) then
+				el.data.scratch.pressCaught = true
+			end
+			if at!.view.scrollsByFinger(at!) then
+				inside = true
+			end
+			at = at!.parent
+		end
+
+		return inside
+	end
+
+	-- What a press does when it lands: told at once, or for a finger in a
+	-- scroll view, when it lifts (see `inFingerScroll`).
+	local fn pressAt(el: Element, x: float, y: float) -> nil
+		local callback: Action? = self.onTapDown
+		if callback != nil then
+			callback()
+		end
+
+		local at: PointAction? = self.onTapAt
+		if at != nil then
+			at!(x, y)
+		end
+
+		self.checkDoubleTap(el, x, y)
+	end
+
 	fn isPressed(el: Element) -> boolean
 		return el.data.pressed == true
 	end
@@ -164,9 +218,21 @@ export class GestureArea extends SingleChildView
 				end
 			end
 
+			-- A finger's press a scroll view took over: no longer a press.
+			if el.data.pressed == true and TouchScroll.taken then
+				el.data.pressed = false
+
+				local up: Action? = self.onTapUp
+				if up != nil then
+					up()
+				end
+
+				return false
+			end
+
 			-- A drag keeps reporting once the press started here, even after the
 			-- pointer leaves — that is what makes drag-select past the edge work.
-			if el.data.pressed == true then
+			if el.data.pressed == true and el.data.scratch.pressWaits != true then
 				local drag: PointAction? = self.onDragTo
 				if drag != nil then
 					drag!(x, y)
@@ -174,6 +240,16 @@ export class GestureArea extends SingleChildView
 			end
 
 			return false
+		end
+
+		if event.kind == PointerKind.Zoom then
+			local zoom: (fn(float, float, float) -> boolean)? = self.onZoom
+
+			if zoom == nil or not inside then
+				return false
+			end
+
+			return zoom!(event.scrollX, x, y) == true
 		end
 
 		if event.kind == PointerKind.Scroll then
@@ -221,18 +297,15 @@ export class GestureArea extends SingleChildView
 			end
 
 			el.data.pressed = true
+			-- A new press: whatever a scroll took before is over.
+			TouchScroll.taken = false
 
-			local callback: Action? = self.onTapDown
-			if callback != nil then
-				callback()
+			local waits: boolean = Mouse.isTouch() and GestureArea.inFingerScroll(el)
+			el.data.scratch.pressWaits = waits
+
+			if not waits then
+				self.pressAt(el, x, y)
 			end
-
-			local at: PointAction? = self.onTapAt
-			if at != nil then
-				at!(x, y)
-			end
-
-			self.checkDoubleTap(el, x, y)
 
 			-- Claim the press so views underneath don't also react.
 			return true
@@ -251,12 +324,22 @@ export class GestureArea extends SingleChildView
 			return false
 		end
 
+		-- A finger's press held back for the lift lands now, unless the
+		-- finger scrolled the list this is in, or slid off.
+		local tapped: boolean = inside and not TouchScroll.taken and el.data.scratch.pressCaught != true
+		el.data.scratch.pressCaught = false
+		if el.data.scratch.pressWaits == true and tapped then
+			self.pressAt(el, x, y)
+		end
+		el.data.scratch.pressWaits = false
+
 		local up: Action? = self.onTapUp
 		if up != nil then
 			up()
 		end
 
-		if inside then
+		if tapped then
+
 			local tap: Action? = self.onTap
 			if tap != nil then
 				tap()

@@ -38,7 +38,7 @@ export class CheckMark extends View
 		hovered: boolean = false,
 		focused: boolean = false,
 		theme: ThemeData? = nil,
-		side: float = 18.0,
+		side: float? = nil,
 		key: string? = nil
 	)
 		self.super(key)
@@ -48,7 +48,8 @@ export class CheckMark extends View
 		self.hovered = hovered
 		self.focused = focused
 		self.theme = theme ?? ThemeData()
-		self.side = side
+		-- A Mac's, or on a tablet (`Touch`) one for a finger.
+		self.side = side ?? Touch.pick(18.0, 24.0)
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size

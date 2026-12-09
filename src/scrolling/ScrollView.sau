@@ -1,4 +1,4 @@
-from shine import Graphics
+from shine import Graphics, Mouse, Timer
 from core.Geometry import *
 from core.Color import *
 from core.TextStyle import *
@@ -121,6 +121,15 @@ end
 -- Nothing about it is stateful from the outside: the offset lives in element
 -- scratch, so it survives rebuilds without a `State` object.
 --
+-- A finger on a touchscreen scrolls it by dragging, as on a phone: once
+-- it has gone `touchSlop` along the scroll axis (and more along it than
+-- across it), the content follows the finger, whatever the finger first
+-- landed on (a row, a button: it is not tapped, see `TouchScroll`); let
+-- go of, the content coasts on at the finger's speed. A mouse's drag is
+-- left to what it is over, which may select. Inside another scroll view
+-- the inner one has the first say: a drag across a sideways list inside a
+-- page scrolls the list, a drag down it scrolls the page.
+--
 -- The content is kept as a picture (`LazyView`), so that a scroll step is
 -- the same picture drawn somewhere else rather than every row drawn again.
 -- `lazy: false` for content that changes on nearly every frame, where the
@@ -139,6 +148,12 @@ export class ScrollView extends View
 
 	-- Keep the content as a picture.
 	lazy: boolean
+
+	-- How far a finger goes before it scrolls rather than presses; and how
+	-- long it may rest before lifting and still fling.
+	static touchSlop: float = 10.0
+	static flingRest: float = 0.08
+	static sampleTime: float = 0.012
 
 	fn init(
 		child: View? = nil,
@@ -193,6 +208,169 @@ export class ScrollView extends View
 		if moved and not controller.shift() then
 			el.markNeedsBuild()
 		end
+	end
+
+	fn scrollsByFinger(el: Element) -> boolean
+		local supplied: ScrollController? = self.controller
+		local controller: ScrollController = supplied ?? controllerFor(el.data)
+
+		return controller.maxOffset > 0.0
+	end
+
+	fn catchesFinger(el: Element) -> boolean
+		local supplied: ScrollController? = self.controller
+		local controller: ScrollController = supplied ?? controllerFor(el.data)
+
+		return controller.halt()
+	end
+
+	-- A finger's drag (see above). Moves and releases reach every view the
+	-- pointer is in, so this hears a drag even when a row inside took the
+	-- press; a press reaches here only when nothing inside took it.
+	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		local scratch: table = el.data.scratch
+		local controller: ScrollController = controllerFor(el.data)
+		local supplied: ScrollController? = self.controller
+		if supplied != nil then
+			controller = supplied!
+		end
+		local along: float = y
+		local across: float = x
+		if self.axis == ScrollAxis.Horizontal then
+			along = x
+			across = y
+		end
+		local tracking: boolean = (scratch.touchTracking as boolean?) ?? false
+		local scrolling: boolean = (scratch.touchScrolling as boolean?) ?? false
+
+		if event.kind == PointerKind.Down then
+			if inside and event.isPrimary() and Mouse.isTouch() then
+				controller.halt()
+				ScrollView.follow(el, along, across)
+
+				return true
+			end
+
+			return false
+		end
+
+		if event.kind == PointerKind.Move then
+			if not tracking then
+				-- A press something inside took: followed from here.
+				if inside and Mouse.isTouch() and PointerEvent.primaryHeld and not TouchScroll.taken then
+					ScrollView.follow(el, along, across)
+				end
+
+				return false
+			end
+
+			local fromAlong: float = (scratch.touchAlong as float?) ?? along
+			local fromAcross: float = (scratch.touchAcross as float?) ?? across
+
+			if not scrolling then
+				-- A view inside took the drag, or it goes the other way.
+				if TouchScroll.taken then
+					ScrollView.letGo(el)
+
+					return false
+				end
+
+				local went: float = Math.abs(along - fromAlong)
+				local wentAcross: float = Math.abs(across - fromAcross)
+
+				if went < ScrollView.touchSlop or went <= wentAcross or controller.maxOffset <= 0.0 then
+					if wentAcross >= ScrollView.touchSlop and wentAcross > went then
+						ScrollView.letGo(el)
+					end
+
+					return false
+				end
+
+				-- From here the content follows the finger: from where it
+				-- is now, so it does not jump by the slop.
+				TouchScroll.taken = true
+				scratch.touchScrolling = true
+				scratch.touchAlong = along
+				scratch.touchOffset = controller.offset
+				scratch.touchLastAt = Timer.getTime()
+				scratch.touchSampleAt = scratch.touchLastAt
+				scratch.touchSampleOffset = controller.offset
+				scratch.touchVelocity = 0.0
+				scratch.touchSampled = false
+				fromAlong = along
+			end
+
+			local offset: float = ((scratch.touchOffset as float?) ?? controller.offset) + fromAlong - along
+			-- The finger's speed, measured over a frame or more: moves
+			-- read in one batch arrive microseconds apart. Taken only from
+			-- frames it moved in: every frame has a move at where the
+			-- finger is, and a touchscreen that sent nothing new for a
+			-- frame (the frame it lifts in, most often) is no stop. A stop
+			-- is told by the time since it last moved (see the release).
+			local now: float = Timer.getTime()
+			local sampleAt: float = (scratch.touchSampleAt as float?) ?? now
+			local sampleOffset: float = (scratch.touchSampleOffset as float?) ?? offset
+			if offset != sampleOffset and now - sampleAt >= ScrollView.sampleTime then
+				local speed: float = (offset - sampleOffset) / (now - sampleAt)
+				-- The first is the speed as it is: smoothed from none, a
+				-- quick flick of a frame or two would be taken for a slow one.
+				if (scratch.touchSampled as boolean?) ?? false then
+					local was: float = (scratch.touchVelocity as float?) ?? 0.0
+					speed = speed * 0.7 + was * 0.3
+				end
+				scratch.touchSampled = true
+				scratch.touchVelocity = speed
+				scratch.touchSampleAt = now
+				scratch.touchSampleOffset = offset
+				scratch.touchLastAt = now
+			end
+			-- Shown in this frame, not the next one's tick: the content
+			-- under the finger, not a frame behind it.
+			controller.setOffset(offset)
+			if controller.takeDirty() and not controller.shift() then
+				el.markNeedsBuild()
+			end
+
+			return false
+		end
+
+		if event.kind == PointerKind.Up and tracking then
+			if scrolling then
+				-- Rested before lifting: it stays where the finger left it.
+				-- A rest is longer than a frame or two, however long the
+				-- frames are: on a slow machine a finger still moving can
+				-- have sent its last move a frame before it lifted.
+				local speed: float = (scratch.touchVelocity as float?) ?? 0.0
+				local lastAt: float = (scratch.touchLastAt as float?) ?? 0.0
+				local rest: float = Math.max(ScrollView.flingRest, Timer.getDelta() * 2.5)
+				if Timer.getTime() - lastAt > rest then
+					speed = 0.0
+				end
+				controller.fling(speed)
+				TouchScroll.taken = false
+			end
+			ScrollView.letGo(el)
+		end
+
+		return false
+	end
+
+	-- A finger begun on it, at `along` and `across` (its axis and the other).
+	static fn follow(el: Element, along: float, across: float) -> nil
+		local scratch: table = el.data.scratch
+		scratch.touchTracking = true
+		scratch.touchScrolling = false
+		scratch.touchAlong = along
+		scratch.touchAcross = across
+		-- Kept hearing the finger's moves after it leaves the view.
+		el.data.dragging = true
+	end
+
+	static fn letGo(el: Element) -> nil
+		local scratch: table = el.data.scratch
+		scratch.touchTracking = false
+		scratch.touchScrolling = false
+		el.data.dragging = false
 	end
 
 	fn body(context: BuildContext) -> View

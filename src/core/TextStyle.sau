@@ -166,14 +166,17 @@ export class TextStyle
 		-- that shows it immediately.
 		local face: string? = self.face ?? TextStyle.systemFace
 		local bound: Font? = self.bound
+		-- On a tablet, larger (`Touch.text`): measured at that size too, as
+		-- the font is, so what is laid out round it makes room.
+		local built: float = scale * Touch.text()
 
-		if bound != nil and self.boundScale == scale and self.boundFace == face then
+		if bound != nil and self.boundScale == built and self.boundFace == face then
 			Graphics.setFont(bound!)
 
 			return
 		end
 
-		local physical: float = size! * scale
+		local physical: float = size! * built
 		local key: string = String.format("%.2f", physical) .. (face ?? "")
 		local cached: Font? = fonts[key]
 
@@ -195,7 +198,7 @@ export class TextStyle
 		end
 
 		self.bound = cached
-		self.boundScale = scale
+		self.boundScale = built
 		self.boundFace = face
 		Graphics.setFont(cached!)
 	end

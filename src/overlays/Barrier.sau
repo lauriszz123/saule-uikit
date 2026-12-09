@@ -89,8 +89,9 @@ export class ModalBarrier extends SingleChildView
 			return true
 		end
 
-		-- Swallow the wheel too: scrolling the page under a modal is wrong.
-		return event.kind == PointerKind.Scroll
+		-- Swallow the wheel and a pinch too: scrolling or zooming the page
+		-- under a modal is wrong.
+		return event.kind == PointerKind.Scroll or event.kind == PointerKind.Zoom
 	end
 end
 

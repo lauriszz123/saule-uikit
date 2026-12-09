@@ -1,4 +1,4 @@
-from shine import Graphics
+from shine import Graphics, Mouse
 from core.Geometry import *
 from core.Color import *
 from core.TextStyle import *
@@ -10,6 +10,7 @@ from animation.Animation import *
 from core.Tween import *
 from framework.Diagnostics import *
 from scrolling.Controller import *
+from gestures.Gesture import TouchScroll
 
 -- ============================================================================
 -- Scrollbar
@@ -17,6 +18,12 @@ from scrolling.Controller import *
 --
 -- Claims presses only inside the strip along the edge, so the rest of the
 -- view still gets its clicks, and draws nothing when the content fits.
+--
+-- A finger takes only the thumb, in a strip as wide as a fingertip
+-- (`touchGrab`), and then the scroll view does not also follow it: the
+-- content goes where the thumb is dragged, not the other way with the
+-- finger. A finger on the track beside the thumb is a scroll begun near
+-- the edge, not a page; only a mouse pages.
 
 -- The scrollbar drawn over a scroll view: drag the thumb, click the track to
 -- page, hover to fatten it. It paints nothing and takes no input when the
@@ -34,6 +41,10 @@ export class ScrollBar extends View
 
 	-- How wide the grabbable strip is, as opposed to the drawn thumb.
 	grabWidth: float
+
+	-- How wide, and how much longer either end, the thumb is to a finger.
+	static touchGrab: float = 32.0
+	static touchSlack: float = 10.0
 
 	fn init(
 		controller: ScrollController,
@@ -106,6 +117,23 @@ export class ScrollBar extends View
 		return y >= el.size.height - self.grabWidth and y <= el.size.height
 	end
 
+	-- Whether a finger at the local point (`along` the axis) is on the
+	-- thumb, from `start` for `length`: a fingertip's width from the edge,
+	-- and a little past either end.
+	local fn onThumbByFinger(el: Element, x: float, y: float, along: float, start: float, length: float) -> boolean
+		local grab: float = ScrollBar.touchGrab
+		local slack: float = ScrollBar.touchSlack
+		local edge: boolean = false
+
+		if self.vertical() then
+			edge = x >= el.size.width - grab and x <= el.size.width
+		else
+			edge = y >= el.size.height - grab and y <= el.size.height
+		end
+
+		return edge and along >= start - slack and along <= start + length + slack
+	end
+
 	local fn alongOf(x: float, y: float) -> float
 		if self.vertical() then
 			return y
@@ -147,9 +175,14 @@ export class ScrollBar extends View
 		if event.kind == PointerKind.Up then
 			if el.data.dragging then
 				el.markNeedsPaint()
+
+				if (el.data.scratch.byFinger as boolean?) ?? false then
+					TouchScroll.taken = false
+				end
 			end
 
 			el.data.dragging = false
+			el.data.scratch.byFinger = false
 
 			return false
 		end
@@ -158,13 +191,30 @@ export class ScrollBar extends View
 			return false
 		end
 
-		if not inside or not self.inStrip(el, x, y) then
-			return false
-		end
-
 		local along: float = self.alongOf(x, y)
 		local start: float = self.thumbStart(el)
 		local length: float = self.thumbLength(el)
+
+		if Mouse.isTouch() then
+			if not inside or not self.onThumbByFinger(el, x, y, along, start, length) then
+				return false
+			end
+
+			-- Grabbed by a finger: the scroll view is not to follow it too.
+			self.controller.halt()
+			TouchScroll.taken = true
+			el.data.dragging = true
+			el.data.scratch.byFinger = true
+			el.data.scratch.grab = atLeastZero(atMost(along - start, length))
+
+			el.markNeedsPaint()
+
+			return true
+		end
+
+		if not inside or not self.inStrip(el, x, y) then
+			return false
+		end
 
 		if along >= start and along <= start + length then
 			-- Grabbed the thumb: remember where, so it doesn't jump.

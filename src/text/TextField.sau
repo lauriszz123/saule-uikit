@@ -233,6 +233,10 @@ export class TextField extends View
 	-- editor holds lined up with what the user sees.
 	obscure: boolean
 
+	-- Everything in it selected when it gains the keyboard, so what is
+	-- typed replaces it, as in Safari's address field.
+	selectOnFocus: boolean
+
 	-- What gives this field the keyboard from outside: keep one and call
 	-- `requestFocus` on it. Without one the field keeps its own, and the
 	-- only ways in are a click, Tab, or `autofocus` — which applies only
@@ -257,6 +261,7 @@ export class TextField extends View
 		enabled: boolean = true,
 		autofocus: boolean = false,
 		obscure: boolean = false,
+		selectOnFocus: boolean = false,
 		node: FocusNode? = nil,
 		key: string? = nil
 	)
@@ -278,6 +283,7 @@ export class TextField extends View
 		self.enabled = enabled
 		self.autofocus = autofocus
 		self.obscure = obscure
+		self.selectOnFocus = selectOnFocus
 		self.node = node
 	end
 
@@ -406,6 +412,9 @@ export class TextField extends View
 			end,
 			onFocusChange: fn(gained: boolean)
 				data.focused = gained
+				if gained and self.selectOnFocus then
+					editor.selectAll()
+				end
 				context.markNeedsBuild()
 			end
 		)

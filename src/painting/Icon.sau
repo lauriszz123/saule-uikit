@@ -34,9 +34,11 @@ from core.Callbacks import *
 -- The path is relative to the project root — `Assets.resolve` makes it
 -- absolute — so icons draw the same whether the app was launched from inside
 -- its own folder or from anywhere else. Point it somewhere else with
--- `setFontPath` before the first icon is drawn.
+-- `setFontPath` before the first icon is drawn. An app that carries no copy
+-- of its own draws with the system's, where there is one (`systemPath`).
 export class IconFont
 	static local path: string = "assets/MaterialIcons-Regular.ttf"
+	static systemPath: string = "/usr/share/fonts/truetype/material/MaterialIcons-Regular.ttf"
 	static local handles: table<string, Font> = {}
 	static local missing: boolean = false
 
@@ -69,6 +71,9 @@ export class IconFont
 		-- program. It also replaces the `Io.open` probe this used to need,
 		-- which opened the file an extra time and still raced a delete.
 		local resolved: string = Assets.resolve(IconFont.path)
+		if not Os.exists(resolved) and Os.exists(IconFont.systemPath) then
+			resolved = IconFont.systemPath
+		end
 		local created: Font? = Graphics.loadFont(size * Display.scale(), resolved)
 
 		if created == nil then

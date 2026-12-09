@@ -1,4 +1,4 @@
-from shine import Window
+from shine import Graphics, Window
 from core.Geometry import *
 from core.Color import *
 from core.TextStyle import *
@@ -15,6 +15,7 @@ from layout.ZStack import *
 from overlays.Barrier import *
 from painting.Paint import *
 from overlays.Manager import *
+from scrolling.ScrollView import *
 
 -- ============================================================================
 -- Menus
@@ -31,7 +32,10 @@ from overlays.Manager import *
 --     })
 --
 -- Clicking anywhere outside closes it. The menu is nudged back inside the
--- window if it would run off the right or bottom edge.
+-- window if it would run off the right or bottom edge; taller than the
+-- window, it scrolls. On a tablet (`Touch`) its rows are a finger's
+-- height, as an iPad's pop-up menus are; an item `checked` has a tick
+-- before it, the others room for one.
 export fn showMenu(
 	context: BuildContext,
 	x: float,
@@ -54,14 +58,28 @@ export fn showMenu(
 
 	entry.builder = fn()
 		local rows: table<View> = {}
+		local marks: boolean = false
 
 		for item: MenuItem in items do
-			rows[#rows + 1] = MenuRow(item, handle)
+			marks = marks or item.checked
 		end
 
-		-- Rough height: enough to keep the menu on screen without measuring it.
-		local height: float = ((#rows) as float) * 30.0 + 12.0
+		for item: MenuItem in items do
+			rows[#rows + 1] = MenuRow(item, handle, marks)
+		end
+
+		-- Rough height: enough to keep the menu on screen without measuring
+		-- it; at most the window's, less a margin each end, scrolling.
 		local windowWidth: integer, windowHeight: integer = Window.getSize()
+		local room: float = (windowHeight as float) - 16.0
+		local height: float = ((#rows) as float) * MenuRow.height() + 12.0
+		local list: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, children: rows)
+
+		if height > room then
+			height = room
+			list = ScrollView(child: list).frame(height: room - 12.0)
+		end
+
 		local left: float = atMost(x, (windowWidth as float) - width - 8.0)
 		local top: float = atMost(y, (windowHeight as float) - height - 8.0)
 
@@ -95,7 +113,7 @@ export fn showMenu(
 									border: Colors.border,
 									radius: Colors.corner(8.0),
 									padding: EdgeInsets.all(6.0),
-									child: VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, children: rows)
+									child: list
 								)
 							)
 						),
@@ -115,11 +133,14 @@ export class MenuItem
 	label: string
 	onSelected: Action
 	enabled: boolean
+	-- The one chosen now, in a list to choose one from (`Picker`).
+	checked: boolean
 
-	fn init(label: string = "", onSelected: fn() -> nil = () => nil, enabled: boolean = true)
+	fn init(label: string = "", onSelected: fn() -> nil = () => nil, enabled: boolean = true, checked: boolean = false)
 		self.label = label
 		self.onSelected = onSelected
 		self.enabled = enabled
+		self.checked = checked
 	end
 end
 
@@ -127,12 +148,25 @@ end
 export class MenuRow extends View
 	item: MenuItem
 	handle: OverlayHandle
+	-- Room for a tick before the label (some item in the menu has one).
+	marks: boolean
 
-	fn init(item: MenuItem, handle: OverlayHandle, key: string? = nil)
+	fn init(item: MenuItem, handle: OverlayHandle, marks: boolean = false, key: string? = nil)
 		self.super(key)
 
 		self.item = item
 		self.handle = handle
+		self.marks = marks
+	end
+
+	-- Above and below its label, and how tall it comes to, about: a
+	-- finger's height on a tablet.
+	static fn pad() -> float
+		return Touch.pick(6.0, 11.0)
+	end
+
+	static fn height() -> float
+		return Touch.pick(30.0, 44.0)
 	end
 
 	-- It has a tick to run: see `View.ticks`.
@@ -165,12 +199,27 @@ export class MenuRow extends View
 		local lit: float = motionOn(data.scratch, "hover", hovered, 0.11).value
 		local fill: Color = Colors.primary.withAlpha(lit)
 
+		local text: View = Text(self.item.label, style: TextStyle(color: label))
+
+		if self.marks then
+			local tick: View = Spacer()
+
+			if self.item.checked then
+				tick = MenuTick(label)
+			end
+
+			text = HStack(alignment: StackAlignment.Center, spacing: 6.0, children: {
+				tick.frame(width: Touch.pick(12.0, 16.0), height: Touch.pick(12.0, 16.0)),
+				text,
+			})
+		end
+
 		local row: View = Box(
 			color: fill,
 			radius: Colors.corner(4.0),
-			padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+			padding: EdgeInsets.symmetric(horizontal: Touch.pick(10.0, 12.0), vertical: MenuRow.pad()),
 			alignment: Alignment.centerLeft(),
-			child: Text(self.item.label, style: TextStyle(color: label))
+			child: text
 		)
 
 		if not self.item.enabled then
@@ -192,5 +241,30 @@ export class MenuRow extends View
 				context.markNeedsBuild()
 			end
 		)
+	end
+end
+
+-- The tick before the item chosen in a menu.
+export class MenuTick extends View
+	color: Color
+
+	fn init(color: Color, key: string? = nil)
+		self.super(key)
+
+		self.color = color
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local w: float = el.size.width
+		local h: float = el.size.height
+
+		Graphics.setColor(self.color.r, self.color.g, self.color.b, self.color.a)
+		Graphics.setLineWidth(atLeast(w * 0.14, 1.5))
+		Graphics.line(x + w * 0.12, y + h * 0.52, x + w * 0.40, y + h * 0.80)
+		Graphics.line(x + w * 0.40, y + h * 0.80, x + w * 0.90, y + h * 0.20)
 	end
 end

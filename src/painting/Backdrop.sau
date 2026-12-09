@@ -36,9 +36,10 @@ from painting.LazyView import *
 -- under each as it draws the image (`BackdropArea.draw`).
 --
 -- The blur is kept from one frame to the next, and worked out again only
--- when something under the panel has changed (`Repaint.changedWithin`):
+-- when something under the panel has changed (`Repaint.changedUnder`):
 -- a bar along the top of a screen, over a wallpaper that stays as it is,
--- is blurred once.
+-- is blurred once, and what is drawn over the glass (what it holds, what
+-- comes after it) changing does not blur it again.
 export class Backdrop extends SingleChildView
 	blur: float
 	tint: Color?
@@ -108,7 +109,9 @@ export class Backdrop extends SingleChildView
 			local again: boolean = not LazyView.keeping()
 				or scratch.blurWhole != Repaint.wholeFrames
 				or scratch.blurPlace != place
-				or Repaint.changedWithin(x, y, x + w, y + h)
+				or Repaint.changedUnder(x, y, x + w, y + h, fn(changed: any) -> boolean
+					return Element.drawnBefore(changed, el)
+				end)
 
 			local whole: integer = Repaint.wholeFrames
 			if not Repaint.partial then

@@ -433,6 +433,49 @@ export class Display
 	end
 end
 
+-- What the app is used on, for the size things are drawn at. On a tablet
+-- (`on`), held in the hand and pressed with a finger, text is drawn
+-- larger (`text`, which `TextStyle` applies, so layouts measure it) and
+-- rows and icons take their touch sizes (`pick`), as an iPad's are beside
+-- a Mac's: the same points, more of them for each thing.
+--
+-- Read from `SAULE_FORM` as the app starts (a display server hands it to
+-- the apps it starts); one that sees the form change (a keyboard put on a
+-- tablet) says so with `setOn`, and builds everything again.
+export class Touch
+	static local touched: boolean = Os.getenv("SAULE_FORM") == "tablet"
+
+	-- How much larger text is drawn on a tablet: a Mac's 13 points read
+	-- as an iPad's 16.
+	static textScale: float = 1.2
+
+	static fn on() -> boolean
+		return Touch.touched
+	end
+
+	static fn setOn(on: boolean) -> nil
+		Touch.touched = on
+	end
+
+	-- What every size of text is multiplied by.
+	static fn text() -> float
+		if Touch.touched then
+			return Touch.textScale
+		end
+
+		return 1.0
+	end
+
+	-- `desk` with a pointer, `touch` on a tablet.
+	static fn pick(desk: float, touch: float) -> float
+		if Touch.touched then
+			return touch
+		end
+
+		return desk
+	end
+end
+
 -- Integer min / max. The float clamps above take a floor or a ceiling; these
 -- take two candidates, which is what caret and selection arithmetic needs.
 export fn lower(value: integer, other: integer) -> integer

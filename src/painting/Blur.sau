@@ -160,10 +160,16 @@ export class Blur
 		-- it was found, and there is no blur from then on: a plainer panel,
 		-- not a program that stops.
 		local target: Canvas? = Graphics.getCanvas()
+		-- Its own passes at full strength; a `Fade` round it fades only
+		-- what it pastes back.
+		local faded: float = Graphics.getOpacity()
+		Graphics.setOpacity(1.0)
 		Blur.pushed = false
 		try
-			Blur.work(x, y, w, h, radius, corner, opacity, fade, target, keep, again, saturation)
+			Blur.work(x, y, w, h, radius, corner, opacity * faded, fade, target, keep, again, saturation)
+			Graphics.setOpacity(faded)
 		catch e: Error
+			Graphics.setOpacity(faded)
 			Graphics.setShader()
 			if target != nil then
 				Graphics.setCanvas(target!)

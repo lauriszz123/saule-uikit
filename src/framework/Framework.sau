@@ -238,9 +238,10 @@ export class FocusManager
 		self.settle()
 	end
 
-	-- Drop focus that has left the active scope, and apply autofocus when
-	-- nothing holds focus. Cheap, so it runs every frame whether or not the
-	-- order was re-collected.
+	-- Drop focus that has left the active scope, apply autofocus when
+	-- nothing holds focus, and collect typed text as what holds it wants.
+	-- Cheap, so it runs every frame whether or not the order was
+	-- re-collected.
 	local fn settle() -> nil
 		local current: Element? = self.focused
 
@@ -251,6 +252,11 @@ export class FocusManager
 		if self.focused == nil then
 			self.applyAutofocus()
 		end
+
+		-- What holds focus can come to want typed text, or stop, without
+		-- focus moving: a web page's field focused inside the view that
+		-- has the keyboard. Said to Shine only when it changes.
+		Keyboard.setTextInput(self.wantsText())
 	end
 
 	-- Whether `element` is reachable given the modal in force, and still
@@ -641,6 +647,20 @@ export class View
 		return false
 	end
 
+	-- Whether this view, handed to the element `old` stands on, says
+	-- nothing `old` did not: the element keeps what it built and laid
+	-- out, and nothing below is built again. False by default (see
+	-- `unchanging`); a `Memo` says it when its stamp is the same.
+	fn sameAs(old: View) -> boolean
+		return false
+	end
+
+	-- A `Memo`'s stamp, with when the app was last built anew: nil for
+	-- every other view.
+	fn memoStamp() -> string?
+		return nil
+	end
+
 	-- --- focus and keyboard --------------------------------------------------
 
 	-- Non-nil makes this view focusable. Key events go to the focused
@@ -686,6 +706,20 @@ export class View
 	-- transparent layer (a toast, a tooltip, an empty `Positioned`) never
 	-- blocks what it is drawn over.
 	fn occludes(el: Element) -> boolean
+		return false
+	end
+
+	-- Does a finger dragged across this view scroll it? A press a finger
+	-- makes on something inside waits for the lift before it counts, so
+	-- that scrolling a list past a row does not choose the row (see
+	-- `GestureArea`). False but for a scroll view with room to scroll.
+	fn scrollsByFinger(el: Element) -> boolean
+		return false
+	end
+
+	-- A finger landed on it: a scroll view still coasting stops, and says
+	-- so, and the press is spent on that rather than on what is under it.
+	fn catchesFinger(el: Element) -> boolean
 		return false
 	end
 
@@ -797,6 +831,13 @@ export class View
 		return Modifiers.get().opacity(self, value)
 	end
 
+	-- Fade the subtree as it is drawn, with no picture of it (`Fade`):
+	-- cheap, for fading over many frames; where views in it overlap, the
+	-- one under shows through.
+	fn fade(value: float) -> View
+		return Modifiers.get().fade(self, value)
+	end
+
 	-- Keep a picture of this subtree and show it again while nothing in it
 	-- changes: `LazyView`.
 	fn lazy(bleed: float = 0.0) -> View
@@ -854,6 +895,7 @@ export interface ViewModifiers
 	fn align(child: View, alignment: Alignment) -> View
 	fn clip(child: View) -> View
 	fn opacity(child: View, value: float) -> View
+	fn fade(child: View, value: float) -> View
 	fn lazy(child: View, bleed: float) -> View
 	fn onTap(child: View, action: fn() -> nil, secondary: boolean) -> View
 	fn onHover(child: View, action: fn(boolean) -> nil) -> View
@@ -1125,6 +1167,44 @@ end
 
 -- A view whose subtree depends on state that outlives a rebuild. Override
 -- `createState`; the returned `State` object survives as long as the element.
+-- What it holds, built again only when its stamp is not what it was
+-- the last time.
+--
+--     Memo(stamp: page .. " " .. tostring(editing), child: HomeGrid(session))
+--
+-- A view built again rebuilds all that is under it, whether or not what
+-- that reads changed: a window manager whose whole screen is one view,
+-- built again because a battery's percentage moved, built every icon on
+-- the home screen with it. In a `Memo` it is passed over, the same
+-- elements, laid out and drawn as they were, until the stamp differs.
+-- The stamp has to say everything the view under it reads from outside
+-- (what changes inside, its own state and ticks, builds it as before):
+-- a stamp that leaves something out shows it as it was.
+--
+-- Everything is built again regardless when the app is built anew for
+-- what it is all drawn in (`AppLoop.watch`: a theme, a scale).
+export class Memo extends SingleChildView
+	stamp: string
+	made: integer
+
+	fn init(stamp: string, child: View? = nil, key: string? = nil)
+		self.super(child, key)
+
+		self.stamp = stamp
+		self.made = Element.remakes
+	end
+
+	fn memoStamp() -> string?
+		return self.made .. " " .. self.stamp
+	end
+
+	fn sameAs(old: View) -> boolean
+		local was: string? = old.memoStamp()
+
+		return was != nil and was! == self.made .. " " .. self.stamp
+	end
+end
+
 export class StatefulView extends View
 	fn init(key: string? = nil)
 		self.super(key)
@@ -1697,6 +1777,14 @@ export class Element
 	-- isn't engaged has nothing to learn from a move, and is skipped.
 	local engaged: boolean
 
+	-- How far its children are drawn from where layout put them, and
+	-- are found there by the pointer: what a view that moves what it
+	-- holds while painting sets (`Motion`), so that a panel sliding in
+	-- is the panel it was, drawn further along, not built and laid out
+	-- again each frame.
+	shiftX: float
+	shiftY: float
+
 	fn init(view: View)
 		self.view = view
 		self.parent = nil
@@ -1714,6 +1802,8 @@ export class Element
 		self.tickers = 0
 		self.ticksItself = false
 		self.engaged = false
+		self.shiftX = 0.0
+		self.shiftY = 0.0
 		self.keeps = view.keepsPicture()
 		self.building = false
 		self.enclosing = nil
@@ -1778,6 +1868,12 @@ export class Element
 		-- the whole of what it shows (`View.unchanging`): there is nothing
 		-- new to adopt and nothing below to build again.
 		if newWidget == old and newWidget.unchanging() then
+			return
+		end
+
+		-- Described as it was (`View.sameAs`, a `Memo` with its stamp
+		-- unchanged): what is below is still right.
+		if newWidget.sameAs(old) then
 			return
 		end
 		self.view = newWidget
@@ -1853,12 +1949,36 @@ export class Element
 		Repaint.requestMarked()
 	end
 
+	-- What this element draws moved or faded over what is under it, and
+	-- nothing under it changed: its box is drawn again, in every kept
+	-- picture it shows in and on the window, but a frosted glass under
+	-- it (`Backdrop`) keeps the blur it had, the screen under the glass
+	-- being as it was. What a view moving its children as it paints
+	-- (`Motion`) asks for, on an element whose box holds where they were
+	-- and where they are now.
+	fn markMoved() -> nil
+		local m: float = Element.paintMargin
+
+		self.damageRect(-m, -m, self.size.width + m, self.size.height + m, true)
+		Repaint.requestMarked()
+	end
+
+	-- The box from (`left`, `top`) to (`right`, `bottom`) of this
+	-- element's own coordinates, out of date in every kept picture it
+	-- shows in: where what it draws moved from and to, past its own box
+	-- (`Motion`). `over`: what it draws is over any frosted glass there,
+	-- which keeps its blur (`markMoved`).
+	fn markMovedWithin(left: float, top: float, right: float, bottom: float, over: boolean) -> nil
+		self.damageRect(left, top, right, bottom, over)
+		Repaint.requestMarked()
+	end
+
 	-- This element's box, as it is now, out of date in every kept picture
 	-- it shows in.
 	local fn damageOwn() -> nil
 		local m: float = Element.paintMargin
 
-		self.damageRect(-m, -m, self.size.width + m, self.size.height + m)
+		self.damageRect(-m, -m, self.size.width + m, self.size.height + m, false)
 	end
 
 	-- The box from (`left`, `top`) to (`right`, `bottom`) of this element's
@@ -1867,8 +1987,16 @@ export class Element
 	-- Nothing to do where no element above keeps a picture.
 	--
 	-- And at the top, the window is told (`Repaint.changed`), when anything
-	-- there wants to know.
-	local fn damageRect(left: float, top: float, right: float, bottom: float) -> nil
+	-- there wants to know: as something drawn over what was there when
+	-- `over` (`markMoved`).
+	local fn damageRect(
+		left: float,
+		top: float,
+		right: float,
+		bottom: float,
+		over: boolean,
+		by: Element? = nil
+	) -> nil
 		local pictures: boolean = self.keeps or self.enclosing != nil
 		local window: boolean = Repaint.listening
 
@@ -1907,11 +2035,128 @@ export class Element
 			t = t + current.offset.dy
 			b = b + current.offset.dy
 			node = current.parent
+
+			-- Into a parent that draws its children shifted (`Motion`).
+			if node != nil then
+				l = l + node!.shiftX
+				r = r + node!.shiftX
+				t = t + node!.shiftY
+				b = b + node!.shiftY
+			end
 		end
 
-		if window then
-			Repaint.changed(l, t, r, b)
+		if window and over then
+			Repaint.changedOver(l, t, r, b)
+		elseif window then
+			Repaint.changed(l, t, r, b, by ?? self)
 		end
+	end
+
+	-- Whether what `changed` draws is drawn before the frosted glass
+	-- `glass` is, and so may be under it: it holds the glass, or it is in
+	-- a branch drawn before the glass's where the two meet. What the glass
+	-- holds, and what comes after it, is drawn over its blur. Not known
+	-- (gone from the window, or not an element): before, to be safe.
+	static fn drawnBefore(changed: any, glass: Element) -> boolean
+		if changed is Element then
+			return Element.before(changed, glass)
+		end
+
+		return true
+	end
+
+	static local fn before(source: Element, glass: Element) -> boolean
+		if not source.isMounted() or source == glass then
+			return true
+		end
+
+		-- Each one's line up to the top, the top first.
+		local fromLine: table<Element> = Element.lineOf(source)
+		local glassLine: table<Element> = Element.lineOf(glass)
+
+		if fromLine[1] != glassLine[1] then
+			return true
+		end
+
+		local i: integer = 1
+
+		while i <= #fromLine and i <= #glassLine and fromLine[i] == glassLine[i] do
+			i = i + 1
+		end
+
+		-- One holds the other: the glass holding it, it is drawn over the
+		-- glass; it holding the glass, it is drawn first.
+		if i > #glassLine then
+			return false
+		end
+
+		if i > #fromLine then
+			return true
+		end
+
+		-- Siblings under the one they share: the earlier is drawn first.
+		local meet: Element = fromLine[i - 1]!
+		local a: Element = fromLine[i]!
+		local b: Element = glassLine[i]!
+
+		for kid: Element in meet.kids do
+			if kid == a then
+				return true
+			end
+
+			if kid == b then
+				return false
+			end
+		end
+
+		return true
+	end
+
+	-- `el` and every element holding it, the outermost first.
+	static local fn lineOf(el: Element) -> table<Element>
+		local up: table<Element> = {}
+		local node: Element? = el
+
+		while node != nil do
+			Table.insert(up, node!)
+			node = node!.parent
+		end
+
+		local line: table<Element> = {}
+		local i: integer = #up
+
+		while i >= 1 do
+			Table.insert(line, up[i]!)
+			i = i - 1
+		end
+
+		return line
+	end
+
+	-- Where this element's top left corner is in the window, as it was
+	-- last laid out and drawn: its offsets, and every shift a parent
+	-- draws its children by (`Motion`). Asked as it is needed, it is
+	-- right for something kept as a picture (`LazyView`) that was not
+	-- drawn again where it now is.
+	fn inWindow() -> Offset
+		local x: float = 0.0
+		local y: float = 0.0
+		local node: Element? = self
+
+		while node != nil do
+			local current: Element = node!
+
+			x = x + current.offset.dx
+			y = y + current.offset.dy
+			node = current.parent
+
+			if node != nil then
+				x = x + node!.shiftX
+				y = y + node!.shiftY
+			end
+		end
+
+		return Offset(x, y)
 	end
 
 	-- How many times the whole app has been built anew for something it
@@ -1956,7 +2201,7 @@ export class Element
 			if mark.at > now then
 				Table.insert(waiting, mark)
 			elseif mark.element.isMounted() then
-				mark.element.damageRect(mark.left, mark.top, mark.right, mark.bottom)
+				mark.element.damageRect(mark.left, mark.top, mark.right, mark.bottom, false)
 				Repaint.requestMarked()
 			end
 		end
@@ -2360,8 +2605,10 @@ export class Element
 			local nw: float = kid.size.width
 			local nh: float = kid.size.height
 
+			-- The box is the child's: what is drawn before it (a glass
+			-- under it) is as it was (`Repaint.changedUnder`).
 			if found == 0 then
-				self.damageRect(nx - m, ny - m, nx + nw + m, ny + nh + m)
+				self.damageRect(nx - m, ny - m, nx + nw + m, ny + nh + m, false, kid)
 			else
 				-- Those passed over have gone.
 				while p < found do
@@ -2379,7 +2626,9 @@ export class Element
 						Math.min(x, nx) - m,
 						Math.min(y, ny) - m,
 						Math.max(x + w, nx + nw) + m,
-						Math.max(y + h, ny + nh) + m
+						Math.max(y + h, ny + nh) + m,
+						false,
+						kid
 					)
 				end
 
@@ -2399,7 +2648,7 @@ export class Element
 		local x: float = places[4 * i - 3]!
 		local y: float = places[4 * i - 2]!
 
-		self.damageRect(x - m, y - m, x + places[4 * i - 1]! + m, y + places[4 * i]! + m)
+		self.damageRect(x - m, y - m, x + places[4 * i - 1]! + m, y + places[4 * i]! + m, false)
 	end
 
 	-- Force the next layout to run even if the constraints match. Render views
@@ -2457,6 +2706,12 @@ export class Element
 	-- Route a pointer event. `x` / `y` are the parent's absolute origin.
 	-- Returns true when the event was claimed.
 	fn dispatch(event: PointerEvent, x: float, y: float) -> boolean
+		if event.isPrimary() and event.kind == PointerKind.Down then
+			PointerEvent.primaryHeld = true
+		elseif event.isPrimary() and event.kind == PointerKind.Up then
+			PointerEvent.primaryHeld = false
+		end
+
 		return self.route(event, x, y, false) == Hit.Claimed
 	end
 
@@ -2484,8 +2739,8 @@ export class Element
 			self.engaged = true
 		end
 
-		if event.kind == PointerKind.Down or event.kind == PointerKind.Scroll then
-			-- A press or a wheel turn is a real hit test: outside means not for
+		if event.kind == PointerKind.Down or event.kind == PointerKind.Scroll or event.kind == PointerKind.Zoom then
+			-- A press, a wheel turn or a pinch is a real hit test: outside means not for
 			-- us, and the front-most child that claims it ends the walk. That
 			-- ordering is what makes an inner scroll view consume the wheel
 			-- before the page behind it sees it.
@@ -2498,7 +2753,7 @@ export class Element
 			local hidden: boolean = false
 			local i: integer = #self.kids
 			while i >= 1 and not hidden do
-				local hit: integer = self.kids[i].route(event, ax, ay, false)
+				local hit: integer = self.kids[i].route(event, ax + self.shiftX, ay + self.shiftY, false)
 
 				if hit == Hit.Claimed then
 					return Hit.Claimed
@@ -2535,8 +2790,8 @@ export class Element
 		while i >= 1 do
 			local kid: Element = self.kids[i]
 
-			if not moving or kid.engaged or kid.contains(event.x - ax, event.y - ay) then
-				if kid.route(event, ax, ay, hidden) == Hit.Covered then
+			if not moving or kid.engaged or kid.contains(event.x - ax - self.shiftX, event.y - ay - self.shiftY) then
+				if kid.route(event, ax + self.shiftX, ay + self.shiftY, hidden) == Hit.Covered then
 					hidden = true
 				end
 
@@ -2649,6 +2904,28 @@ export class BuildOwner
 		return #self.dirty > 0
 	end
 
+	-- Whether to note what is built anew (`rebuilt`): for a recorder of
+	-- slow frames, which takes the names and empties the list each frame.
+	static noting: boolean = false
+
+	-- The kinds of view built anew since it was last emptied, each named
+	-- once, the first few: the views that asked, not those under them.
+	static rebuilt: table<string> = {}
+
+	static local fn note(name: string) -> nil
+		if #BuildOwner.rebuilt >= 8 then
+			return
+		end
+
+		for seen: string in BuildOwner.rebuilt do
+			if seen == name then
+				return
+			end
+		end
+
+		Table.insert(BuildOwner.rebuilt, name)
+	end
+
 	-- Rebuild everything that asked for it. A build may itself call
 	-- `setState`, so drain repeatedly — with a cap, because a state that
 	-- always dirties itself would otherwise spin forever.
@@ -2661,6 +2938,10 @@ export class BuildOwner
 
 			for element: Element in batch do
 				if element.isMounted() and element.needsBuild() then
+					if BuildOwner.noting then
+						BuildOwner.note(typeof(element.view))
+					end
+
 					element.rebuild()
 					self.generation = self.generation + 1
 				end

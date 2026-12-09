@@ -415,6 +415,52 @@ export class Text extends View
 end
 
 -- ----------------------------------------------------------------------------
+-- Fade
+-- ----------------------------------------------------------------------------
+
+-- Fade a subtree as it is drawn, with no picture of it: every colour,
+-- image and gradient in it is drawn at `opacity` of its alpha
+-- (`Graphics.setOpacity`).
+--
+--     Fade(opacity: reveal, child: card)
+--
+-- Nearly free, where `Opacity` draws the subtree into a canvas each frame
+-- and then the canvas: what a fade over many frames of a moving view
+-- wants on a slow machine. The difference shows where views in it
+-- overlap: there what is under shows through what is over it, as it does
+-- not in a group faded as one image. A picture over a background, an icon
+-- beside a name: fade those with this. Fades nest, each multiplying the
+-- one round it. A frosted glass (`Backdrop`) in it has its blur faded
+-- with it, the glass less frosted.
+export class Fade extends SingleChildView
+	opacity: float
+
+	fn init(opacity: float = 1.0, child: View? = nil, key: string? = nil)
+		self.super(child, key)
+
+		self.opacity = opacity
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		if self.opacity >= 1.0 then
+			el.paintChildren(x, y)
+
+			return
+		end
+
+		if self.opacity <= 0.0 then
+			return
+		end
+
+		local was: float = Graphics.getOpacity()
+
+		Graphics.setOpacity(was * self.opacity)
+		el.paintChildren(x, y)
+		Graphics.setOpacity(was)
+	end
+end
+
+-- ----------------------------------------------------------------------------
 -- Opacity
 -- ----------------------------------------------------------------------------
 
@@ -472,7 +518,10 @@ export class Opacity extends SingleChildView
 		-- what came after this when it was always the screen.
 		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
 		local target: Canvas? = Graphics.getCanvas()
+		-- Into the canvas unfaded; a `Fade` round it fades the canvas.
+		local faded: float = Graphics.getOpacity()
 
+		Graphics.setOpacity(1.0)
 		Graphics.setCanvas(canvas)
 		Graphics.push()
 		Graphics.origin()
@@ -482,6 +531,7 @@ export class Opacity extends SingleChildView
 		Graphics.translate(-x, -y)
 		el.paintChildren(x, y)
 		Graphics.pop()
+		Graphics.setOpacity(faded)
 
 		if target != nil then
 			Graphics.setCanvas(target!)

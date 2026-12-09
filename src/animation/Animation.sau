@@ -371,6 +371,18 @@ export class Tracker
 		self.motion.forward()
 	end
 
+	-- `target`, over `seconds` rather than the tracker's own duration: for
+	-- a run whose length depends on how it began (a list flung faster
+	-- coasts for longer).
+	fn targetOver(to: float, seconds: float) -> nil
+		local usual: float = self.motion.duration
+		self.origin = self.current
+		self.goal = to
+		self.motion.duration = seconds
+		self.motion.forward()
+		self.motion.duration = usual
+	end
+
 	-- Jump straight there, cancelling whatever run was going. For a value the
 	-- user is dragging: easing towards the pointer is indistinguishable from
 	-- lag, and a slider that trails the mouse feels broken.

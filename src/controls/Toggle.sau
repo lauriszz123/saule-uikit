@@ -91,8 +91,9 @@ export class ToggleTrack extends View
 		self.theme = theme ?? ThemeData()
 	end
 
+	-- A Mac's switch; on a tablet (`Touch`), an iPad's.
 	fn layout(el: Element, constraints: Constraints) -> Size
-		return constraints.constrain(Size(38.0, 20.0))
+		return constraints.constrain(Size(Touch.pick(38.0, 51.0), Touch.pick(20.0, 31.0)))
 	end
 
 	-- It has a tick to run: see `View.ticks`.

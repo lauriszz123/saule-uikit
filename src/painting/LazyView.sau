@@ -411,6 +411,10 @@ export class LazyView extends SingleChildView
 			local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
 			local mode: string = Graphics.getBlendMode()
 
+			-- Copied whole, whatever a `Fade` round it asks: that is for
+			-- when the picture is drawn.
+			local faded: float = Graphics.getOpacity()
+			Graphics.setOpacity(1.0)
 			Graphics.setCanvas(spare!)
 			Graphics.push()
 			Graphics.origin()
@@ -422,6 +426,7 @@ export class LazyView extends SingleChildView
 			Graphics.setColor(1.0, 1.0, 1.0, 1.0)
 			Graphics.draw(canvas, wasX - originX, wasY - originY)
 			Graphics.pop()
+			Graphics.setOpacity(faded)
 
 			if target != nil then
 				Graphics.setCanvas(target!)
@@ -492,6 +497,10 @@ export class LazyView extends SingleChildView
 		local outerAt: float = Repaint.askedAt()
 		Repaint.setAsked(false, -1.0)
 
+		-- The picture is of the view as it is, unfaded: a `Fade` round it
+		-- fades the picture as it is drawn, and the picture is kept.
+		local faded: float = Graphics.getOpacity()
+		Graphics.setOpacity(1.0)
 		Graphics.setCanvas(canvas)
 		Graphics.push()
 		Graphics.origin()
@@ -529,6 +538,7 @@ export class LazyView extends SingleChildView
 		el.paintChildren(x, y)
 
 		Graphics.pop()
+		Graphics.setOpacity(faded)
 
 		if target != nil then
 			Graphics.setCanvas(target!)

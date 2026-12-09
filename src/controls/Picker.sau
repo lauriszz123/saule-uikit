@@ -84,7 +84,8 @@ export class Picker extends View
 					if changed != nil then
 						changed(picked)
 					end
-				end
+				end,
+				checked: option == self.value
 			)
 		end
 

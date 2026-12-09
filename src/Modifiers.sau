@@ -68,6 +68,10 @@ export class UIKitModifiers implements ViewModifiers
 		return Opacity(value, child)
 	end
 
+	fn fade(child: View, value: float) -> View
+		return Fade(value, child)
+	end
+
 	fn lazy(child: View, bleed: float) -> View
 		return LazyView(child, bleed)
 	end

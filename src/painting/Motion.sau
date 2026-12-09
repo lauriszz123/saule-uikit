@@ -1,0 +1,173 @@
+from shine import Graphics
+from core.Geometry import *
+from framework.Framework import *
+from framework.Diagnostics import *
+
+-- ============================================================================
+-- Motion
+-- ============================================================================
+
+-- What it holds, drawn moved and faded by as much as its functions say
+-- when it is painted, without being built or laid out again.
+--
+--     Motion(child: panel, dy: fn() -> float
+--       return -(1.0 - reveal) * 60.0
+--     end, opacity: fn() -> float
+--       return reveal
+--     end)
+--
+-- A panel sliding in, a lock screen following the finger up, a card
+-- fading out: what changes from frame to frame is where it is drawn and
+-- how strongly, not what it is. Built anew for each step, all of it was
+-- described, compared and measured again, sixty times a second: on a
+-- tablet's Atom that was most of every frame. Here the step is read as
+-- it is drawn; each frame it looks whether it has moved or faded, and
+-- marks where it was and where it is to be drawn again, and nothing
+-- else.
+--
+-- A frosted glass in that place is blurred again from what is under it
+-- now, as it must be when the glass is drawn over what moved. When the
+-- glass is known to be under it (a panel sliding over its own glass, or
+-- the glass itself fading), `over: true` says so, and the glass keeps
+-- the blur it has.
+--
+-- The pointer finds what it holds where it is drawn. It is moved by whole
+-- pixels of the screen, so that a kept picture in it (`LazyView`) is the
+-- same picture, put down further along, rather than drawn again for
+-- every fraction of a pixel. A view that does not change as it moves is
+-- best kept in one: `Motion(child: panel.lazy(), …)`.
+export class Motion extends SingleChildView
+	dx: (fn() -> float)?
+	dy: (fn() -> float)?
+	opacity: (fn() -> float)?
+	over: boolean
+
+	fn init(
+		child: View? = nil,
+		dx: (fn() -> float)? = nil,
+		dy: (fn() -> float)? = nil,
+		opacity: (fn() -> float)? = nil,
+		over: boolean = false,
+		key: string? = nil
+	)
+		self.super(child, key)
+
+		self.dx = dx
+		self.dy = dy
+		self.opacity = opacity
+		self.over = over
+	end
+
+	-- How far along and down it is now, in whole pixels at `density`.
+	fn shift(density: float) -> (float, float)
+		local sx: float = 0.0
+		local sy: float = 0.0
+		local dx: (fn() -> float)? = self.dx
+		local dy: (fn() -> float)? = self.dy
+
+		if dx != nil then
+			local along: fn() -> float = dx!
+			sx = Motion.whole(along(), density)
+		end
+
+		if dy != nil then
+			local down: fn() -> float = dy!
+			sy = Motion.whole(down(), density)
+		end
+
+		return sx, sy
+	end
+
+	-- How strongly it is drawn now.
+	fn strength() -> float
+		local faded: (fn() -> float)? = self.opacity
+
+		if faded == nil then
+			return 1.0
+		end
+
+		local now: fn() -> float = faded!
+
+		return Math.clamp(now(), 0.0, 1.0)
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	-- Each frame, before it is laid out and drawn: moved or faded since it
+	-- was last looked at, where it was and where it is are drawn again,
+	-- over what is under them (`Element.markMovedWithin`). Nothing else
+	-- has to say so.
+	fn tick(el: Element, dt: float) -> nil
+		local sx: float, sy: float = self.shift(Display.scale())
+		local opacity: float = self.strength()
+		local scratch: table = el.data.scratch
+		local was: float? = scratch.motionOpacity as float?
+
+		scratch.motionOpacity = opacity
+
+		if was == nil then
+			scratch.motionX = sx
+			scratch.motionY = sy
+
+			return
+		end
+
+		local lx: float = (scratch.motionX as float?) ?? sx
+		local ly: float = (scratch.motionY as float?) ?? sy
+
+		if lx == sx and ly == sy and was! == opacity then
+			return
+		end
+
+		scratch.motionX = sx
+		scratch.motionY = sy
+
+		local m: float = Element.paintMargin
+		local w: float = el.size.width
+		local h: float = el.size.height
+
+		el.markMovedWithin(
+			Math.min(lx, sx) - m,
+			Math.min(ly, sy) - m,
+			Math.max(lx, sx) + w + m,
+			Math.max(ly, sy) + h + m,
+			self.over
+		)
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local sx: float, sy: float = self.shift(Display.scale())
+
+		el.shiftX = sx
+		el.shiftY = sy
+
+		local opacity: float = self.strength()
+
+		if opacity <= 0.0 then
+			return
+		end
+
+		if opacity >= 1.0 then
+			el.paintChildren(x + sx, y + sy)
+
+			return
+		end
+
+		local was: float = Graphics.getOpacity()
+
+		Graphics.setOpacity(was * opacity)
+		el.paintChildren(x + sx, y + sy)
+		Graphics.setOpacity(was)
+	end
+
+	-- `logical` rounded to whole pixels of a screen of `density`.
+	static fn whole(logical: float, density: float) -> float
+		if density <= 0.0 then
+			return Math.floor(logical + 0.5) as float
+		end
+
+		return (Math.floor(logical * density + 0.5) as float) / density
+	end
+end

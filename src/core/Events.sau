@@ -60,6 +60,10 @@ export enum Event
 	-- Wheel movement in notches, positive away from the user.
 	WheelMoved(dx: float, dy: float),
 
+	-- Two fingers drawn apart (`scale` above 1) or together since the last,
+	-- about `x`, `y`: a pinch.
+	Zoomed(scale: float, x: float, y: float),
+
 	-- The framebuffer was replaced at this new size, so it is blank and the
 	-- frame has to be redrawn.
 	Resized(width: integer, height: integer),
@@ -169,6 +173,8 @@ export fn decodeEvent(record: table) -> Event?
 
 		case "wheelMoved" then Event.WheelMoved(number(record, 2), number(record, 3))
 
+		case "zoomed" then Event.Zoomed(number(record, 2), number(record, 3), number(record, 4))
+
 		case "resized" then Event.Resized(whole(record, 2), whole(record, 3))
 
 		case "focusChanged" then Event.FocusChanged(flag(record, 2))
@@ -212,6 +218,7 @@ export class Activity
 			case Event.MousePressed(_, _, _) then return true
 			case Event.MouseReleased(_, _, _) then return true
 			case Event.WheelMoved(_, _) then return true
+			case Event.Zoomed(_, _, _) then return true
 			case _ then return false
 		end
 	end

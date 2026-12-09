@@ -19,7 +19,12 @@ export enum PointerKind
 	-- The wheel turned. Routed like a press — to the front-most view under
 	-- the cursor, which lets nested scroll views work — and `scrollX` /
 	-- `scrollY` carry the movement.
-	Scroll
+	Scroll,
+
+	-- Two fingers drawn apart or together on a touchscreen: a pinch, to
+	-- zoom. Routed as the wheel is, about the point between the fingers;
+	-- `scrollX` carries the scale since the last (above 1 apart).
+	Zoom
 end
 
 export class PointerEvent
@@ -59,6 +64,12 @@ export class PointerEvent
 	fn isPrimary() -> boolean
 		return self.button == 1
 	end
+
+	-- Is the primary button held, as of the event being handed out? Not
+	-- `Mouse.isDown`, which tells of the newest input read: a whole batch
+	-- is read before it is handed out, so by the last moves of a quick
+	-- drag the release that ends it may already be in.
+	static primaryHeld: boolean = false
 
 	fn isSecondary() -> boolean
 		return self.button == 2

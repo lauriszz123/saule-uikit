@@ -208,6 +208,16 @@ export class SliderTrack extends View
 		self.onPress = onPress
 	end
 
+	-- The knob's radius: a Mac's, or on a tablet (`Touch`) an iPad's, for a
+	-- finger to see under it. The track stops short of the ends by it.
+	static fn knob() -> float
+		return Touch.pick(7.0, 13.0)
+	end
+
+	static fn margin() -> float
+		return SliderTrack.knob() + 1.0
+	end
+
 	fn layout(el: Element, constraints: Constraints) -> Size
 		local width: float = 160.0
 
@@ -215,11 +225,11 @@ export class SliderTrack extends View
 			width = constraints.maxWidth
 		end
 
-		return constraints.constrain(Size(width, 22.0))
+		return constraints.constrain(Size(width, Touch.pick(22.0, 34.0)))
 	end
 
 	local fn seek(el: Element, x: float) -> nil
-		local usable: float = el.size.width - 16.0
+		local usable: float = el.size.width - 2.0 * SliderTrack.margin()
 
 		if usable <= 0.0 then
 			return
@@ -228,7 +238,7 @@ export class SliderTrack extends View
 		local callback: ValueChanged<float>? = self.onSeek
 
 		if callback != nil then
-			callback!(atLeastZero(atMost((x - 8.0) / usable, 1.0)))
+			callback!(atLeastZero(atMost((x - SliderTrack.margin()) / usable, 1.0)))
 		end
 	end
 
@@ -318,8 +328,8 @@ export class SliderTrack extends View
 	fn paint(el: Element, x: float, y: float) -> nil
 		local height: float = el.size.height
 		local middle: float = y + height / 2.0
-		local left: float = x + 8.0
-		local usable: float = el.size.width - 16.0
+		local left: float = x + SliderTrack.margin()
+		local usable: float = el.size.width - 2.0 * SliderTrack.margin()
 		local bag: table = el.data.scratch
 
 		local filled: float = usable * self.fill(el).current
@@ -340,7 +350,7 @@ export class SliderTrack extends View
 		accent.apply()
 		Graphics.rectangle("fill", left, middle - 2.0, filled, 4.0, 2.0, 2.0)
 
-		local knob: float = 7.0 + swell
+		local knob: float = SliderTrack.knob() + swell
 
 		accent.apply()
 		Graphics.circle("fill", left + filled, middle, knob)

@@ -99,9 +99,23 @@ export class Repaint
 	static local changes: table<float> = {}
 	static local everywhere: boolean = true
 
+	-- Of those, the ones under which something may look different: not
+	-- what only moved or faded over what was there (`changedOver`). A
+	-- frosted glass (`Backdrop`) blurs again for these only.
+	static local under: table<float> = {}
+
+	-- Which element each of those came from, one for each four numbers
+	-- of `under`; `false` where that is not known (boxes made one, or
+	-- said with no element). A glass asks whether that element is drawn
+	-- before it (`changedUnder`): a change drawn over the glass does not
+	-- change its blur.
+	static local underBy: table<any> = {}
+
 	-- Changes made while the window is being painted, which that painting
 	-- has not drawn: the next frame's.
 	static local later: table<float> = {}
+	static local laterUnder: table<float> = {}
+	static local laterUnderBy: table<any> = {}
 
 	-- The panels that blur what is under them (`Backdrop`): where they
 	-- were, four numbers each. A change under one is drawn again with all
@@ -138,8 +152,47 @@ export class Repaint
 	end
 
 	-- The box from (`left`, `top`) to (`right`, `bottom`) of the window has
-	-- changed. Past sixteen boxes they are one, round them all.
-	static fn changed(left: float, top: float, right: float, bottom: float) -> nil
+	-- changed, in what `by` draws (an element, or `false` for not known).
+	-- Past sixteen boxes they are one, round them all.
+	static fn changed(left: float, top: float, right: float, bottom: float, by: any = false) -> nil
+		if Repaint.painting then
+			Repaint.addBox(Repaint.later, left, top, right, bottom)
+			Repaint.addUnder(Repaint.laterUnder, Repaint.laterUnderBy, left, top, right, bottom, by)
+
+			return
+		end
+
+		if Repaint.everywhere then
+			return
+		end
+
+		Repaint.addBox(Repaint.changes, left, top, right, bottom)
+		Repaint.addUnder(Repaint.under, Repaint.underBy, left, top, right, bottom, by)
+	end
+
+	-- A box into `boxes` with who it came from into `owners`; past
+	-- sixteen, they are one round them all, from nobody known.
+	static local fn addUnder(boxes: table<float>, owners: table<any>, left: float, top: float, right: float, bottom: float, by: any) -> nil
+		Repaint.addBox(boxes, left, top, right, bottom)
+
+		if #boxes == 4 and #owners > 0 then
+			-- Made one.
+			while #owners > 0 do
+				Table.remove(owners)
+			end
+
+			Table.insert(owners, false)
+
+			return
+		end
+
+		Table.insert(owners, by)
+	end
+
+	-- The box from (`left`, `top`) to (`right`, `bottom`) is drawn again
+	-- for what moved or faded over it, what is under it unchanged
+	-- (`Element.markMoved`): a glass under it keeps its blur.
+	static fn changedOver(left: float, top: float, right: float, bottom: float) -> nil
 		if Repaint.painting then
 			Repaint.addBox(Repaint.later, left, top, right, bottom)
 
@@ -196,13 +249,15 @@ export class Repaint
 	end
 
 	-- Whether anything has changed since the window was last painted in the
-	-- box from (`left`, `top`) to (`right`, `bottom`).
+	-- box from (`left`, `top`) to (`right`, `bottom`), that a glass over
+	-- it would blur differently: what only moved over it is not counted
+	-- (`changedOver`).
 	static fn changedWithin(left: float, top: float, right: float, bottom: float) -> boolean
 		if Repaint.everywhere then
 			return true
 		end
 
-		local boxes: table<float> = Repaint.changes
+		local boxes: table<float> = Repaint.under
 		local i: integer = 1
 
 		while i <= #boxes do
@@ -211,6 +266,36 @@ export class Repaint
 			end
 
 			i = i + 4
+		end
+
+		return false
+	end
+
+	-- As `changedWithin`, for a glass that asks of each change in the box
+	-- whether what it came from is drawn before the glass (`drawnBefore`,
+	-- given the element, or `false` where that is not known): a change
+	-- drawn over the glass is not under it.
+	static fn changedUnder(left: float, top: float, right: float, bottom: float, drawnBefore: fn(any) -> boolean) -> boolean
+		if Repaint.everywhere then
+			return true
+		end
+
+		local boxes: table<float> = Repaint.under
+		local owners: table<any> = Repaint.underBy
+		local i: integer = 1
+		local n: integer = 1
+
+		while i <= #boxes do
+			if boxes[i]! < right and boxes[i + 2]! > left and boxes[i + 1]! < bottom and boxes[i + 3]! > top then
+				local by: any = owners[n] ?? false
+
+				if by == false or drawnBefore(by) then
+					return true
+				end
+			end
+
+			i = i + 4
+			n = n + 1
 		end
 
 		return false
@@ -345,6 +430,10 @@ export class Repaint
 		Repaint.partial = false
 		Repaint.changes = Repaint.later
 		Repaint.later = {}
+		Repaint.under = Repaint.laterUnder
+		Repaint.laterUnder = {}
+		Repaint.underBy = Repaint.laterUnderBy
+		Repaint.laterUnderBy = {}
 		Repaint.everywhere = false
 	end
 

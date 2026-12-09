@@ -2,6 +2,7 @@ from core.Geometry import *
 from core.ZStackData import *
 from core.Callbacks import *
 from framework.Framework import *
+from framework.Diagnostics import *
 
 -- ============================================================================
 -- Overlap layout
@@ -166,5 +167,58 @@ export class Positioned extends SingleChildView
 
 	fn zStackData() -> ZStackData?
 		return ZStackData(self.left, self.top, self.right, self.bottom, self.width, self.height)
+	end
+end
+
+-- A child of a `ZStack` whose place is read as it is laid out: a card
+-- that moves and grows from frame to frame.
+--
+--     Placed(child: card, place: fn() -> ZStackData
+--       return ZStackData(left: x, top: y, width: w, height: h)
+--     end)
+--
+-- Each frame it asks for its place, and only where that changed is the
+-- stack laid out again: what is in it is not built again, and is laid
+-- out again only when its size changed. Moved, it is drawn where it was
+-- and where it is (`Element.layout` marks both).
+export class Placed extends SingleChildView
+	place: fn() -> ZStackData
+
+	fn init(child: View? = nil, place: fn() -> ZStackData, key: string? = nil)
+		self.super(child, key)
+
+		self.place = place
+	end
+
+	fn zStackData() -> ZStackData?
+		local now: fn() -> ZStackData = self.place
+
+		return now()
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local now: fn() -> ZStackData = self.place
+		local d: ZStackData = now()
+		local said: string = Placed.said(d.left) .. Placed.said(d.top) .. Placed.said(d.right)
+			.. Placed.said(d.bottom) .. Placed.said(d.width) .. Placed.said(d.height)
+		local scratch: table = el.data.scratch
+
+		if scratch.placed != said then
+			scratch.placed = said
+			el.markNeedsLayout()
+			Repaint.requestMarked()
+		end
+	end
+
+	static local fn said(value: float?) -> string
+		if value == nil then
+			return "-,"
+		end
+
+		return value! .. ","
 	end
 end

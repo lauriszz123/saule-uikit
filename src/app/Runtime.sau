@@ -50,6 +50,20 @@ local fn onlyMoves(events: table<Event>) -> boolean
 	return true
 end
 
+-- The pointer's events among `events`, told to `watch` (see
+-- `AppLoop.pointerWatch`).
+local fn watchPointer(events: table<Event>, watch: fn(string, float, float, float) -> nil) -> nil
+	for event: Event in events do
+		match event
+			case Event.MousePressed(x, y, _) then watch("down", x, y, 0.0)
+			case Event.MouseMoved(x, y, _, _) then watch("move", x, y, 0.0)
+			case Event.MouseReleased(x, y, _) then watch("up", x, y, 0.0)
+			case Event.Zoomed(scale, x, y) then watch("zoom", x, y, scale)
+			case _ then nil
+		end
+	end
+end
+
 local fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 	match event
 		case Event.MousePressed(x, y, button) then root.dispatch(
@@ -60,6 +74,12 @@ local fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 
 		case Event.MouseReleased(x, y, button) then root.dispatch(
 			PointerEvent(PointerKind.Up, Display.toLogical(x), Display.toLogical(y), 0.0, 0.0, button),
+			0.0,
+			0.0
+		)
+
+		case Event.Zoomed(scale, x, y) then root.dispatch(
+			PointerEvent(PointerKind.Zoom, Display.toLogical(x), Display.toLogical(y), scale, 0.0),
 			0.0,
 			0.0
 		)
@@ -170,6 +190,9 @@ export fn runApp(
 	-- would be redrawn pixel for pixel identically. `needsPaint` gates that
 	-- work. It starts true so the first frame always draws.
 	local needsPaint: boolean = true
+	-- The insets laid out within last (`Window.getInsets`): changed, the
+	-- whole window is drawn again, as after a resize.
+	local insetsWere: string = ""
 
 	-- How many frames in a row had no event, rebuilt nothing and painted
 	-- nothing. After a few of them the loop waits for input instead of
@@ -194,7 +217,16 @@ export fn runApp(
 	end
 
 	while Window.isOpen() and not AppLoop.quitting() do
+		-- Timed for `AppLoop.frameWatch` only when there is one.
+		local timing: boolean = AppLoop.frameWatch != nil
+		local times: FrameTimes = AppLoop.frameTimes
+		if timing then
+			times.start = Timer.getTime()
+		end
 		local events: table<Event> = pollEvents()
+		if AppLoop.pointerWatch != nil then
+			watchPointer(events, AppLoop.pointerWatch!)
+		end
 
 		-- Something the whole app is drawn in changed (`AppLoop.watch`):
 		-- everything is built and drawn again.
@@ -210,6 +242,9 @@ export fn runApp(
 		Display.setScale(Window.getScale())
 
 		rootElement.tick(Timer.getDelta())
+		if timing then
+			times.ticked = Timer.getTime()
+		end
 
 		-- A tick may have closed the window; see the same after the
 		-- handlers, below.
@@ -243,8 +278,28 @@ export fn runApp(
 			Display.toLogical(windowHeight as float)
 		)
 
-		rootElement.offset = Offset.zero()
-		rootElement.layout(Constraints.tight(logical))
+		-- Inside the strips a display server draws over (a tablet's status
+		-- bar over the top of the app, `Window.getInsets`): the app's
+		-- buttons and text are kept out of them, its background (`clear`)
+		-- running on under them.
+		local insetTop: float, insetRight: float, insetBottom: float, insetLeft: float = Window.getInsets()
+		local inside: Size = Size(
+			Math.max(logical.width - Display.toLogical(insetLeft + insetRight), 0.0),
+			Math.max(logical.height - Display.toLogical(insetTop + insetBottom), 0.0)
+		)
+
+		local insetsNow: string = tostring(insetTop) .. " " .. tostring(insetRight) .. " " .. tostring(insetBottom) .. " " .. tostring(insetLeft)
+		if insetsNow != insetsWere then
+			insetsWere = insetsNow
+			needsPaint = true
+			Repaint.changedEverywhere()
+		end
+
+		rootElement.offset = Offset(Display.toLogical(insetLeft), Display.toLogical(insetTop))
+		rootElement.layout(Constraints.tight(inside))
+		if timing then
+			times.built = Timer.getTime()
+		end
 
 		-- Nothing arrived and nothing was already dirty, so no hit test can have
 		-- changed its answer and no handler has anything to run. Skipping the
@@ -296,6 +351,10 @@ export fn runApp(
 			break
 		end
 
+		if timing then
+			times.handled = Timer.getTime()
+		end
+
 		-- A handler may have called `setState`; rebuild before painting so the
 		-- click is visible on this frame rather than the next one.
 		local rebuilt: boolean = owner.hasPendingWork()
@@ -314,7 +373,7 @@ export fn runApp(
 		--
 		-- Relayout boundaries make this nearly free: with nothing dirty it is one
 		-- comparison at the root.
-		rootElement.layout(Constraints.tight(logical))
+		rootElement.layout(Constraints.tight(inside))
 
 		-- That rebuild can have taken away what had the keyboard and brought
 		-- a field that wants it (a button clicked, and the next page has a
@@ -330,6 +389,10 @@ export fn runApp(
 		-- clock, with no rebuild behind it. The previous frame's paint is what
 		-- asks for this one.
 		Element.markTimed()
+		if timing then
+			times.rebuilt = Timer.getTime()
+			times.drawn = ""
+		end
 
 		if Repaint.take() then
 			needsPaint = true
@@ -360,6 +423,19 @@ export fn runApp(
 				and Repaint.region(logical.width, logical.height, margin, density)
 
 			Repaint.partial = partial
+			if timing then
+				if partial then
+					times.drawn = "part"
+					times.why = ""
+					times.area = (Repaint.regionRight - Repaint.regionLeft)
+						* (Repaint.regionBottom - Repaint.regionTop)
+						/ (logical.width * logical.height)
+				else
+					times.drawn = "whole"
+					times.area = 1.0
+					times.why = Repaint.whole
+				end
+			end
 
 			if not AppLoop.partial then
 				Repaint.whole = "not asked"
@@ -418,22 +494,61 @@ export fn runApp(
 		-- nothing it waits instead: for input, which ends the wait at once
 		-- (`Window.waitEvents`), or for `AppLoop.idleWait`, so that whatever
 		-- only ticks (a folder looked at again, a caret's next blink) still
-		-- gets its turn.
+		-- gets its turn. A call to a service the program publishes ends
+		-- the wait too (`Looper.fds()`): the program answers calls between
+		-- frames, and its callers wait for the answer.
 		local wait: float = Repaint.within(AppLoop.idleWait)
 
 		local resting: boolean = quiet >= AppLoop.quietFrames and wait > 0.0
 
 		AppLoop.tracedTurn(events, resting, wait)
 
+		if timing then
+			times.painted = Timer.getTime()
+			times.events = #events
+			times.rested = resting
+		end
+
 		if resting then
-			Window.waitEvents(wait)
+			Window.waitEvents(AppLoop.watchedWait(wait), AppLoop.watchedFds())
 		else
 			Graphics.present()
+		end
+
+		if timing then
+			times.ended = Timer.getTime()
+			AppLoop.frameWatch!(times)
 		end
 	end
 
 	if Window.isOpen() then
 		Window.close()
+	end
+end
+
+-- How one frame of the loop went, for `AppLoop.frameWatch`: when each part
+-- of it ended, in seconds (`Timer.getTime`). `start` to `ticked` is taking
+-- the events and ticking the tree; to `built`, building and laying out
+-- what changed; to `handled`, handling the events; to `rebuilt`, building
+-- and laying out what they changed; to `painted`, painting; to `ended`,
+-- showing it, or (`rested`) waiting for something to happen.
+export class FrameTimes
+	start: float = 0.0
+	ticked: float = 0.0
+	built: float = 0.0
+	handled: float = 0.0
+	rebuilt: float = 0.0
+	painted: float = 0.0
+	ended: float = 0.0
+	-- "whole", "part" (the share of the window in `area`), or "" when
+	-- nothing was painted; why a frame was painted whole (`Repaint.whole`).
+	drawn: string = ""
+	area: float = 0.0
+	why: string = ""
+	events: integer = 0
+	rested: boolean = false
+
+	fn init()
 	end
 end
 
@@ -458,6 +573,41 @@ export class AppLoop
 	-- command prints into a terminal that was sitting still. 0 never waits.
 	static idleWait: float = 0.1
 	static quietFrames: integer = 3
+
+	-- What else the loop waits on while it rests, besides input and calls
+	-- to the program's services: a library with work of its own, as a web
+	-- engine whose pages answer on sockets. Each says the file descriptors
+	-- whose news ends the wait, and how long the wait may be at most, in
+	-- seconds (negative: no limit), for work it has timed. Its work is
+	-- done where the program does it, on a tick. Added with `wakeOn`.
+	static local wakers: table<fn() -> table<integer>> = {}
+	static local deadlines: table<fn() -> float> = {}
+
+	static fn wakeOn(fds: fn() -> table<integer>, within: fn() -> float) -> nil
+		Table.insert(AppLoop.wakers, fds)
+		Table.insert(AppLoop.deadlines, within)
+	end
+
+	static fn watchedFds() -> table<integer>
+		local fds: table<integer> = Looper.fds()
+		for each: fn() -> table<integer> in AppLoop.wakers do
+			for fd: integer in each() do
+				Table.insert(fds, fd)
+			end
+		end
+		return fds
+	end
+
+	static fn watchedWait(wait: float) -> float
+		local most: float = wait
+		for each: fn() -> float in AppLoop.deadlines do
+			local within: float = each()
+			if within >= 0.0 and within < most then
+				most = within
+			end
+		end
+		return most
+	end
 
 	-- Keys pressed by the app itself, handed to what has the keyboard on
 	-- the next frame as if typed: a menu's item that does what its
@@ -543,6 +693,19 @@ export class AppLoop
 	-- round, how many of those turns had events (and of what kinds) and
 	-- how many rested instead of presenting: what keeps a program that
 	-- should be idle awake.
+	-- Told of every frame (`FrameTimes`), and of the pointer (a finger, on
+	-- a touchscreen) as it is taken from the window, before anything
+	-- handles it: what an app that records itself watches, to find what
+	-- made a frame slow or a gesture go wrong. Nothing is timed while
+	-- there is no `frameWatch`. The pointer as `kind` ("down", "move",
+	-- "up", "zoom"), where it is in the window's pixels, and for a zoom
+	-- its scale (else 0). Keys are not told: what is typed is not for
+	-- recording.
+	static frameWatch: (fn(FrameTimes) -> nil)? = nil
+	static pointerWatch: (fn(string, float, float, float) -> nil)? = nil
+	-- One, filled again each frame: a watcher keeps what it wants of it.
+	static frameTimes: FrameTimes = FrameTimes()
+
 	static fn tracedTurn(events: table<Event>, rested: boolean, wait: float) -> nil
 		if not AppLoop.tracing then
 			return

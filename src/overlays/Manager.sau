@@ -50,7 +50,7 @@ export class OverlaySlot extends SingleChildView
 			return false
 		end
 
-		return event.kind == PointerKind.Down or event.kind == PointerKind.Scroll
+		return event.kind == PointerKind.Down or event.kind == PointerKind.Scroll or event.kind == PointerKind.Zoom
 	end
 end
 
