@@ -1415,3 +1415,7 @@ tree and the next one settles back to zero.
 - **Selectable static text**, and rich text with mixed styles in one paragraph.
 - **Text shaping** — no bidi, no ligatures, no combining marks. Measurement is
   per-character against the font atlas.
+
+## License
+
+[MIT](./LICENSE).
