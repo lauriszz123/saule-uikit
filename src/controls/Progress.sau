@@ -1,5 +1,6 @@
 from shine import Graphics, Timer
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -133,10 +134,19 @@ export class ProgressTrack extends View
 			return
 		end
 
-		-- Indeterminate: a short bar sweeping back and forth once a second.
-		-- The sweep comes off the clock rather than a rebuild, so it has to ask
-		-- for the next frame itself.
+		-- Indeterminate: a short bar sweeping across once a second, after
+		-- the wait a loader is not shown for (`Waiting`). The sweep comes
+		-- off the clock rather than a rebuild, so it has to ask for the
+		-- next frame itself.
 		el.markNeedsPaint()
+
+		local shown: float = Waiting.shown(el.data.scratch, Waiting.threshold)
+
+		if shown <= 0.0 then
+			return
+		end
+
+		self.color.withAlpha(self.color.a * shown).apply()
 
 		local phase: float = Timer.getTime() - ((Timer.getTime() as integer) as float)
 		local sweep: float = el.size.width * 0.3
@@ -162,12 +172,16 @@ end
 export class Spinner extends View
 	size: float
 	color: Color?
+	-- Seconds it waits, drawn as nothing, before it fades in: a wait
+	-- shorter than that is better with nothing shown (`Waiting`).
+	delay: float
 
-	fn init(size: float = 16.0, color: Color? = nil, key: string? = nil)
+	fn init(size: float = 16.0, color: Color? = nil, delay: float = Waiting.threshold, key: string? = nil)
 		self.super(key)
 
 		self.size = size
 		self.color = color
+		self.delay = delay
 	end
 
 	fn semantics(el: Element) -> Semantics?
@@ -181,7 +195,14 @@ export class Spinner extends View
 	fn paint(el: Element, x: float, y: float) -> nil
 		el.markNeedsPaint()
 
+		local shown: float = Waiting.shown(el.data.scratch, self.delay)
+
+		if shown <= 0.0 then
+			return
+		end
+
 		local ink: Color = self.color ?? Colors.textMuted
+		ink = ink.withAlpha(ink.a * shown)
 		local cx: float = x + el.size.width / 2.0
 		local cy: float = y + el.size.height / 2.0
 		local outer: float = atMost(el.size.width, el.size.height) / 2.0
@@ -207,5 +228,25 @@ export class Spinner extends View
 		end
 
 		Graphics.setLineWidth(1.0)
+	end
+end
+
+-- How long something is worked on before a loader is shown for it: one
+-- shown and gone again inside that is a flash, worse than nothing.
+export class Waiting
+	static const threshold: float = 0.4
+
+	-- How far a loader drawn first into `bag` has come in, 0 to 1: nothing
+	-- for `delay` seconds from its first frame, then fading in.
+	static fn shown(bag: table, delay: float) -> float
+		local now: float = Timer.getTime()
+		local born: float? = bag.born as float?
+
+		if born == nil then
+			bag.born = now
+			born = now
+		end
+
+		return atLeastZero(atMost(1.0, (now - born! - delay) / Durations.fast))
 	end
 end

@@ -163,6 +163,17 @@ export class Button extends View
 		local ring: AnimationController = motionOn(bag, "ring", el.data.focused == true, Durations.focus)
 		local usable: AnimationController = motionOn(bag, "usable", self.enabled, Durations.fast)
 
+		-- Loading: the label stays until the wait is long enough to show a
+		-- spinner for (`Waiting`), then gives way to it.
+		local waited: float = 0.0
+
+		if self.loading then
+			waited = (bag.waited as float ?? 0.0) + dt
+		end
+
+		bag.waited = waited
+		local spin: AnimationController = motionOn(bag, "spin", waited >= Waiting.threshold, Durations.fast)
+
 		-- Each has to be stepped, so the results are collected rather than
 		-- being `or`-ed inline, which would skip the later ones.
 		local moved: boolean = hover.step(dt)
@@ -176,6 +187,10 @@ export class Button extends View
 		end
 
 		if usable.step(dt) then
+			moved = true
+		end
+
+		if spin.step(dt) then
 			moved = true
 		end
 
@@ -240,9 +255,11 @@ export class Button extends View
 		-- Loading: the label kept (unseen) for the button's width, a
 		-- spinner where it was.
 		if self.loading then
+			local spinAt: float = motionOn(bag, "spin", (bag.waited as float ?? 0.0) >= Waiting.threshold, Durations.fast).value
+
 			label = ZStack(alignment: Alignment.center(), children: {
-				label.opacity(0.0),
-				Spinner(size: 14.0, color: ink),
+				label.opacity(1.0 - spinAt),
+				Spinner(size: 14.0, color: ink.withAlpha(ink.a * spinAt), delay: 0.0),
 			})
 		end
 
