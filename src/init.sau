@@ -79,6 +79,7 @@ export from controls.Checkbox import *
 export from controls.Radio import *
 export from controls.Toggle import *
 export from controls.Slider import *
+export from controls.ColorPicker import *
 export from controls.Progress import *
 export from controls.Picker import *
 export from controls.Tabs import *

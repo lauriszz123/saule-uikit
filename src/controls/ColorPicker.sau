@@ -1,0 +1,283 @@
+from shine import Graphics
+from core.Geometry import *
+from core.Color import *
+from core.Input import *
+from core.Callbacks import *
+from framework.Framework import *
+from Theme import *
+
+-- ============================================================================
+-- ColorPicker
+-- ============================================================================
+--
+-- A colour of any hue, chosen as a Mac's colour wheel panel chooses one:
+-- a square of the hue's colours, from grey at the left to the hue at its
+-- most at the right and from light at the top to black at the foot, and
+-- a strip of every hue under it. Dragging in either moves its knob and
+-- reports the colour there.
+--
+--     ColorPicker(
+--         value: accent,
+--         onChanged: fn(next: Color)
+--             accent = next
+--         end
+--     )
+--
+-- `onChanged` is `fn(value: Color)`, opaque. The hue is kept while the
+-- colour is grey or black, where the colour itself no longer says it, so
+-- dragging back out of the corner comes back to the same hue.
+
+export class ColorPicker extends View
+	value: Color
+	onChanged: ValueChanged<Color>?
+	enabled: boolean
+	width: float?
+
+	fn init(
+		value: Color = Color(0.25, 0.48, 0.9),
+		onChanged: ValueChanged<Color>? = nil,
+		enabled: boolean = true,
+		width: float? = nil,
+		key: string? = nil
+	)
+		self.super(key)
+		self.value = value
+		self.onChanged = onChanged
+		self.enabled = enabled
+		self.width = width
+	end
+
+	-- `c` as hue (0 to 1, round the colours from red), saturation and
+	-- value (brightness), each 0 to 1.
+	static fn toHsv(c: Color) -> table<float>
+		local most = atLeast(atLeast(c.r, c.g), c.b)
+		local least = atMost(atMost(c.r, c.g), c.b)
+		local spread = most - least
+		local h = 0.0
+		if spread > 0.0 then
+			if most == c.r then
+				h = (c.g - c.b) / spread
+				if h < 0.0 then
+					h += 6.0
+				end
+			elseif most == c.g then
+				h = (c.b - c.r) / spread + 2.0
+			else
+				h = (c.r - c.g) / spread + 4.0
+			end
+			h = h / 6.0
+		end
+		local s = 0.0
+		if most > 0.0 then
+			s = spread / most
+		end
+		return {h, s, most}
+	end
+
+	-- The colour of hue `h`, saturation `s` and value `v` (each 0 to 1).
+	static fn fromHsv(h: float, s: float, v: float) -> Color
+		local six = (h - (Math.floor(h) as float)) * 6.0
+		local i: integer = Math.floor(six)
+		local f = six - (i as float)
+		local p = v * (1.0 - s)
+		local q = v * (1.0 - s * f)
+		local t = v * (1.0 - s * (1.0 - f))
+		match i % 6
+			case 0 then return Color(v, t, p)
+			case 1 then return Color(q, v, p)
+			case 2 then return Color(p, v, t)
+			case 3 then return Color(p, q, v)
+			case 4 then return Color(t, p, v)
+			case _ then return Color(v, p, q)
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		local bag: table = context.data().scratch
+		local hsv = ColorPicker.toHsv(self.value)
+		-- The hue the colour no longer says (grey, black): the last one.
+		local hue: float = hsv[1]!
+		local kept: float? = bag.hue as float?
+		if kept != nil and (hsv[2]! <= 0.001 or hsv[3]! <= 0.001) then
+			hue = kept!
+		end
+		bag.hue = hue
+		return ColorField(
+			hue: hue,
+			saturation: hsv[2]!,
+			brightness: hsv[3]!,
+			enabled: self.enabled,
+			width: self.width,
+			theme: Theme.of(context),
+			onPick: fn(h: float, s: float, v: float)
+				bag.hue = h
+				local changed: ValueChanged<Color>? = self.onChanged
+				if changed != nil and self.enabled then
+					changed!(ColorPicker.fromHsv(h, s, v))
+				end
+			end
+		)
+	end
+end
+
+-- The square and the hue strip under it. It takes the pointer itself, as
+-- `SliderTrack` does: where a press lands is only known here.
+export class ColorField extends View
+	hue: float
+	saturation: float
+	brightness: float
+	enabled: boolean
+	width: float?
+	theme: ThemeData
+	onPick: fn(float, float, float) -> nil
+
+	fn init(
+		hue: float,
+		saturation: float,
+		brightness: float,
+		enabled: boolean,
+		width: float?,
+		theme: ThemeData,
+		onPick: fn(float, float, float) -> nil,
+		key: string? = nil
+	)
+		self.super(key)
+		self.hue = hue
+		self.saturation = saturation
+		self.brightness = brightness
+		self.enabled = enabled
+		self.width = width
+		self.theme = theme
+		self.onPick = onPick
+	end
+
+	-- The hue strip's height, and the room between it and the square.
+	static fn strip() -> float
+		return Touch.pick(14.0, 24.0)
+	end
+
+	static gap: float = 10.0
+
+	-- The square's height for a width.
+	static fn square(width: float) -> float
+		return Math.floor(width * 0.6) as float
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local width: float = self.width ?? 220.0
+		if self.width == nil and constraints.hasBoundedWidth() then
+			width = atMost(constraints.maxWidth, 320.0)
+		end
+		local height = ColorField.square(width) + ColorField.gap + ColorField.strip()
+		return constraints.constrain(Size(width, height))
+	end
+
+	-- What a point says, in the part `part` ("square" or "hue") it was
+	-- pressed in: the colour there, reported.
+	local fn pick(el: Element, part: string, x: float, y: float) -> nil
+		local w = el.size.width
+		local high = ColorField.square(w)
+		local across = atLeastZero(atMost(x / atLeast(w, 1.0), 1.0))
+		if part == "hue" then
+			self.onPick(atMost(across, 0.999), self.saturation, self.brightness)
+			return
+		end
+		local down = atLeastZero(atMost(y / atLeast(high, 1.0), 1.0))
+		self.onPick(self.hue, across, 1.0 - down)
+	end
+
+	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		if not self.enabled then
+			return false
+		end
+		if event.kind == PointerKind.Down then
+			if not inside then
+				return false
+			end
+			local part = "square"
+			if y > ColorField.square(el.size.width) + ColorField.gap / 2.0 then
+				part = "hue"
+			end
+			el.data.dragging = true
+			el.data.scratch.part = part
+			self.pick(el, part, x, y)
+			return true
+		end
+		if event.kind == PointerKind.Move then
+			-- Followed past its edges, as a slider is.
+			local part: string? = el.data.scratch.part as string?
+			if el.data.dragging and part != nil then
+				self.pick(el, part!, x, y)
+			end
+			return false
+		end
+		if event.kind == PointerKind.Up then
+			el.data.dragging = false
+		end
+		return false
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local w = el.size.width
+		local high = ColorField.square(w)
+		local radius = Colors.corner(6.0)
+		local pure = ColorPicker.fromHsv(self.hue, 1.0, 1.0)
+		local fade: float = 1.0
+		if not self.enabled then
+			fade = 0.5
+		end
+
+		-- The square: white to the hue across, then clear to black down.
+		Graphics.setColor(1.0, 1.0, 1.0, fade)
+		Graphics.setLinearGradient(x, y, x + w, y, {
+			0.0, 1.0, 1.0, 1.0, 1.0,
+			1.0, pure.r, pure.g, pure.b, 1.0,
+		})
+		Graphics.rectangle("fill", x, y, w, high, radius, radius)
+		Graphics.setLinearGradient(x, y, x, y + high, {
+			0.0, 0.0, 0.0, 0.0, 0.0,
+			1.0, 0.0, 0.0, 0.0, 1.0,
+		})
+		Graphics.rectangle("fill", x, y, w, high, radius, radius)
+		Graphics.clearGradient()
+		self.theme.border.apply()
+		Graphics.setLineWidth(1.0)
+		Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, high - 1.0, radius, radius)
+
+		-- The strip: every hue, red round to red.
+		local top = y + high + ColorField.gap
+		local band = ColorField.strip()
+		local stops: table<float> = {}
+		for i = 0, 6 do
+			local c = ColorPicker.fromHsv((i as float) / 6.0 * 0.999, 1.0, 1.0)
+			Table.insert(stops, (i as float) / 6.0)
+			Table.insert(stops, c.r)
+			Table.insert(stops, c.g)
+			Table.insert(stops, c.b)
+			Table.insert(stops, 1.0)
+		end
+		Graphics.setColor(1.0, 1.0, 1.0, fade)
+		Graphics.setLinearGradient(x, top, x + w, top, stops)
+		Graphics.rectangle("fill", x, top, w, band, band / 2.0, band / 2.0)
+		Graphics.clearGradient()
+		self.theme.border.apply()
+		Graphics.rectangle("line", x + 0.5, top + 0.5, w - 1.0, band - 1.0, band / 2.0, band / 2.0)
+
+		-- The knobs: rings round where the colour is, white over a dark
+		-- edge so they show on any colour.
+		local knob = fn(cx: float, cy: float, r: float, fill: Color)
+			fill.apply()
+			Graphics.circle("fill", cx, cy, r)
+			Graphics.setColor(0.0, 0.0, 0.0, 0.35)
+			Graphics.setLineWidth(1.0)
+			Graphics.circle("line", cx, cy, r + 1.5)
+			Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+			Graphics.setLineWidth(2.0)
+			Graphics.circle("line", cx, cy, r)
+			Graphics.setLineWidth(1.0)
+		end
+		local here = ColorPicker.fromHsv(self.hue, self.saturation, self.brightness)
+		knob(x + self.saturation * w, y + (1.0 - self.brightness) * high, 6.0, here)
+		knob(x + self.hue * w, top + band / 2.0, band / 2.0 - 1.0, pure)
+	end
+end
