@@ -214,15 +214,17 @@ export class OverlayMotion extends View
 	fn body(context: BuildContext) -> View
 		local shown: float = self.handle.progress()
 		local child: View = self.child ?? Frame()
+		-- Where motion is reduced it fades in where it is, rising not at all.
+		local rise: float = MotionPrefs.travel(self.rise)
 
 		if self.direct then
 			return child.fade(shown).padding(
-				insets: EdgeInsets.only(top: self.rise * (1.0 - shown))
+				insets: EdgeInsets.only(top: rise * (1.0 - shown))
 			)
 		end
 
 		return child.opacity(shown).padding(
-			insets: EdgeInsets.only(top: self.rise * (1.0 - shown))
+			insets: EdgeInsets.only(top: rise * (1.0 - shown))
 		)
 	end
 end

@@ -13,25 +13,40 @@ from framework.Diagnostics import *
 -- that depend on it — that is `AnimationController`, and `AnimatedBuilder` is
 -- the view that listens.
 
--- How the person using the computer wants things to move, for every
--- `AnimationController` at once: `reduced` (an accessibility setting)
--- makes each run land at once, and `pace` stretches or shortens every
--- run (2 is half as fast). Set by whatever knows the system's settings;
--- a run already under way keeps the time it started with.
+-- How things are to move, as the system's settings ask, for every
+-- `AnimationController` at once. `pace` stretches or shortens every run
+-- (2 is half as fast). `reduced` (Reduce motion, an accessibility
+-- setting) puts a short cross-fade in place of movement: every run is
+-- no longer than `crossFade`, and whatever travels (`travel`: a panel
+-- sliding in, a layer rising as it opens) appears where it ends up,
+-- fading in, instead. Set by whatever knows the system's settings; a run
+-- already under way keeps the time it started with.
 --
 -- A run that repeats (a caret's blink, a spinner) is a state rather
 -- than a motion, and keeps going when motion is reduced.
 export class MotionPrefs
 	static reduced: boolean = false
 	static pace: float = 1.0
+	static const crossFade: float = 0.15
 
-	-- `seconds` of motion as it is to be now: none when reduced.
+	-- `seconds` of motion as it is to be now: a cross-fade at most when
+	-- reduced.
 	static fn time(seconds: float) -> float
+		if MotionPrefs.reduced then
+			return atMost(seconds, MotionPrefs.crossFade)
+		end
+
+		return seconds * MotionPrefs.pace
+	end
+
+	-- How far something moves on its way: `distance`, or nothing where
+	-- motion is reduced (it fades instead).
+	static fn travel(distance: float) -> float
 		if MotionPrefs.reduced then
 			return 0.0
 		end
 
-		return seconds * MotionPrefs.pace
+		return distance
 	end
 end
 

@@ -150,7 +150,7 @@ export class ToastLayer extends View
 			radius: 6.0,
 			padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
 			child: Text(self.message, style: theme.body, softWrap: false, maxLines: 1)
-		).opacity(shown).padding(insets: EdgeInsets.only(bottom: 16.0 + 12.0 * shown)).aligned(
+		).opacity(shown).padding(insets: EdgeInsets.only(bottom: 16.0 + MotionPrefs.travel(12.0) * shown)).aligned(
 			Alignment.bottomCenter()
 		)
 	end
