@@ -1,4 +1,5 @@
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -117,6 +118,11 @@ export class TableView extends View
 		self.onSort = onSort
 		self.striped = striped
 		self.rowPadding = rowPadding
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Table)
 	end
 
 	-- Wrap one cell in the width rule its column declares. Both branches produce
@@ -244,6 +250,11 @@ export class TableHeaderCell extends View
 		self.onTap = onTap
 	end
 
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.ColumnHeader, label: self.column.title)
+	end
+
 	fn body(context: BuildContext) -> View
 		local scratch: ElementData = context.data()
 		local hovered: boolean = scratch.hovered == true
@@ -308,6 +319,11 @@ export class TableRowView extends View
 		self.columns = columns
 		self.padding = padding ?? EdgeInsets.symmetric(horizontal: 10.0, vertical: 7.0)
 		self.striped = striped
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Row)
 	end
 
 	fn body(context: BuildContext) -> View

@@ -1,4 +1,5 @@
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -67,6 +68,17 @@ export class Picker extends View
 		self.enabled = enabled
 		self.autofocus = autofocus
 		self.width = width
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		local shown: string = self.value
+
+		if shown == "" then
+			shown = self.placeholder
+		end
+
+		return Semantics(role: AccessRole.PopUpButton, value: shown, disabled: not self.enabled)
 	end
 
 	-- Open the menu directly under the closed box, matched to its width.

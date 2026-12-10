@@ -1,4 +1,5 @@
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from framework.Framework import *
@@ -56,6 +57,11 @@ export class Button extends View
 		self.radius = radius
 		self.enabled = enabled
 		self.autofocus = autofocus
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Button, label: self.label, disabled: not self.enabled)
 	end
 
 	-- It has a tick to run: see `View.ticks`.

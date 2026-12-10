@@ -1,4 +1,5 @@
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from framework.Framework import *
@@ -42,6 +43,11 @@ export class Divider extends View
 		self.endIndent = endIndent
 	end
 
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Separator)
+	end
+
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
 
@@ -71,6 +77,11 @@ export class VerticalDivider extends View
 		self.color = color
 		self.indent = indent
 		self.endIndent = endIndent
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Separator)
 	end
 
 	fn body(context: BuildContext) -> View
@@ -107,6 +118,11 @@ export class Toolbar extends View
 		self.actions = claimedAll(actions)
 		self.height = height
 		self.background = background
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Toolbar, label: self.title)
 	end
 
 	fn body(context: BuildContext) -> View

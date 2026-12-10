@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -65,6 +66,22 @@ export class Slider extends View
 		self.enabled = enabled
 		self.autofocus = autofocus
 		self.width = width
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		local span: float = self.max - self.min
+		local share: float = 0.0
+
+		if span > 0.0 then
+			share = (self.value - self.min) / span
+		end
+
+		return Semantics(
+			role: AccessRole.Slider,
+			value: tostring(Math.floor(share * 100.0 + 0.5)) .. "%",
+			disabled: not self.enabled
+		)
 	end
 
 	-- Snap and clamp, then report — the one place a new value is produced.

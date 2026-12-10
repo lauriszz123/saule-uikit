@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -47,6 +48,11 @@ export class Radio extends View
 		self.onChanged = onChanged
 		self.enabled = enabled
 		self.autofocus = autofocus
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Radio, label: self.label, checked: self.value == self.groupValue, disabled: not self.enabled)
 	end
 
 	local fn select() -> nil

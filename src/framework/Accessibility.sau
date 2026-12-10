@@ -1,0 +1,278 @@
+from core.Geometry import *
+from core.Semantics import *
+from framework.Framework import *
+
+-- ============================================================================
+-- Accessibility
+-- ============================================================================
+--
+-- The app as a screen reader meets it: a tree of the things in its
+-- window that mean something (`AccessNode`), built from what each view
+-- says it is (`View.semantics`, `.accessibility(...)`), and the changes
+-- it should hear about as they happen (`announce`).
+--
+-- Views that say nothing are left out and what they hold is read in
+-- their place, so the tree has the window's buttons, fields, headings
+-- and text in reading order, not its stacks and paddings. A control read
+-- whole (`AccessRole.whole`: a button, a checkbox) takes the text drawn
+-- in it as its label. While something modal is open (a dialog, a menu)
+-- the tree is only that, as nothing outside it can be reached.
+--
+-- `SAULE_ACCESSIBILITY` names a file the app keeps the tree and the
+-- announcements in, written out as they change (`AppLoop`): what a
+-- screen reader would be told, for checking an app by.
+
+-- One thing in the tree: what it is, where it is drawn, whether it has
+-- the keyboard's focus, and what is in it.
+export class AccessNode
+	semantics: Semantics
+	frame: Rect
+	focused: boolean
+	children: table<AccessNode>
+
+	fn init(semantics: Semantics, frame: Rect, focused: boolean)
+		self.semantics = semantics
+		self.frame = frame
+		self.focused = focused
+		self.children = {}
+	end
+end
+
+export class Accessibility
+	-- What has been announced and not yet taken by a listener, and who
+	-- is listening.
+	static local pending: table<string> = {}
+	static local listeners: table<fn(string) -> nil> = {}
+
+	-- The tree's text, as last written out, for writing it again only
+	-- when it changes.
+	static local written: string = ""
+
+	-- Tell whoever is listening that something changed that cannot be
+	-- seen from where the focus is: "3 results", "Saved", "Name can't be
+	-- empty".
+	static fn announce(message: string) -> nil
+		Table.insert(Accessibility.pending, message)
+
+		for heard: fn(string) -> nil in Accessibility.listeners do
+			heard(message)
+		end
+	end
+
+	static fn listen(heard: fn(string) -> nil) -> nil
+		Table.insert(Accessibility.listeners, heard)
+	end
+
+	-- The announcements made since the last time this was asked.
+	static fn take() -> table<string>
+		local taken: table<string> = Accessibility.pending
+		Accessibility.pending = {}
+
+		return taken
+	end
+
+	-- The tree of what is under `root`.
+	static fn tree(root: Element) -> AccessNode
+		local window: AccessNode = AccessNode(
+			Semantics(role: AccessRole.Window),
+			Rect(0.0, 0.0, root.size.width, root.size.height),
+			false
+		)
+		local modals: table<AccessNode> = {}
+
+		Accessibility.gather(root, window, nil, modals)
+
+		-- Something modal is open: only the last one opened is there.
+		if #modals > 0 then
+			window.children = {modals[#modals]!}
+		end
+
+		return window
+	end
+
+	-- Add what `el` and what is in it mean to `parent`. `over` is a
+	-- description put round it (`Accessible`) still to be laid over the
+	-- next view that says what it is.
+	static local fn gather(el: Element, parent: AccessNode, over: Semantics?, modals: table<AccessNode>) -> nil
+		local own: Semantics? = el.view.semantics(el)
+		local wrapper: boolean = el.view is Accessible
+		local said: Semantics? = own
+
+		if wrapper and own != nil then
+			-- A description round something: laid over the next one down.
+			local wrapped: Semantics = own!
+
+			if over != nil then
+				wrapped = wrapped.under(over!)
+			end
+
+			if wrapped.hidden then
+				return
+			end
+
+			if wrapped.role == AccessRole.None then
+				Accessibility.children(el, parent, wrapped, modals)
+
+				return
+			end
+
+			said = wrapped
+		elseif own != nil and over != nil then
+			said = own!.under(over!)
+		elseif own == nil then
+			said = over
+		end
+
+		if said == nil or said!.role == AccessRole.None then
+			-- Nothing of its own: what it holds is read in its place, and a
+			-- label given round it goes to the first thing that is.
+			Accessibility.children(el, parent, said, modals)
+
+			return
+		end
+
+		local meant: Semantics = said!
+
+		if meant.hidden then
+			return
+		end
+
+		local at: Offset = el.inWindow()
+		local node: AccessNode = AccessNode(
+			meant,
+			Rect(at.dx, at.dy, el.size.width, el.size.height),
+			el.data.focused
+		)
+
+		if meant.role.whole() then
+			-- Read whole: what is drawn in it is its label.
+			-- Unless it holds a value: then what is drawn is the value.
+			if (meant.label == nil or meant.label! == "") and meant.value == nil then
+				local words: table<string> = {}
+				Accessibility.words(el, words)
+
+				if #words > 0 then
+					node.semantics = meant.under(Semantics(label: Table.concat(words, " ")))
+				end
+			end
+		else
+			Accessibility.children(el, node, nil, modals)
+		end
+
+		if meant.modal then
+			Table.insert(modals, node)
+		else
+			Table.insert(parent.children, node)
+		end
+	end
+
+	static local fn children(el: Element, parent: AccessNode, over: Semantics?, modals: table<AccessNode>) -> nil
+		local count: integer = el.childCount()
+		local i: integer = 1
+		local carried: Semantics? = over
+
+		while i <= count do
+			local child: Element? = el.childAt(i)
+
+			if child != nil then
+				local before: integer = #parent.children
+				Accessibility.gather(child!, parent, carried, modals)
+
+				-- A label given round several things names the first only.
+				if #parent.children > before then
+					carried = nil
+				end
+			end
+
+			i = i + 1
+		end
+	end
+
+	-- The text drawn under `el`, in order, for the label of something
+	-- read whole.
+	static local fn words(el: Element, out: table<string>) -> nil
+		local own: Semantics? = el.view.semantics(el)
+
+		if own != nil then
+			if own!.hidden then
+				return
+			end
+
+			local label: string? = own!.label
+
+			if label != nil and label! != "" then
+				Table.insert(out, label!)
+
+				return
+			end
+		end
+
+		local count: integer = el.childCount()
+		local i: integer = 1
+
+		while i <= count do
+			local child: Element? = el.childAt(i)
+
+			if child != nil then
+				Accessibility.words(child!, out)
+			end
+
+			i = i + 1
+		end
+	end
+
+	-- The tree written out, one thing a line, indented by depth, as a
+	-- screen reader would say it; the focused one marked.
+	static fn describe(node: AccessNode, depth: integer = 0) -> string
+		local lines: table<string> = {}
+		Accessibility.describeInto(node, depth, lines)
+
+		return Table.concat(lines, "\n")
+	end
+
+	static local fn describeInto(node: AccessNode, depth: integer, lines: table<string>) -> nil
+		local mark: string = ""
+
+		if node.focused then
+			mark = "  [focus]"
+		end
+
+		Table.insert(lines, String.rep("  ", depth) .. node.semantics.spoken() .. mark)
+
+		for child: AccessNode in node.children do
+			Accessibility.describeInto(child, depth + 1, lines)
+		end
+	end
+
+	-- Write the tree under `root`, and what has been announced, to the
+	-- file `SAULE_ACCESSIBILITY` names, when it has changed.
+	static fn writeOut(root: Element) -> nil
+		local path: string? = Os.getenv("SAULE_ACCESSIBILITY")
+
+		if path == nil or path! == "" then
+			return
+		end
+
+		local text: string = Accessibility.describe(Accessibility.tree(root))
+		local heard: table<string> = Accessibility.take()
+
+		if text == Accessibility.written and #heard == 0 then
+			return
+		end
+
+		Accessibility.written = text
+
+		local body: string = text .. "\n"
+
+		for message: string in heard do
+			body = body .. "announced: " .. message .. "\n"
+		end
+
+		local file = Io.open(path!, IoMode.Write)
+
+		if file != nil then
+			file!.write(body)
+			file!.close()
+		end
+	end
+end

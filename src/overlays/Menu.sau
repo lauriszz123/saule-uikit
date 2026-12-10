@@ -1,5 +1,6 @@
 from shine import Graphics, Window
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -99,6 +100,7 @@ export fn showMenu(
 		local top: float = atMost(y, windowHeight - height - 8.0)
 
 		return ModalBarrier(
+			role: AccessRole.Menu,
 			onDismiss: fn()
 				handle.dismiss()
 			end,
@@ -186,6 +188,21 @@ export class MenuRow extends View
 		self.item = item
 		self.handle = handle
 		self.marks = marks
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		if self.item.separator then
+			return Semantics(role: AccessRole.Separator)
+		end
+
+		local checked: boolean? = nil
+
+		if self.marks then
+			checked = self.item.checked
+		end
+
+		return Semantics(role: AccessRole.MenuItem, label: self.item.label, checked: checked, disabled: not self.item.enabled)
 	end
 
 	-- Above and below its label, and how tall it comes to, about: a

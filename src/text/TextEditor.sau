@@ -1,5 +1,6 @@
 from shine import Graphics, Keyboard, Mouse
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from framework.Framework import *
@@ -274,6 +275,11 @@ export class TextEditor extends View
 		self.enabled = enabled
 		self.autofocus = autofocus
 		self.softWrap = softWrap
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.TextArea, value: self.value, hint: self.placeholder, disabled: not self.enabled)
 	end
 
 	-- It has a tick to run: see `View.ticks`.

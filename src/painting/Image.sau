@@ -1,5 +1,6 @@
 from painting.Images import *
 from core.Assets import *
+from core.Semantics import *
 from core.Geometry import *
 from core.Color import *
 from framework.Framework import *
@@ -59,6 +60,11 @@ export class Image extends View
 		self.height = height
 		self.frame = frame
 		self.color = color
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Image)
 	end
 
 	-- The pixel size of what will be drawn: the frame if there is one, else the

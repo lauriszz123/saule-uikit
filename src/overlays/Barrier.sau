@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -36,17 +37,26 @@ from overlays.Manager import *
 export class ModalBarrier extends SingleChildView
 	color: Color?
 	onDismiss: Action?
+	-- What the layer is to a screen reader (a menu, a dialog): while it is
+	-- open nothing behind it can be reached.
+	role: AccessRole
 
 	fn init(
 		child: View? = nil,
 		color: Color? = nil,
 		onDismiss: Action? = nil,
+		role: AccessRole = AccessRole.Group,
 		key: string? = nil
 	)
 		self.super(child, key)
 
 		self.color = color
 		self.onDismiss = onDismiss
+		self.role = role
+	end
+
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: self.role, modal: true)
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size

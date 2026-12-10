@@ -1,5 +1,6 @@
 from shine import Graphics, Font
 from core.Assets import *
+from core.Semantics import *
 from core.Geometry import *
 from core.Color import *
 from core.TextStyle import *
@@ -281,6 +282,11 @@ export class IconButton extends View
 		self.tooltip = tooltip
 		self.enabled = enabled
 		self.autofocus = autofocus
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Button, label: self.tooltip, disabled: not self.enabled)
 	end
 
 	fn body(context: BuildContext) -> View

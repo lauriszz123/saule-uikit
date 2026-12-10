@@ -5,6 +5,7 @@ from core.Events import *
 from core.Input import *
 from framework.Framework import *
 from framework.Diagnostics import *
+from framework.Accessibility import *
 from painting.Paint import *
 from overlays.Manager import *
 from painting.LazyView import *
@@ -231,6 +232,12 @@ export fn runApp(
 		AppLoop.idleWait = asked!
 	end
 
+	-- Where the accessibility tree is kept for checking, if anywhere
+	-- (`Accessibility.writeOut`), and when it was last written: twice a
+	-- second at most, after a frame that built something.
+	local accessible: boolean = (Os.getenv("SAULE_ACCESSIBILITY") ?? "") != ""
+	local accessAt: float = 0.0
+
 	while Window.isOpen() and not AppLoop.quitting() do
 		-- Timed for `AppLoop.frameWatch` only when there is one.
 		local timing: boolean = AppLoop.frameWatch != nil
@@ -274,6 +281,11 @@ export fn runApp(
 		end
 
 		owner.flush()
+
+		if accessible and Timer.getTime() - accessAt >= 0.5 then
+			accessAt = Timer.getTime()
+			Accessibility.writeOut(rootElement)
+		end
 
 		-- A resize hands back a fresh, blank framebuffer, so there is nothing
 		-- left to keep and the frame has to be redrawn.

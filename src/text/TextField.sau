@@ -1,5 +1,6 @@
 from shine import Graphics, Keyboard, Mouse, Timer
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from framework.Framework import *
@@ -290,6 +291,17 @@ export class TextField extends View
 		self.obscure = obscure
 		self.selectOnFocus = selectOnFocus
 		self.node = node
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		local shown: string = self.value ?? ""
+
+		if self.obscure then
+			shown = String.rep("•", String.len(shown))
+		end
+
+		return Semantics(role: AccessRole.TextField, value: shown, hint: self.placeholder, disabled: not self.enabled)
 	end
 
 	-- It has a tick to run: see `View.ticks`.

@@ -1,5 +1,6 @@
 from shine import Clipboard, Graphics, Window
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.Input import *
 from core.Callbacks import *
@@ -72,6 +73,11 @@ export class ColorWell extends View
 		self.enabled = enabled
 		self.opacity = opacity
 		self.child = claimed(child)
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.ColorWell, value: "#" .. ColorPicker.hex(self.value), hint: "Opens the colour panel", disabled: not self.enabled)
 	end
 
 	fn body(context: BuildContext) -> View

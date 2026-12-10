@@ -16,6 +16,7 @@ export from core.ThemeData import *
 export from core.Assets import *
 export from core.Tween import *
 export from core.Tokens import *
+export from core.Semantics import *
 export from core.Events import *
 export from core.Input import *
 export from core.Callbacks import *
@@ -26,6 +27,7 @@ export from core.Locale import *
 -- The two-tree kernel, and the per-frame bookkeeping around it.
 export from framework.Diagnostics import *
 export from framework.Framework import *
+export from framework.Accessibility import *
 
 -- Layout.
 export from layout.Boxes import *

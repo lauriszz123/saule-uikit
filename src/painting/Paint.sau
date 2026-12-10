@@ -3,6 +3,7 @@ from core.Geometry import *
 from core.Color import *
 from core.TextStyle import *
 from core.Tokens import *
+from core.Semantics import *
 from core.Callbacks import *
 from framework.Framework import *
 from layout.Boxes import *
@@ -278,6 +279,11 @@ export class Text extends View
 
 	local fn resolved() -> TextStyle
 		return self.style ?? TextStyle()
+	end
+
+	-- Read as what it says.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Text, label: self.data)
 	end
 
 	-- Wrapping costs a measurement per word, so the result is cached on the

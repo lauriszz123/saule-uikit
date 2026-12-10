@@ -1,5 +1,6 @@
 from shine import Window
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -468,6 +469,17 @@ export class DateField extends View
 		self.enabled = enabled
 		self.autofocus = autofocus
 		self.width = width
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		local date: Date? = self.value
+
+		if date == nil then
+			return Semantics(role: AccessRole.DateField, hint: self.placeholder, disabled: not self.enabled)
+		end
+
+		return Semantics(role: AccessRole.DateField, value: Locale.shortDate(date!), disabled: not self.enabled)
 	end
 
 	local fn open(context: BuildContext) -> nil

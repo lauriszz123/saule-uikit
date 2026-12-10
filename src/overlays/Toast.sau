@@ -1,9 +1,11 @@
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
 from core.Input import *
 from framework.Framework import *
+from framework.Accessibility import *
 from Theme import *
 from animation.Animation import *
 from core.Tween import *
@@ -50,6 +52,9 @@ export fn showToast(
 
 	local handle: OverlayHandle = OverlayHandle(overlay, entry)
 
+	-- Heard as well as seen.
+	Accessibility.announce(message)
+
 	entry.builder = fn()
 		return ToastLayer(
 			message: message,
@@ -87,6 +92,11 @@ export class ToastLayer extends View
 		self.duration = duration
 		self.color = color
 		self.onDone = onDone
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Status, label: self.message)
 	end
 
 	-- How long the toast takes to arrive and to leave.

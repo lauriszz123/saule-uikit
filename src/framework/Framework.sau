@@ -6,6 +6,7 @@ from core.Events import *
 from core.Input import *
 from core.ZStackData import *
 from core.Callbacks import *
+from core.Semantics import *
 from framework.Diagnostics import *
 
 -- ============================================================================
@@ -666,6 +667,13 @@ export class View
 	-- Non-nil makes this view focusable. Key events go to the focused
 	-- element first and bubble up from there, so `handleKey` also fires on
 	-- ancestors of whatever holds focus.
+	-- What this view is to someone who cannot see it (`Semantics`), or nil
+	-- for nothing of its own, its children read as though it were not
+	-- there. Controls describe themselves here.
+	fn semantics(el: Element) -> Semantics?
+		return nil
+	end
+
 	fn focusData() -> FocusData?
 		return nil
 	end
@@ -857,6 +865,42 @@ export class View
 	-- `fn(inside: boolean)`, on entry and on exit.
 	fn onHover(action: fn(boolean) -> nil) -> View
 		return Modifiers.get().onHover(self, action)
+	end
+
+	-- Describe this for a screen reader, over what it says of itself:
+	-- `IconButton(...).accessibility(label: "Share")`.
+	fn accessibility(
+		role: AccessRole = AccessRole.None,
+		label: string? = nil,
+		value: string? = nil,
+		hint: string? = nil,
+		checked: boolean? = nil,
+		selected: boolean? = nil,
+		expanded: boolean? = nil,
+		level: integer = 0,
+		modal: boolean = false
+	) -> View
+		return Accessible(Semantics(
+			role: role,
+			label: label,
+			value: value,
+			hint: hint,
+			checked: checked,
+			selected: selected,
+			expanded: expanded,
+			level: level,
+			modal: modal
+		), self)
+	end
+
+	fn accessibilityLabel(label: string) -> View
+		return Accessible(Semantics(label: label), self)
+	end
+
+	-- Leave this out of the accessibility tree, with all it holds: a
+	-- picture or a line that is only decoration.
+	fn accessibilityHidden() -> View
+		return Accessible(Semantics(hidden: true), self)
 	end
 
 	-- A label after a hover delay. SwiftUI spells this one `help`, and so do we.
@@ -1183,6 +1227,21 @@ end
 --
 -- Everything is built again regardless when the app is built anew for
 -- what it is all drawn in (`AppLoop.watch`: a theme, a scale).
+-- A description put round a view (`View.accessibility`): over the one
+-- the view gives of itself, where it gives one, or a node of its own.
+export class Accessible extends SingleChildView
+	described: Semantics
+
+	fn init(described: Semantics, child: View? = nil, key: string? = nil)
+		self.super(child, key)
+		self.described = described
+	end
+
+	fn semantics(el: Element) -> Semantics?
+		return self.described
+	end
+end
+
 export class Memo extends SingleChildView
 	stamp: string
 	made: integer

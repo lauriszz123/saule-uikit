@@ -1,4 +1,5 @@
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -69,6 +70,7 @@ export fn showDialog(
 		local dim: Color = barrierColor ?? Colors.black.withAlpha(0.45)
 
 		return ModalBarrier(
+			role: AccessRole.Dialog,
 			color: dim.withAlpha(dim.a * handle.progress()),
 			onDismiss: dismiss,
 			child: Focus(

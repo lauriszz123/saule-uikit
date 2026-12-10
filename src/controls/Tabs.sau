@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -52,6 +53,11 @@ export class TabBar extends View
 		self.onChanged = onChanged
 		self.enabled = enabled
 		self.autofocus = autofocus
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.TabList)
 	end
 
 	-- Clamp and report. Every path into a new tab goes through here.
@@ -249,6 +255,11 @@ export class TabLabel extends View
 		self.focused = focused
 		self.theme = theme ?? ThemeData()
 		self.onSelected = onSelected
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Tab, label: self.label, selected: self.selected)
 	end
 
 	-- It has a tick to run: see `View.ticks`.

@@ -1,0 +1,298 @@
+-- ============================================================================
+-- Semantics
+-- ============================================================================
+--
+-- What a view is to someone who cannot see it: what kind of thing it is
+-- (`role`), what it is called (`label`), what it holds (`value`), and
+-- the state it is in. Together they make the app's accessibility tree
+-- (`Accessibility.tree`), which a screen reader reads aloud and moves
+-- through. Controls describe themselves; any view can be described with
+-- `.accessibility(...)`, and a picture that is only decoration hidden
+-- with `.accessibilityHidden()`.
+
+-- What kind of thing a view is.
+export enum AccessRole
+	-- Nothing of its own: what is in it is read as though it were not
+	-- there. Every view that does not say otherwise.
+	None,
+	Window,
+	Group,
+	Text,
+	Heading,
+	Image,
+	Separator,
+	Button,
+	Link,
+	Checkbox,
+	Radio,
+	RadioGroup,
+	Toggle,
+	Slider,
+	Stepper,
+	TextField,
+	TextArea,
+	PopUpButton,
+	ColorWell,
+	DateField,
+	ProgressBar,
+	Menu,
+	MenuItem,
+	TabList,
+	Tab,
+	List,
+	ListItem,
+	Table,
+	Row,
+	Cell,
+	ColumnHeader,
+	Toolbar,
+	ScrollArea,
+	Dialog,
+	Alert,
+	Tooltip,
+	Status
+
+	-- Whether it is one thing to be read and used whole: what is drawn in
+	-- it (a button's text, a checkbox's label) is its label, not things
+	-- of their own.
+	fn whole() -> boolean
+		match self
+			case AccessRole.Button then return true
+			case AccessRole.Link then return true
+			case AccessRole.Checkbox then return true
+			case AccessRole.Radio then return true
+			case AccessRole.Toggle then return true
+			case AccessRole.Slider then return true
+			case AccessRole.Stepper then return true
+			case AccessRole.TextField then return true
+			case AccessRole.TextArea then return true
+			case AccessRole.PopUpButton then return true
+			case AccessRole.ColorWell then return true
+			case AccessRole.DateField then return true
+			case AccessRole.ProgressBar then return true
+			case AccessRole.MenuItem then return true
+			case AccessRole.Tab then return true
+			case AccessRole.Image then return true
+			case AccessRole.Text then return true
+			case AccessRole.Heading then return true
+			case _ then return false
+		end
+	end
+
+	-- Whether it can be used, not only read: what the keyboard should be
+	-- able to reach.
+	fn actionable() -> boolean
+		match self
+			case AccessRole.Button then return true
+			case AccessRole.Link then return true
+			case AccessRole.Checkbox then return true
+			case AccessRole.Radio then return true
+			case AccessRole.Toggle then return true
+			case AccessRole.Slider then return true
+			case AccessRole.Stepper then return true
+			case AccessRole.TextField then return true
+			case AccessRole.TextArea then return true
+			case AccessRole.PopUpButton then return true
+			case AccessRole.ColorWell then return true
+			case AccessRole.DateField then return true
+			case AccessRole.MenuItem then return true
+			case AccessRole.Tab then return true
+			case _ then return false
+		end
+	end
+
+	-- What a screen reader says it is.
+	fn word() -> string
+		match self
+			case AccessRole.Window then return "window"
+			case AccessRole.Group then return "group"
+			case AccessRole.Heading then return "heading"
+			case AccessRole.Image then return "image"
+			case AccessRole.Separator then return "separator"
+			case AccessRole.Button then return "button"
+			case AccessRole.Link then return "link"
+			case AccessRole.Checkbox then return "checkbox"
+			case AccessRole.Radio then return "radio button"
+			case AccessRole.RadioGroup then return "radio group"
+			case AccessRole.Toggle then return "switch"
+			case AccessRole.Slider then return "slider"
+			case AccessRole.Stepper then return "stepper"
+			case AccessRole.TextField then return "text field"
+			case AccessRole.TextArea then return "text area"
+			case AccessRole.PopUpButton then return "pop-up button"
+			case AccessRole.ColorWell then return "colour well"
+			case AccessRole.DateField then return "date field"
+			case AccessRole.ProgressBar then return "progress indicator"
+			case AccessRole.Menu then return "menu"
+			case AccessRole.MenuItem then return "menu item"
+			case AccessRole.TabList then return "tab group"
+			case AccessRole.Tab then return "tab"
+			case AccessRole.List then return "list"
+			case AccessRole.ListItem then return "list item"
+			case AccessRole.Table then return "table"
+			case AccessRole.Row then return "row"
+			case AccessRole.Cell then return "cell"
+			case AccessRole.ColumnHeader then return "column header"
+			case AccessRole.Toolbar then return "toolbar"
+			case AccessRole.ScrollArea then return "scroll area"
+			case AccessRole.Dialog then return "dialog"
+			case AccessRole.Alert then return "alert"
+			case AccessRole.Tooltip then return "help tag"
+			case AccessRole.Status then return "status"
+			case _ then return ""
+		end
+	end
+end
+
+-- A view as someone who cannot see it meets it. Fields left nil do not
+-- apply: a button is neither checked nor unchecked.
+export class Semantics
+	role: AccessRole
+	label: string?
+	value: string?
+	-- What using it does, where its label does not say ("Opens the
+	-- colour panel").
+	hint: string?
+	disabled: boolean
+	checked: boolean?
+	selected: boolean?
+	expanded: boolean?
+	-- A heading's level, 1 for the title of the whole window.
+	level: integer
+	-- Nothing outside it can be reached while it is open (a dialog, a
+	-- menu): a screen reader stays inside it.
+	modal: boolean
+	-- Left out of the tree, with all it holds: decoration.
+	hidden: boolean
+
+	fn init(
+		role: AccessRole = AccessRole.None,
+		label: string? = nil,
+		value: string? = nil,
+		hint: string? = nil,
+		disabled: boolean = false,
+		checked: boolean? = nil,
+		selected: boolean? = nil,
+		expanded: boolean? = nil,
+		level: integer = 0,
+		modal: boolean = false,
+		hidden: boolean = false
+	)
+		self.role = role
+		self.label = label
+		self.value = value
+		self.hint = hint
+		self.disabled = disabled
+		self.checked = checked
+		self.selected = selected
+		self.expanded = expanded
+		self.level = level
+		self.modal = modal
+		self.hidden = hidden
+	end
+
+	-- This, with what `over` says where it says something: a description
+	-- given round a control (`.accessibility`) over the control's own.
+	fn under(over: Semantics) -> Semantics
+		local role: AccessRole = self.role
+
+		if over.role != AccessRole.None then
+			role = over.role
+		end
+
+		return Semantics(
+			role: role,
+			label: over.label ?? self.label,
+			value: over.value ?? self.value,
+			hint: over.hint ?? self.hint,
+			disabled: self.disabled or over.disabled,
+			checked: over.checked ?? self.checked,
+			selected: over.selected ?? self.selected,
+			expanded: over.expanded ?? self.expanded,
+			level: higher(self.level, over.level),
+			modal: self.modal or over.modal,
+			hidden: self.hidden or over.hidden
+		)
+	end
+
+	-- What a screen reader would say for it: "Save, button", "Wi-Fi,
+	-- switch, on", "Volume, slider, 40%, dimmed".
+	fn spoken() -> string
+		local parts: table<string> = {}
+
+		if self.label != nil and self.label! != "" then
+			Table.insert(parts, self.label!)
+		end
+
+		local role: AccessRole = self.role
+		local kind: string = role.word()
+
+		if self.role == AccessRole.Heading and self.level > 0 then
+			kind = "heading level " .. tostring(self.level)
+		end
+
+		if kind != "" then
+			Table.insert(parts, kind)
+		end
+
+		if self.value != nil and self.value! != "" then
+			Table.insert(parts, self.value!)
+		end
+
+		local checked: boolean? = self.checked
+
+		if checked != nil then
+			Table.insert(parts, Semantics.stateWord(self.role == AccessRole.Toggle, checked!))
+		end
+
+		if self.selected == true then
+			Table.insert(parts, "selected")
+		end
+
+		local expanded: boolean? = self.expanded
+
+		if expanded != nil then
+			if expanded! then
+				Table.insert(parts, "expanded")
+			else
+				Table.insert(parts, "collapsed")
+			end
+		end
+
+		if self.disabled then
+			Table.insert(parts, "dimmed")
+		end
+
+		if self.hint != nil and self.hint! != "" then
+			Table.insert(parts, self.hint!)
+		end
+
+		return Table.concat(parts, ", ")
+	end
+
+	-- How a checked state is said: a switch's "on" and "off", a box's
+	-- "checked" and "unchecked".
+	static fn stateWord(switch: boolean, on: boolean) -> string
+		if switch then
+			if on then
+				return "on"
+			end
+
+			return "off"
+		end
+
+		if on then
+			return "checked"
+		end
+
+		return "unchecked"
+	end
+end
+
+local fn higher(a: integer, b: integer) -> integer
+	if a > b then
+		return a
+	end
+
+	return b
+end
