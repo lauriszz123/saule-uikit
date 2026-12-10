@@ -99,7 +99,6 @@ export class TabBar extends View
 			labels[#labels + 1] = TabLabel(
 				label: self.tabs[i],
 				selected: i == self.index,
-				focused: focused and i == self.index,
 				theme: theme,
 				key: "tab" .. i,
 				onSelected: fn()
@@ -111,7 +110,7 @@ export class TabBar extends View
 			i = i + 1
 		end
 
-		local strip: View = HStack(sizing: StackSize.Fit, children: labels)
+		local strip: View = TabStrip(labels, self.index, focused)
 
 		if not self.enabled then
 			return strip
@@ -285,19 +284,10 @@ export class TabLabel extends View
 		local inkAt: float = motionOn(scratch.scratch, "ink", self.selected or hovered, Durations.hover).value
 		local ink: Color = self.theme.textMuted.lerp(self.theme.text, inkAt)
 
-		local bar: Color = self.theme.primary
-
-		if self.focused then
-			bar = self.theme.text
-		end
-
-		local content: View = TabIndicator(
-			active: self.selected or self.focused,
-			color: bar,
-			child: Text(self.label, style: TextStyle(color: ink)).padding(
-				insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0)
-			)
-		)
+		-- The underline is the strip's (`TabStrip`), sliding between tabs.
+		local content: View = Text(self.label, style: TextStyle(color: ink, size: TextRole.Body.size())).padding(
+			insets: EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s2)
+		).frame(minHeight: Touch.pick(28.0, 44.0))
 
 		return GestureArea(
 			child: content,
@@ -362,5 +352,117 @@ export class TabView extends View
 			Box(height: 1.0, color: theme.border)
 			selected.expanded()
 		end
+	end
+end
+
+-- The tabs in a row, and the one underline under the chosen one: when
+-- another is chosen it slides across to it, changing its width to fit,
+-- rather than leaving one tab and appearing under the other. In the
+-- focus colour while the keyboard is on the tabs.
+export class TabStrip extends View
+	children: table<View>
+	index: integer
+	focused: boolean
+
+	static const thickness: float = 2.0
+
+	fn init(children: table<View>, index: integer, focused: boolean, key: string? = nil)
+		self.super(key)
+
+		self.children = children
+		self.index = index
+		self.focused = focused
+	end
+
+	fn childViews() -> table<View>
+		return self.children
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local x: float = 0.0
+		local high: float = 0.0
+		local count: integer = el.childCount()
+		local i: integer = 1
+
+		while i <= count do
+			local child: Element? = el.childAt(i)
+
+			if child != nil then
+				local size: Size = child!.layout(Constraints(0.0, Math.huge, 0.0, constraints.maxHeight))
+				child!.offset = Offset(x, 0.0)
+				x = x + size.width
+				high = atLeast(high, size.height)
+			end
+
+			i = i + 1
+		end
+
+		return constraints.constrain(Size(x, high + TabStrip.thickness))
+	end
+
+	-- Where the chosen tab is, in the strip: its left edge and width.
+	local fn chosen(el: Element) -> table<float>
+		local child: Element? = el.childAt(self.index)
+
+		if child == nil then
+			return {0.0, 0.0}
+		end
+
+		return {child!.offset.dx, child!.size.width}
+	end
+
+	-- It has a tick to run: see `View.ticks`.
+	fn ticks() -> boolean
+		return true
+	end
+
+	local fn trackers(el: Element) -> table<Tracker>
+		local at: table<float> = self.chosen(el)
+		local bag: table = el.data.scratch
+		local left: Tracker = trackerIn(bag, "left", at[1]!, Durations.fast, Easings.move)
+		local wide: Tracker = trackerIn(bag, "wide", at[2]!, Durations.fast, Easings.move)
+
+		return {left, wide}
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		-- Not laid out yet: the underline starts where the tab is when it
+		-- first is, rather than sliding in from the strip's corner.
+		if el.size.width <= 0.0 then
+			return
+		end
+
+		local moved: boolean = false
+
+		for tracker: Tracker in self.trackers(el) do
+			if tracker.step(dt) then
+				moved = true
+			end
+		end
+
+		if moved then
+			el.markNeedsPaint()
+		end
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		el.paintChildren(x, y)
+
+		local now: table<Tracker> = self.trackers(el)
+		local left: float = now[1]!.current
+		local wide: float = now[2]!.current
+
+		if wide <= 0.0 then
+			return
+		end
+
+		local colour: Color = Colors.primary
+
+		if self.focused then
+			colour = Colors.focusRing()
+		end
+
+		colour.apply()
+		Graphics.rectangle("fill", x + left, y + el.size.height - TabStrip.thickness, wide, TabStrip.thickness)
 	end
 end
