@@ -2,6 +2,7 @@ from shine import Graphics, Canvas
 from core.Geometry import *
 from core.Color import *
 from core.TextStyle import *
+from core.Tokens import *
 from core.Callbacks import *
 from framework.Framework import *
 from layout.Boxes import *
@@ -231,6 +232,21 @@ export class Text extends View
 		return self.restyled((self.style ?? TextStyle()).withSize(size))
 	end
 
+	-- How heavy: 400 regular, 500 medium, 600 semibold, 700 bold.
+	fn weight(weight: integer) -> Text
+		return self.restyled((self.style ?? TextStyle()).withWeight(weight))
+	end
+
+	fn bold() -> Text
+		return self.weight(700)
+	end
+
+	-- The size and weight of what the text is for (`TextRoles`).
+	-- `Text("Name").role(TextRole.Headline)`
+	fn role(role: TextRole) -> Text
+		return self.restyled((self.style ?? TextStyle()).withSize(TextRoles.size(role)).withWeight(TextRoles.weight(role)))
+	end
+
 	-- Ink colour, spelled the way SwiftUI spells it.
 	fn foregroundStyle(color: Color) -> Text
 		return self.restyled((self.style ?? TextStyle()).withColor(color))
@@ -292,6 +308,7 @@ export class Text extends View
 			and scratch.textData == self.data
 			and scratch.textSize == style.size
 			and scratch.textFace == style.face
+			and scratch.textWeight == style.weight
 			and scratch.textScale == scale
 		then
 			return cached!
@@ -351,6 +368,7 @@ export class Text extends View
 		scratch.textWidth = width
 		scratch.textSize = style.size
 		scratch.textFace = style.face
+		scratch.textWeight = style.weight
 		scratch.textScale = scale
 		scratch.textLines = out
 		scratch.textWidths = widths

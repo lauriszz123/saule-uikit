@@ -1,0 +1,243 @@
+from core.Geometry import *
+from core.Color import *
+from core.Tween import *
+
+-- ============================================================================
+-- Design tokens
+-- ============================================================================
+--
+-- The sizes every view is laid out with, named for what they are for,
+-- so that gaps, corners, text and motion agree from one view to the
+-- next and change in one place.
+--
+--     VStack(spacing: Space.s2) do ... end
+--     Box(radius: Radius.md(), padding: EdgeInsets.all(Space.s3))
+--     Text("Name").role(TextRole.Headline)
+--     motionOn(bag, "hover", hovered, Durations.hover)
+
+-- Spacing, on a 4-point grid (8-point steps preferred):
+--
+--   hair   2   a nudge: an icon's optical centre, a glyph's overhang
+--   s1     4   an icon and its label; inside a dense chip
+--   s2     8   things in one group
+--   s3    12   a control's own padding; a list row's, top and bottom
+--   s4    16   a margin in a narrow window; between groups
+--   s5    20   a margin in a wider one
+--   s6    24   between sections
+--   s8    32   between major blocks
+--   s10   40   room round a whole screen
+--   s12   48   round an empty state or a first-run's text
+export class Space
+	static hair: float = 2.0
+	static s1: float = 4.0
+	static s2: float = 8.0
+	static s3: float = 12.0
+	static s4: float = 16.0
+	static s5: float = 20.0
+	static s6: float = 24.0
+	static s8: float = 32.0
+	static s10: float = 40.0
+	static s12: float = 48.0
+
+	-- The margin along a window's edges for its width: 16 narrow (under
+	-- 600), 20 to 900, 24 above.
+	static fn margin(width: float) -> float
+		if width < 600.0 then
+			return Space.s4
+		elseif width < 900.0 then
+			return Space.s5
+		end
+
+		return Space.s6
+	end
+
+	-- How wide reading text runs at most (about 70 characters), for a
+	-- window `width` wide.
+	static fn readable(width: float) -> float
+		if width < 600.0 then
+			return width
+		elseif width < 900.0 then
+			return 700.0
+		elseif width < 1400.0 then
+			return 800.0
+		end
+
+		return 900.0
+	end
+end
+
+-- Corner radii, each as the theme draws it (`Colors.corner`: a square
+-- theme's are 0):
+--
+--   xs    6   tags, badges, fields inside a line
+--   sm    8   small buttons, pills in a dense bar
+--   md   12   controls, list rows, cards
+--   lg   16   a grouped list's sections, panels inside panels
+--   xl   22   sheets, popovers, floating bars
+--   xxl  28   windows, panels that fill a screen
+--   full      round: circular buttons, toggles, avatars
+--
+-- A shape inside another, `padding` in from its edge, is rounded
+-- `inner(outer, padding)`, so that the two curves run side by side.
+export class Radius
+	static fn xs() -> float
+		return Colors.corner(6.0)
+	end
+
+	static fn sm() -> float
+		return Colors.corner(8.0)
+	end
+
+	static fn md() -> float
+		return Colors.corner(12.0)
+	end
+
+	static fn lg() -> float
+		return Colors.corner(16.0)
+	end
+
+	static fn xl() -> float
+		return Colors.corner(22.0)
+	end
+
+	static fn xxl() -> float
+		return Colors.corner(28.0)
+	end
+
+	-- Round: half the smaller side, `fits` caps it.
+	static full: float = 9999.0
+
+	-- A shape `padding` inside one rounded `outer`: concentric with it.
+	static fn inner(outer: float, padding: float) -> float
+		return atLeastZero(outer - padding)
+	end
+
+	-- `radius` no more than half of the smaller side of `width` by
+	-- `height`.
+	static fn fits(radius: float, width: float, height: float) -> float
+		return atMost(radius, atMost(width, height) / 2.0)
+	end
+end
+
+-- What a run of text is for, which gives its size and weight.
+export enum TextRole
+	Display,
+	Title1,
+	Title2,
+	Title3,
+	Headline,
+	Body,
+	Callout,
+	Subheadline,
+	Footnote,
+	Caption1,
+	Caption2
+end
+
+-- Each role's size and weight. With a pointer they are a Mac's; on a
+-- tablet, held in the hand, an iPad's (body 17), which `Touch.text`
+-- makes of these by enlarging them all by the same share. Every size is
+-- then enlarged again by the text size the system was asked for.
+--
+--   role         pointer  tablet  weight
+--   Display        26       34     700
+--   Title1         22       28     700
+--   Title2         17       22     600
+--   Title3         15       20     600
+--   Headline       13       17     600
+--   Body           13       17     400
+--   Callout        12       16     400
+--   Subheadline    11       15     400
+--   Footnote       10       13     400
+--   Caption1       10       12     400
+--   Caption2       10       11     500
+export class TextRoles
+	static fn size(role: TextRole) -> float
+		if Touch.on() then
+			return TextRoles.touchSize(role) / Touch.textScale
+		end
+
+		match role
+			case TextRole.Display then return 26.0
+			case TextRole.Title1 then return 22.0
+			case TextRole.Title2 then return 17.0
+			case TextRole.Title3 then return 15.0
+			case TextRole.Headline then return 13.0
+			case TextRole.Body then return 13.0
+			case TextRole.Callout then return 12.0
+			case TextRole.Subheadline then return 11.0
+			case _ then return 10.0
+		end
+	end
+
+	-- The size on a tablet, as drawn there.
+	static fn touchSize(role: TextRole) -> float
+		match role
+			case TextRole.Display then return 34.0
+			case TextRole.Title1 then return 28.0
+			case TextRole.Title2 then return 22.0
+			case TextRole.Title3 then return 20.0
+			case TextRole.Headline then return 17.0
+			case TextRole.Body then return 17.0
+			case TextRole.Callout then return 16.0
+			case TextRole.Subheadline then return 15.0
+			case TextRole.Footnote then return 13.0
+			case TextRole.Caption1 then return 12.0
+			case _ then return 11.0
+		end
+	end
+
+	static fn weight(role: TextRole) -> integer
+		match role
+			case TextRole.Display then return 700
+			case TextRole.Title1 then return 700
+			case TextRole.Title2 then return 600
+			case TextRole.Title3 then return 600
+			case TextRole.Headline then return 600
+			case TextRole.Caption2 then return 500
+			case _ then return 400
+		end
+	end
+end
+
+-- How long each kind of change takes, in seconds, one length for each
+-- kind wherever it is (`MotionPrefs` lengthens, shortens or removes them
+-- all as the system's settings ask):
+--
+--   press      the pressed look, as a press lands
+--   focus      a focus ring, a field's border taking focus
+--   hover      a fill or tint under the pointer
+--   fast       a toggle's knob, a check, a radio's dot, a small reveal
+--   track      a value following another (a progress bar, a slider's
+--              fill stepped by keys, a scroll glide)
+--   surface    a menu, popover or overlay and its backdrop coming and
+--              going
+--   base       a toast, a tab's content changing
+--   slow       a sheet, a dialog, a panel sliding in
+--
+-- Going away takes `away(entering)`: about 70% of coming.
+export class Durations
+	static press: float = 0.09
+	static focus: float = 0.12
+	static hover: float = 0.14
+	static fast: float = 0.18
+	static track: float = 0.18
+	static surface: float = 0.16
+	static base: float = 0.25
+	static slow: float = 0.4
+
+	static fn away(entering: float) -> float
+		return entering * 0.7
+	end
+end
+
+-- The curves things move along: coming into view and growing slows to a
+-- stop; going away speeds up as it goes; moving from one place to
+-- another eases at both ends.
+export class Easings
+	static enter: EasingTypes = EasingTypes.OutCubic
+	static exit: EasingTypes = EasingTypes.InCubic
+	static move: EasingTypes = EasingTypes.InOutCubic
+	-- Fills and tints fading in and out.
+	static fade: EasingTypes = EasingTypes.OutQuad
+end
