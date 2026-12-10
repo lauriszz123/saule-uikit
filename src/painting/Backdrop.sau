@@ -272,7 +272,9 @@ end
 -- glass (`SystemLook`), so that an app's menu is the window manager's.
 --
 --   transient  menus, popovers, pickers: a step brighter than chrome
+--   modal      dialogs and sheets: more opaque, holding the attention
 --   chrome     bars, sidebars, panels
+--   label      a tooltip, a name over an icon: dark, a shorter blur
 --
 --     Glass.surface(list, Radius.md())
 export class Glass
@@ -280,6 +282,13 @@ export class Glass
 	static saturation: float = 1.0
 	-- How much of its tint covers what it blurs, 0 to 1.
 	static cover: float = 0.82
+
+	-- The label step: a name shown over what it names (a tooltip, a
+	-- Dock icon's name): dark whatever the theme, a shorter blur, the
+	-- colours under it brighter.
+	static label: Color = Color(0.08, 0.08, 0.1, 0.55)
+	static labelBlur: float = 18.0
+	static labelSaturation: float = 1.4
 
 	static fn transient() -> Color
 		return Colors.surfaceLight.withAlpha(Glass.cover)

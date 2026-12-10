@@ -1,5 +1,6 @@
 from shine import Window
 from core.Geometry import *
+from core.Tokens import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -42,11 +43,8 @@ export class Tooltip extends SingleChildView
 	-- inside the dock).
 	gap: float
 
-	-- Frosted glass: what is behind it blurred this far, in pixels, under
-	-- a dark tint, as a Mac's Dock names are. It fades in and out whole,
-	-- blur and all.
-	static blur: float = 18.0
-	static tint: Color = Color(0.08, 0.08, 0.1, 0.55)
+	-- On the label step of the glass (`Glass.label`): dark, as a Mac's
+	-- Dock names are. It fades in and out whole, blur and all.
 
 	fn init(
 		child: View? = nil,
@@ -195,12 +193,12 @@ export class Tooltip extends SingleChildView
 				rise: 5.0,
 				direct: true,
 				child: Backdrop(
-					blur: Tooltip.blur,
-					tint: Tooltip.tint,
-					radius: 6.0,
-					saturation: 1.4,
-					child: Text(message, style: TextStyle(color: Colors.white, size: 12.0))
-						.padding(insets: EdgeInsets.symmetric(horizontal: 9.0, vertical: 4.0))
+					blur: Glass.labelBlur,
+					tint: Glass.label,
+					radius: Radius.xs(),
+					saturation: Glass.labelSaturation,
+					child: Text(message, style: TextStyle(color: Colors.white, size: TextRole.Callout.size()))
+						.padding(insets: EdgeInsets.symmetric(horizontal: Space.s2, vertical: Space.s1))
 				)
 			)
 

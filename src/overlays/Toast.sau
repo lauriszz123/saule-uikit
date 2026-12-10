@@ -14,6 +14,8 @@ from core.Callbacks import *
 from layout.Boxes import *
 from overlays.Barrier import *
 from painting.Paint import *
+from gestures.Gesture import *
+from painting.Backdrop import *
 from overlays.Manager import *
 
 -- ============================================================================
@@ -37,7 +39,7 @@ from overlays.Manager import *
 export fn showToast(
 	context: BuildContext,
 	message: string = "",
-	duration: float = 2.5,
+	duration: float = 4.0,
 	color: Color? = nil
 ) -> OverlayHandle?
 	local owner: BuildOwner? = context.owner()
@@ -56,6 +58,13 @@ export fn showToast(
 	-- Heard as well as seen.
 	Accessibility.announce(message)
 
+	-- One at a time: a new one takes the place of the last.
+	local last: OverlayHandle? = ToastLayer.showing
+	if last != nil then
+		last!.close()
+	end
+	ToastLayer.showing = handle
+
 	entry.builder = fn()
 		return ToastLayer(
 			message: message,
@@ -63,6 +72,10 @@ export fn showToast(
 			color: color,
 			onDone: fn()
 				handle.close()
+
+				if ToastLayer.showing == handle then
+					ToastLayer.showing = nil
+				end
 			end
 		)
 	end
@@ -80,9 +93,12 @@ export class ToastLayer extends View
 	color: Color?
 	onDone: Action?
 
+	-- The toast on screen now, if any.
+	static showing: OverlayHandle? = nil
+
 	fn init(
 		message: string = "",
-		duration: float = 2.5,
+		duration: float = 4.0,
 		color: Color? = nil,
 		onDone: Action? = nil,
 		key: string? = nil
@@ -111,7 +127,12 @@ export class ToastLayer extends View
 	fn tick(el: Element, dt: float) -> nil
 		local elapsed: float = el.data.scratch.elapsed as float ?? 0.0
 
-		elapsed = elapsed + dt
+		-- The countdown waits while the pointer is over it, so that it can
+		-- be read to the end.
+		if el.data.scratch.held != true then
+			elapsed = elapsed + dt
+		end
+
 		el.data.scratch.elapsed = elapsed
 
 		-- In on arrival, back out over the last moments of the countdown. The
@@ -145,6 +166,7 @@ export class ToastLayer extends View
 
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
+		local bag: table = context.data().scratch
 		local shown: float = motionIn(
 			context.data().scratch,
 			"fade",
@@ -155,13 +177,33 @@ export class ToastLayer extends View
 		-- `.opacity` sits on the box rather than on the alignment, so the canvas
 		-- it allocates is the size of the toast instead of the whole window.
 		-- Read the chain bottom-up and that ordering is right there in it.
-		return Box(
-			color: self.color ?? theme.surfaceLight,
-			border: theme.border,
-			radius: 6.0,
-			padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
-			child: Text(self.message, style: theme.body, softWrap: false, maxLines: 1)
-		).opacity(shown).padding(insets: EdgeInsets.only(bottom: 16.0 + MotionPrefs.travel(12.0) * shown)).aligned(
+		local text: View = Text(
+			self.message,
+			style: TextStyle(color: theme.text, size: TextRole.Body.size()),
+			softWrap: false,
+			maxLines: 1
+		).padding(insets: EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3))
+		local card: View = Glass.surface(text, Radius.md())
+		local given: Color? = self.color
+
+		if given != nil then
+			card = text.background(given!, Radius.md(), border: theme.border)
+		end
+
+		-- Held under the pointer it waits; clicked, it goes.
+		local touchable: View = GestureArea(
+			child: card,
+			onHover: fn(inside: boolean)
+				bag.held = inside
+			end,
+			onTap: fn()
+				local elapsed: float = bag.elapsed as float ?? 0.0
+				bag.elapsed = atLeast(elapsed, self.duration - ToastLayer.fadeTime)
+				bag.held = false
+			end
+		)
+
+		return touchable.opacity(shown).padding(insets: EdgeInsets.only(bottom: Space.s4 + MotionPrefs.travel(12.0) * shown)).aligned(
 			Alignment.bottomCenter()
 		)
 	end
