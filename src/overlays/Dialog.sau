@@ -1,4 +1,5 @@
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -11,6 +12,7 @@ from gestures.Gesture import *
 from layout.Boxes import *
 from overlays.Barrier import *
 from painting.Paint import *
+from painting.Backdrop import *
 from overlays.Manager import *
 
 -- ============================================================================
@@ -27,7 +29,9 @@ from overlays.Manager import *
 --
 -- The `content` block supplies the dialog's *contents*; the frame, padding and
 -- background come from here. Focus is confined to the dialog while it is open,
--- so Tab can't wander into the screen behind it.
+-- so Tab can't wander into the screen behind it, and goes back to what opened
+-- it when it closes. Escape closes a dismissible one, as a click on the
+-- dimmed screen does.
 --
 -- Returns nil only if the context has no owner, which means the view calling
 -- it was never mounted.
@@ -53,6 +57,7 @@ export fn showDialog(
 	end
 
 	local handle: OverlayHandle = OverlayHandle(overlay, entry)
+	handle.returnsFocus(owner!.focus())
 
 	-- The real builder needs the handle so the dialog can close itself, and the
 	-- handle needs the entry — hence the placeholder above, replaced here.
@@ -89,14 +94,7 @@ export fn showDialog(
 					child: OverlayMotion(
 						handle: handle,
 						rise: 14.0,
-						child: Box(
-							width: width ?? 360.0,
-							color: background ?? Colors.surfaceLight,
-							border: Colors.border,
-							radius: 10.0,
-							padding: EdgeInsets.all(20.0),
-							child: content()
-						)
+						child: Dialogs.card(content(), width, background)
 					)
 				)
 			)
@@ -106,4 +104,35 @@ export fn showDialog(
 	overlay.insert(entry)
 
 	return handle
+end
+
+-- The card a dialog is drawn on.
+export class Dialogs
+	-- How wide one is unless it says: a Mac's alert's, no wider than a
+	-- phone's screen less its margins.
+	static const width: float = 360.0
+
+	-- On the glass of what takes the whole of the attention: a step more
+	-- opaque than a menu's (`Glass.modal`). `background`, where given, is
+	-- the card's own fill instead.
+	static fn card(content: View, width: float?, background: Color?) -> View
+		local room: float = Display.width() - Space.s4 * 2.0
+		local wide: float = atMost(width ?? Dialogs.width, room)
+		local radius: float = Radius.xl()
+		local padded: View = content.padding(Space.s5).frame(width: wide)
+
+		if background != nil then
+			return padded.background(background!, radius, border: Colors.border)
+		end
+
+		local glass: View = Backdrop(
+			child: padded,
+			blur: Glass.blur,
+			tint: Glass.modal(),
+			radius: radius,
+			saturation: Glass.saturation
+		)
+
+		return glass.background(nil, radius, border: Colors.border)
+	end
 end
