@@ -13,6 +13,8 @@ from layout.Boxes import *
 from overlays.Barrier import *
 from painting.Paint import *
 from painting.Backdrop import *
+from layout.ZStack import *
+from painting.Blur import *
 from overlays.Manager import *
 
 -- ============================================================================
@@ -74,11 +76,7 @@ export fn showDialog(
 		-- and then waits for the box to fade in reads as two separate events.
 		local dim: Color = barrierColor ?? Colors.black.withAlpha(0.45)
 
-		return ModalBarrier(
-			role: AccessRole.Dialog,
-			color: dim.withAlpha(dim.a * handle.progress()),
-			onDismiss: dismiss,
-			child: Focus(
+		local front: View = Focus(
 				modal: true,
 				tabStop: false,
 				onKeyDown: fn(event: KeyEvent)
@@ -98,6 +96,29 @@ export fn showDialog(
 					)
 				)
 			)
+
+		-- The window under it softened as well as dimmed, coming in with
+		-- the dialog, as an iPad's alerts do. Glass that covers only where
+		-- there is no blur is left out: dimming is enough then.
+		local layers: table<View> = {}
+
+		if not Backdrop.reduced and Blur.ready() then
+			Table.insert(layers, Positioned(
+				left: 0.0,
+				top: 0.0,
+				right: 0.0,
+				bottom: 0.0,
+				child: Backdrop(blur: Dialogs.veil).opacity(handle.progress())
+			))
+		end
+
+		Table.insert(layers, front)
+
+		return ModalBarrier(
+			role: AccessRole.Dialog,
+			color: dim.withAlpha(dim.a * handle.progress()),
+			onDismiss: dismiss,
+			child: ZStack(children: layers)
 		)
 	end
 
@@ -111,6 +132,10 @@ export class Dialogs
 	-- How wide one is unless it says: a Mac's alert's, no wider than a
 	-- phone's screen less its margins.
 	static const width: float = 360.0
+
+	-- How far the window under an open dialog is blurred: a softening,
+	-- so that it is still made out.
+	static const veil: float = 8.0
 
 	-- On the glass of what takes the whole of the attention: a step more
 	-- opaque than a menu's (`Glass.modal`). `background`, where given, is
