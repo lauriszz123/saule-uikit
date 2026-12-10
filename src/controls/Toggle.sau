@@ -156,6 +156,6 @@ export class ToggleTrack extends View
 		Graphics.setColor(1.0, 1.0, 1.0, 0.6 + 0.4 * usable)
 		Graphics.rectangle("fill", left, y + 3.0, wide, knob * 2.0, knob, knob)
 
-		FocusRing.draw(x, y, el.size.width, height, radius, ringAt)
+		FocusOutline.draw(x, y, el.size.width, height, radius, ringAt)
 	end
 end

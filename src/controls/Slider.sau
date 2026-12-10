@@ -426,7 +426,7 @@ export class SliderTrack extends View
 		accent.apply()
 		Graphics.circle("fill", left + filled, middle, knob)
 
-		FocusRing.draw(left + filled - knob, middle - knob, knob * 2.0, knob * 2.0, knob, ringAt)
+		FocusOutline.draw(left + filled - knob, middle - knob, knob * 2.0, knob * 2.0, knob, ringAt)
 
 		-- Moved, its value over the knob in a small bubble.
 		if grabbed > 0.0 and self.shown != "" then

@@ -121,7 +121,7 @@ export class TabBar extends View
 			i = i + 1
 		end
 
-		local strip: View = TabStrip(labels, self.index, focused, pill: Touch.on())
+		local strip: View = TabTrack(labels, self.index, focused, pill: Touch.on())
 
 		-- By touch (a tablet, a phone) on glass, a capsule floating over
 		-- what is under it, as an iPad's tab bar is.
@@ -301,7 +301,7 @@ export class TabLabel extends View
 		local inkAt: float = motionOn(scratch.scratch, "ink", self.selected or hovered, Durations.hover).value
 		local ink: Color = self.theme.textMuted.lerp(self.theme.text, inkAt)
 
-		-- The underline is the strip's (`TabStrip`), sliding between tabs.
+		-- The underline is the strip's (`TabTrack`), sliding between tabs.
 		-- As tall as a target is (28 pt, 44 by touch), the label in the
 		-- middle of it.
 		local style: TextStyle = TextStyle(color: ink, size: TextRole.Body.size())
@@ -410,7 +410,7 @@ end
 -- another is chosen it slides across to it, changing its width to fit,
 -- rather than leaving one tab and appearing under the other. In the
 -- focus colour while the keyboard is on the tabs.
-export class TabStrip extends View
+export class TabTrack extends View
 	children: table<View>
 	index: integer
 	focused: boolean
@@ -436,7 +436,7 @@ export class TabStrip extends View
 			return 0.0
 		end
 
-		return TabStrip.thickness
+		return TabTrack.thickness
 	end
 
 	fn childViews() -> table<View>
@@ -522,7 +522,7 @@ export class TabStrip extends View
 				Graphics.rectangle("fill", x + left, y, wide, h, h / 2.0, h / 2.0)
 
 				if self.focused then
-					FocusRing.draw(x + left, y, wide, h, h / 2.0, 1.0)
+					FocusOutline.draw(x + left, y, wide, h, h / 2.0, 1.0)
 				end
 			end
 
@@ -544,6 +544,6 @@ export class TabStrip extends View
 		end
 
 		colour.apply()
-		Graphics.rectangle("fill", x + left, y + el.size.height - TabStrip.thickness, wide, TabStrip.thickness)
+		Graphics.rectangle("fill", x + left, y + el.size.height - TabTrack.thickness, wide, TabTrack.thickness)
 	end
 end

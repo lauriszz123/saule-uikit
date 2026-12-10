@@ -159,6 +159,6 @@ export class RadioDot extends View
 			Graphics.circle("fill", centreX, centreY, radius * 0.5 * picked)
 		end
 
-		FocusRing.draw(x, y, el.size.width, el.size.height, radius, ringAt)
+		FocusOutline.draw(x, y, el.size.width, el.size.height, radius, ringAt)
 	end
 end

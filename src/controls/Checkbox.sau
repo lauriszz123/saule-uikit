@@ -163,7 +163,7 @@ export class CheckMark extends View
 			Graphics.setLineWidth(1.0)
 		end
 
-		FocusRing.draw(x, y, side, side, radius, ringAt)
+		FocusOutline.draw(x, y, side, side, radius, ringAt)
 	end
 end
 
