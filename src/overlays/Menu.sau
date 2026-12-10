@@ -16,6 +16,7 @@ from layout.Stacks import *
 from layout.ZStack import *
 from overlays.Barrier import *
 from painting.Paint import *
+from painting.Backdrop import *
 from overlays.Manager import *
 from scrolling.ScrollView import *
 
@@ -33,9 +34,12 @@ from scrolling.ScrollView import *
 --         MenuItem("Paste", fn() paste() end)
 --     })
 --
--- Clicking anywhere outside closes it. The menu is nudged back inside the
--- window if it would run off the right or bottom edge; taller than the
--- window, it scrolls. On a tablet (`Touch`) its rows are a finger's
+-- Clicking anywhere outside closes it, as do Escape and choosing. Up and
+-- Down move through the items (Home and End to the first and last),
+-- Return or Space chooses; the focus goes back to what opened it. Where
+-- there is no room below `y` and `above` is given (the top of what it
+-- opened from) it opens upward from there instead; it is kept inside the
+-- window at its right edge, and taller than the window it scrolls. On a tablet (`Touch`) its rows are a finger's
 -- height, as an iPad's pop-up menus are; an item `checked` has a tick
 -- before it, the others room for one.
 export fn showMenu(
@@ -43,7 +47,8 @@ export fn showMenu(
 	x: float,
 	y: float,
 	items: table<MenuItem> = {},
-	width: float = 180.0
+	width: float = 180.0,
+	above: float? = nil
 ) -> OverlayHandle?
 	local owner: BuildOwner? = context.owner()
 
@@ -57,6 +62,47 @@ export fn showMenu(
 	end
 
 	local handle: OverlayHandle = OverlayHandle(overlay, entry)
+	handle.returnsFocus(owner!.focus())
+
+	-- The item the keyboard is on (0 for none), shared by every row and
+	-- kept across the layer's rebuilds; the pointer moves it as well.
+	local cursor: table = {at: 0}
+	local usable: table<integer> = {}
+
+	for i = 1, #items do
+		local item: MenuItem = items[i]!
+
+		if item.enabled and not item.separator then
+			Table.insert(usable, i)
+		end
+	end
+
+	local move = fn(step: integer)
+		if #usable == 0 then
+			return
+		end
+
+		local place: integer = 0
+
+		for n = 1, #usable do
+			if usable[n] == cursor.at then
+				place = n
+			end
+		end
+
+		if place == 0 then
+			if step > 0 then
+				place = 1
+			else
+				place = #usable
+			end
+		else
+			place = ((place - 1 + step + #usable) % #usable) + 1
+		end
+
+		cursor.at = usable[place]
+		handle.refresh()
+	end
 
 	entry.builder = fn()
 		local rows: table<View> = {}
@@ -72,10 +118,10 @@ export fn showMenu(
 				lines = lines + 1
 				rows[#rows + 1] = Spacer()
 					.frame(height: 1.0)
-					.background(Colors.border)
-					.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: MenuRow.linePad))
+					.background(Colors.separator())
+					.padding(insets: EdgeInsets.symmetric(horizontal: Space.s2, vertical: MenuRow.linePad))
 			else
-				rows[#rows + 1] = MenuRow(item, handle, marks)
+				rows[#rows + 1] = MenuRow(item, handle, marks, index: #rows + 1, cursor: cursor)
 			end
 		end
 
@@ -89,7 +135,7 @@ export fn showMenu(
 		local room: float = windowHeight - 16.0
 		local height: float = ((#rows - lines) as float) * MenuRow.height()
 			+ (lines as float) * (1.0 + 2.0 * MenuRow.linePad)
-			+ 12.0
+			+ MenuRow.inset * 2.0
 		local list: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, children: rows)
 
 		if height > room then
@@ -99,6 +145,11 @@ export fn showMenu(
 
 		local left: float = atMost(x, windowWidth - width - 8.0)
 		local top: float = atMost(y, windowHeight - height - 8.0)
+
+		-- No room below and room above what it opened from: upward.
+		if y + height > windowHeight - 8.0 and above != nil and above! - height - 4.0 >= 8.0 then
+			top = above! - height - 4.0
+		end
 
 		return ModalBarrier(
 			role: AccessRole.Menu,
@@ -111,6 +162,33 @@ export fn showMenu(
 				onKeyDown: fn(event: KeyEvent)
 					if event.key == "escape" then
 						handle.dismiss()
+
+						return true
+					elseif event.key == "down" then
+						move(1)
+
+						return true
+					elseif event.key == "up" then
+						move(-1)
+
+						return true
+					elseif event.key == "home" and #usable > 0 then
+						cursor.at = usable[1]
+						handle.refresh()
+
+						return true
+					elseif event.key == "end" and #usable > 0 then
+						cursor.at = usable[#usable]
+						handle.refresh()
+
+						return true
+					elseif isActivator(event) and cursor.at > 0 then
+						local chosen: MenuItem? = items[cursor.at]
+
+						if chosen != nil then
+							handle.dismiss()
+							chosen!.onSelected()
+						end
 
 						return true
 					end
@@ -126,13 +204,7 @@ export fn showMenu(
 							child: OverlayMotion(
 								handle: handle,
 								rise: 8.0,
-								child: Box(
-									color: Colors.surfaceLight,
-									border: Colors.border,
-									radius: Colors.corner(8.0),
-									padding: EdgeInsets.all(6.0),
-									child: list
-								)
+								child: Glass.surface(list.padding(MenuRow.inset), Radius.md())
 							)
 						),
 					}
@@ -182,14 +254,24 @@ export class MenuRow extends View
 	handle: OverlayHandle
 	-- Room for a tick before the label (some item in the menu has one).
 	marks: boolean
+	-- Where it is in the menu, and the item the keyboard or the pointer
+	-- is on (`cursor.at`), shared by the menu's rows.
+	index: integer
+	cursor: table
 
-	fn init(item: MenuItem, handle: OverlayHandle, marks: boolean = false, key: string? = nil)
+	fn init(item: MenuItem, handle: OverlayHandle, marks: boolean = false, index: integer = 0, cursor: table? = nil, key: string? = nil)
 		self.super(key)
 
 		self.item = item
 		self.handle = handle
 		self.marks = marks
+		self.index = index
+		self.cursor = cursor ?? {at: 0}
 	end
+
+	-- Between the menu's edge and its rows; a row's corners run with the
+	-- menu's (`Radius.inner`).
+	static const inset: float = 4.0
 
 	-- What it is to a screen reader.
 	fn semantics(el: Element) -> Semantics?
@@ -209,15 +291,15 @@ export class MenuRow extends View
 	-- Above and below its label, and how tall it comes to, about: a
 	-- finger's height on a tablet.
 	static fn pad() -> float
-		return Touch.pick(6.0, 11.0)
+		return Touch.pick(6.0, 12.0)
 	end
 
 	static fn height() -> float
-		return Touch.pick(30.0, 44.0)
+		return Touch.pick(28.0, 44.0)
 	end
 
 	-- Above and below a separator's line.
-	static linePad: float = 5.0
+	static const linePad: float = 4.0
 
 	-- It has a tick to run: see `View.ticks`.
 	fn ticks() -> boolean
@@ -229,29 +311,32 @@ export class MenuRow extends View
 			return
 		end
 
-		if motionOn(el.data.scratch, "hover", el.data.hovered, Durations.hover).step(dt) then
+		if motionOn(el.data.scratch, "hover", self.active(el.data), Durations.hover).step(dt) then
 			el.markNeedsBuild()
 		end
 	end
 
 	fn body(context: BuildContext) -> View
 		local data: ElementData = context.data()
-		local hovered: boolean = data.hovered
+
+		-- Always a colour, never nil: a row whose highlight came and went by
+		-- adding and removing the box would have nothing to fade. Lit, a
+		-- row is the accent and its label white, as a Mac's is.
+		local lit: float = motionOn(data.scratch, "hover", self.active(data), Durations.hover).value
+		local accent: Color = Colors.labelFill(Colors.primary)
+		local fill: Color = accent.withAlpha(lit)
 
 		local label: Color = Colors.text
 
 		if not self.item.enabled then
-			label = Colors.textMuted
+			label = Colors.textDisabled()
 		elseif self.item.destructive then
-			label = Colors.danger
+			label = Colors.ink(Colors.danger)
 		end
 
-		-- Always a colour, never nil: a row whose highlight came and went by
-		-- adding and removing the box would have nothing to fade.
-		local lit: float = motionOn(data.scratch, "hover", hovered, Durations.hover).value
-		local fill: Color = Colors.primary.withAlpha(lit)
+		label = label.lerp(Colors.onFill(accent), lit)
 
-		local text: View = Text(self.item.label, style: TextStyle(color: label))
+		local text: View = Text(self.item.label, style: TextStyle(color: label, size: TextRole.Body.size()))
 
 		if self.marks then
 			local tick: View = Spacer()
@@ -260,7 +345,7 @@ export class MenuRow extends View
 				tick = MenuTick(label)
 			end
 
-			text = HStack(alignment: StackAlignment.Center, spacing: 6.0, children: {
+			text = HStack(alignment: StackAlignment.Center, spacing: Space.s1, children: {
 				tick.frame(width: Touch.pick(12.0, 16.0), height: Touch.pick(12.0, 16.0)),
 				text,
 			})
@@ -268,8 +353,8 @@ export class MenuRow extends View
 
 		local row: View = Box(
 			color: fill,
-			radius: Colors.corner(4.0),
-			padding: EdgeInsets.symmetric(horizontal: Touch.pick(10.0, 12.0), vertical: MenuRow.pad()),
+			radius: Radius.inner(Radius.md(), MenuRow.inset),
+			padding: EdgeInsets.symmetric(horizontal: Space.s3, vertical: MenuRow.pad()),
 			alignment: Alignment.centerLeft(),
 			child: text
 		)
@@ -290,9 +375,20 @@ export class MenuRow extends View
 			end,
 			onHover: fn(inside: boolean)
 				data.hovered = inside
+
+				if inside then
+					self.cursor.at = self.index
+					self.handle.refresh()
+				end
+
 				context.markNeedsBuild()
 			end
 		)
+	end
+
+	-- Lit: the keyboard is on it, or the pointer.
+	local fn active(data: ElementData) -> boolean
+		return self.item.enabled and (data.hovered or (self.cursor.at as integer) == self.index)
 	end
 end
 

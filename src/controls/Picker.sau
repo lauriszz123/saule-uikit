@@ -111,7 +111,8 @@ export class Picker extends View
 			origin.dx,
 			origin.dy + size.height + 4.0,
 			items: items,
-			width: size.width
+			width: size.width,
+			above: origin.dy
 		)
 	end
 
@@ -133,11 +134,22 @@ export class Picker extends View
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		if not self.enabled then
-			return
+		local bag: table = el.data.scratch
+		local moved: boolean = motionOn(bag, "focus", el.data.focused, Durations.focus).step(dt)
+
+		if motionOn(bag, "hover", self.enabled and el.data.hovered == true, Durations.hover).step(dt) then
+			moved = true
 		end
 
-		if motionOn(el.data.scratch, "focus", el.data.focused, Durations.focus).step(dt) then
+		if motionOn(bag, "press", self.enabled and el.data.pressed == true, Durations.press).step(dt) then
+			moved = true
+		end
+
+		if motionOn(bag, "usable", self.enabled, Durations.fast).step(dt) then
+			moved = true
+		end
+
+		if moved then
 			el.markNeedsBuild()
 		end
 	end
@@ -148,30 +160,43 @@ export class Picker extends View
 		local node: FocusNode = nodeFor(scratch)
 		local focused: boolean = scratch.focused == true
 
+		local bag: table = scratch.scratch
+		local focusAt: float = motionOn(bag, "focus", focused, Durations.focus).value
+		local hoverAt: float = motionOn(bag, "hover", self.enabled and scratch.hovered == true, Durations.hover).value
+		local pressAt: float = motionOn(bag, "press", self.enabled and scratch.pressed == true, Durations.press).value
+		local usableAt: float = motionOn(bag, "usable", self.enabled, Durations.fast).value
+
 		local label: string = self.value
-		local style: TextStyle = theme.body
+		local style: TextStyle = TextStyle(color: theme.text, size: TextRole.Body.size())
 
 		if #label == 0 then
 			label = self.placeholder
-			style = theme.caption
+			style = style.withColor(Colors.textTertiary())
 		end
 
-		local edge: Color = theme.border.lerp(
-			theme.primary,
-			motionOn(scratch.scratch, "focus", focused, Durations.focus).value
-		)
+		style = style.withColor(style.color.lerp(Colors.textDisabled(), 1.0 - usableAt))
+
+		-- Lit under the pointer, darker pressed, its edge the accent with
+		-- the focus (and the focus ring round it); dimmed when it cannot be
+		-- used.
+		local fill: Color = theme.surface.lerp(Colors.toward(theme.surface, 0.06), hoverAt)
+		fill = fill.lerp(Colors.toward(theme.surface, 0.14), pressAt)
+		fill = fill.lerp(theme.surface, 1.0 - usableAt)
+
+		local edge: Color = theme.border.lerp(Colors.focusRing(), focusAt)
+		edge = edge.lerp(theme.border.withAlpha(0.5), 1.0 - usableAt)
 
 		local box: View = Box(
 			width: self.width,
-			color: theme.surface,
+			color: fill,
 			border: edge,
-			radius: Colors.corner(theme.radius),
-			padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-			child: HStack() do
+			radius: Radius.md(),
+			padding: EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s2),
+			child: HStack(spacing: Space.s2) do
 				Text(label, style: style, softWrap: false, maxLines: 1).expanded()
-				Icon(Icons.expandMore, 18.0, theme.textMuted)
+				Icon(Icons.expandMore, 18.0, theme.textMuted.lerp(Colors.textDisabled(), 1.0 - usableAt))
 			end
-		)
+		).frame(minHeight: Touch.pick(28.0, 44.0))
 
 		if not self.enabled then
 			return box
@@ -184,13 +209,23 @@ export class Picker extends View
 					self.open(context)
 				end,
 				onTapDown: fn()
+					scratch.pressed = true
 					node.requestFocus()
+					context.markNeedsBuild()
+				end,
+				onTapUp: fn()
+					scratch.pressed = false
+					context.markNeedsBuild()
+				end,
+				onHover: fn(inside: boolean)
+					scratch.hovered = inside
+					context.markNeedsBuild()
 				end
 			),
 			node: node,
 			autofocus: self.autofocus,
 			onKeyDown: fn(event: KeyEvent)
-				if not isActivator(event) and event.key != "down" then
+				if not isActivator(event) and event.key != "down" and event.key != "up" then
 					return false
 				end
 
