@@ -220,6 +220,11 @@ export class ScrollView extends View
 	-- runs into a bar's text. Nil for none.
 	edgeColor: Color?
 
+	-- Room kept at the ends of the content, inside what scrolls: where a
+	-- glass bar lies over the scroll view, the content starts clear of it
+	-- and goes under it as it is scrolled (`TabView.barSpace`).
+	insets: EdgeInsets?
+
 	-- How far a finger goes before it scrolls rather than presses; and how
 	-- long it may rest before lifting and still fling.
 	static touchSlop: float = 10.0
@@ -235,11 +240,13 @@ export class ScrollView extends View
 		barColor: Color? = nil,
 		lazy: boolean = true,
 		edgeColor: Color? = nil,
+		insets: EdgeInsets? = nil,
 		key: string? = nil,
 		content: Action? = nil
 	)
 		self.super(key)
 
+		self.insets = insets
 		self.edgeColor = edgeColor
 		self.child = childOf(child, content)
 		self.axis = axis
@@ -535,6 +542,13 @@ export class ScrollView extends View
 		local vertical: boolean = self.axis == ScrollAxis.Vertical
 
 		local content: View? = self.child
+		local insets: EdgeInsets? = self.insets
+
+		-- Inside what scrolls: room at its ends for a bar over them, which
+		-- the content scrolls up under.
+		if content != nil and insets != nil then
+			content = content!.padding(insets: insets!)
+		end
 
 		if self.lazy and content != nil then
 			content = LazyView(child: content)

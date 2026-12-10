@@ -15,7 +15,9 @@ from framework.Diagnostics import *
 from gestures.Gesture import *
 from layout.Boxes import *
 from layout.Stacks import *
+from layout.ZStack import *
 from painting.Paint import *
+from painting.Backdrop import *
 
 -- ============================================================================
 -- Tabs
@@ -59,6 +61,14 @@ export class TabBar extends View
 	-- What it is to a screen reader.
 	fn semantics(el: Element) -> Semantics?
 		return Semantics(role: AccessRole.TabList)
+	end
+
+	-- `strip` in a glass capsule.
+	static fn glassy(strip: View) -> View
+		local inset: View = strip.padding(insets: EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s1))
+		local high: float = Touch.pick(28.0, 44.0) + TabStrip.thickness + Space.s1 * 2.0
+
+		return Glass.surface(inset, high / 2.0)
 	end
 
 	-- Clamp and report. Every path into a new tab goes through here.
@@ -111,6 +121,12 @@ export class TabBar extends View
 		end
 
 		local strip: View = TabStrip(labels, self.index, focused)
+
+		-- By touch (a tablet, a phone) on glass, a capsule floating over
+		-- what is under it, as an iPad's tab bar is.
+		if Touch.on() then
+			strip = TabBar.glassy(strip)
+		end
 
 		if not self.enabled then
 			return strip
@@ -320,6 +336,13 @@ export class TabView extends View
 	index: integer
 	onChanged: ValueChanged<integer>?
 	autofocus: boolean
+	-- By touch: the panes go under the floating bar themselves.
+	scrollsUnder: boolean
+
+	-- How far from the top the floating bar's foot is, by touch.
+	static fn barSpace() -> float
+		return Space.s2 * 2.0 + Touch.pick(28.0, 44.0) + TabStrip.thickness + Space.s1 * 2.0
+	end
 
 	fn init(
 		tabs: table<string> = {},
@@ -327,11 +350,13 @@ export class TabView extends View
 		index: integer = 1,
 		onChanged: ValueChanged<integer>? = nil,
 		autofocus: boolean = false,
+		scrollsUnder: boolean = false,
 		key: string? = nil,
 		content: Action? = nil
 	)
 		self.super(key)
 
+		self.scrollsUnder = scrollsUnder
 		self.tabs = tabs
 		self.children = childrenOf(children, content)
 		self.index = index
@@ -347,9 +372,30 @@ export class TabView extends View
 			selected = self.children[self.index]
 		end
 
+		local bar: View = TabBar(tabs: self.tabs, index: self.index, onChanged: self.onChanged, autofocus: self.autofocus)
+
+		-- By touch the bar is a glass capsule over the top of the pane,
+		-- centred. The pane starts below it, unless it `scrollsUnder`: a
+		-- scroll view that keeps `barSpace` at its top (`ScrollView.insets`),
+		-- whose content goes under the bar, blurred, as it is scrolled.
+		if Touch.on() then
+			local pane: View = selected
+
+			if not self.scrollsUnder then
+				pane = selected.padding(insets: EdgeInsets.only(top: TabView.barSpace()))
+			end
+
+			return ZStack(children: {
+				Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: pane),
+				Positioned(left: 0.0, top: Space.s2, right: 0.0, child: HStack(sizing: StackSize.Fill, children: {
+					Spacer(), bar, Spacer(),
+				})),
+			})
+		end
+
 		return VStack(alignment: StackAlignment.Fill) do
-			TabBar(tabs: self.tabs, index: self.index, onChanged: self.onChanged, autofocus: self.autofocus)
-			Box(height: 1.0, color: theme.border)
+			bar
+			Box(height: 1.0, color: Colors.separator())
 			selected.expanded()
 		end
 	end
