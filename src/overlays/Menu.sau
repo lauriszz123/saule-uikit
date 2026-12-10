@@ -64,8 +64,17 @@ export fn showMenu(
 			marks = marks or item.checked
 		end
 
+		local lines: integer = 0
 		for item: MenuItem in items do
-			rows[#rows + 1] = MenuRow(item, handle, marks)
+			if item.separator then
+				lines = lines + 1
+				rows[#rows + 1] = Spacer()
+					.frame(height: 1.0)
+					.background(Colors.border)
+					.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: MenuRow.linePad))
+			else
+				rows[#rows + 1] = MenuRow(item, handle, marks)
+			end
 		end
 
 		-- Rough height: enough to keep the menu on screen without measuring
@@ -76,7 +85,9 @@ export fn showMenu(
 		local windowWidth: float = Display.toLogical(pixelsWide as float)
 		local windowHeight: float = Display.toLogical(pixelsHigh as float)
 		local room: float = windowHeight - 16.0
-		local height: float = ((#rows) as float) * MenuRow.height() + 12.0
+		local height: float = ((#rows - lines) as float) * MenuRow.height()
+			+ (lines as float) * (1.0 + 2.0 * MenuRow.linePad)
+			+ 12.0
 		local list: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, children: rows)
 
 		if height > room then
@@ -142,6 +153,8 @@ export class MenuItem
 	-- What cannot be taken back, or loses something (Delete, Move to
 	-- Trash): in the danger colour, as a destructive action is.
 	destructive: boolean
+	-- A line between groups of items, not an item (`MenuItem.separator`).
+	separator: boolean = false
 
 	fn init(label: string = "", onSelected: fn() -> nil = () => nil, enabled: boolean = true, checked: boolean = false, destructive: boolean = false)
 		self.label = label
@@ -149,6 +162,14 @@ export class MenuItem
 		self.enabled = enabled
 		self.checked = checked
 		self.destructive = destructive
+	end
+
+	-- A line between groups of items, as a Mac's menus have: what ends
+	-- something (Quit) set apart from the rest.
+	static fn separator() -> MenuItem
+		local line: MenuItem = MenuItem(enabled: false)
+		line.separator = true
+		return line
 	end
 end
 
@@ -176,6 +197,9 @@ export class MenuRow extends View
 	static fn height() -> float
 		return Touch.pick(30.0, 44.0)
 	end
+
+	-- Above and below a separator's line.
+	static linePad: float = 5.0
 
 	-- It has a tick to run: see `View.ticks`.
 	fn ticks() -> boolean
