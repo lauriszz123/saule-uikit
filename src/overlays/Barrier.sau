@@ -117,17 +117,42 @@ export class OverlayHandle
 	local entry: OverlayEntry
 	local closing: boolean
 	local motion: AnimationController
+	-- What had the keyboard's focus as the layer opened, to have it again
+	-- when the layer closes (`returnsFocus`).
+	local focus: FocusManager?
+	local before: Element?
 
 	fn init(overlay: OverlayRegistry, entry: OverlayEntry)
 		self.overlay = overlay
 		self.entry = entry
+		self.focus = nil
+		self.before = nil
 		self.closing = false
 		self.motion = AnimationController(duration: Durations.surface, easing: Easings.enter)
 	end
 
-	-- Remove the layer *now*, with no animation.
+	-- Remove the layer *now*, with no animation; the focus goes back to
+	-- what had it before the layer opened.
 	fn close() -> nil
 		self.overlay.remove(self.entry)
+
+		local focus: FocusManager? = self.focus
+		local before: Element? = self.before
+
+		if focus != nil and before != nil and before!.isMounted() then
+			focus!.setFocus(before)
+		end
+
+		self.focus = nil
+		self.before = nil
+	end
+
+	-- Keep what has the focus in `manager` now, to give it back when the
+	-- layer closes: a menu, a dialog or a popover hands the keyboard back
+	-- to the control that opened it.
+	fn returnsFocus(manager: FocusManager) -> nil
+		self.focus = manager
+		self.before = manager.focusedElement()
 	end
 
 	-- Ask the layer to animate out and take itself away once it has.

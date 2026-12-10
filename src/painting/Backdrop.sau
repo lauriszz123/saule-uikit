@@ -266,3 +266,40 @@ export class BackdropArea
 		)
 	end
 end
+
+-- The frosted glass of an app's own floating surfaces, by what they are:
+-- one recipe (`Backdrop`), in steps. A desktop sets these to its own
+-- glass (`SystemLook`), so that an app's menu is the window manager's.
+--
+--   transient  menus, popovers, pickers: a step brighter than chrome
+--   chrome     bars, sidebars, panels
+--
+--     Glass.surface(list, Radius.md())
+export class Glass
+	static blur: float = 30.0
+	static saturation: float = 1.0
+	-- How much of its tint covers what it blurs, 0 to 1.
+	static cover: float = 0.82
+
+	static fn transient() -> Color
+		return Colors.surfaceLight.withAlpha(Glass.cover)
+	end
+
+	static fn chrome() -> Color
+		return Colors.surface.withAlpha(Glass.cover * 0.9)
+	end
+
+	-- `child` on the transient glass, rounded `radius`, with the edge every
+	-- glass has.
+	static fn surface(child: View, radius: float) -> View
+		local glass: View = Backdrop(
+			child: child,
+			blur: Glass.blur,
+			tint: Glass.transient(),
+			radius: radius,
+			saturation: Glass.saturation
+		)
+
+		return glass.background(nil, radius, border: Colors.border)
+	end
+end
