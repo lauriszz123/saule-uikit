@@ -2706,6 +2706,9 @@ export class Element
 	-- Route a pointer event. `x` / `y` are the parent's absolute origin.
 	-- Returns true when the event was claimed.
 	fn dispatch(event: PointerEvent, x: float, y: float) -> boolean
+		if event.kind == PointerKind.Down then
+			PointerEvent.presses = PointerEvent.presses + 1
+		end
 		if event.isPrimary() and event.kind == PointerKind.Down then
 			PointerEvent.primaryHeld = true
 		elseif event.isPrimary() and event.kind == PointerKind.Up then

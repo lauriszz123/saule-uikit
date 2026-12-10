@@ -112,9 +112,11 @@ export class Tooltip extends SingleChildView
 		local open: OverlayHandle? = el.data.scratch.handle as OverlayHandle
 		local shown: boolean = open != nil
 
-		-- Clicked, it goes, as a Mac's does, and does not come back until
-		-- the pointer has left and come back.
-		if hovered and PointerEvent.primaryHeld then
+		-- Clicked, with any button, it goes, as a Mac's does, and does not
+		-- come back until the pointer has left and come back.
+		local seen: integer = (el.data.scratch.presses as integer?) ?? PointerEvent.presses
+		el.data.scratch.presses = PointerEvent.presses
+		if hovered and (PointerEvent.primaryHeld or PointerEvent.presses != seen) then
 			el.data.scratch.clicked = true
 		end
 		local clicked: boolean = (el.data.scratch.clicked as boolean?) ?? false
