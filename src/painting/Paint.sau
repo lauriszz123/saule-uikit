@@ -5,6 +5,7 @@ from core.TextStyle import *
 from core.Callbacks import *
 from framework.Framework import *
 from layout.Boxes import *
+from painting.Backdrop import *
 
 -- ============================================================================
 -- Painted views
@@ -521,6 +522,13 @@ export class Opacity extends SingleChildView
 		-- Into the canvas unfaded; a `Fade` round it fades the canvas.
 		local faded: float = Graphics.getOpacity()
 
+		-- Frosted glass in it has nothing behind it in the canvas: each
+		-- pane is noted instead, and the screen behind it blurred as the
+		-- canvas goes on (below). Blurring the empty canvas laid its tint
+		-- on black, and the glass came in black before it was clear.
+		local outer: table<BackdropArea>? = Backdrop.recording
+		Backdrop.record()
+
 		Graphics.setOpacity(1.0)
 		Graphics.setCanvas(canvas)
 		Graphics.push()
@@ -533,6 +541,9 @@ export class Opacity extends SingleChildView
 		Graphics.pop()
 		Graphics.setOpacity(faded)
 
+		local panes: table<BackdropArea> = Backdrop.recorded()
+		Backdrop.recording = outer
+
 		if target != nil then
 			Graphics.setCanvas(target!)
 		else
@@ -543,6 +554,17 @@ export class Opacity extends SingleChildView
 		-- `draw` tints by the current colour, so the alpha *is* the opacity.
 		-- Scaled back from physical pixels to the logical ones it sits in.
 		local back: float = 1.0 / density
+
+		-- Inside another picture, its panes are that one's to blur; here,
+		-- what is behind each is blurred, as faded as the canvas over it.
+		for pane: BackdropArea in panes do
+			if outer != nil then
+				Table.insert(outer!, pane)
+			else
+				pane.draw(opacity: self.opacity)
+			end
+		end
+
 		Graphics.setColor(1.0, 1.0, 1.0, self.opacity)
 		Graphics.draw(canvas, x, y, 0.0, back, back)
 		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
