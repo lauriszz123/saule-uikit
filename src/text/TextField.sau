@@ -1,5 +1,6 @@
 from shine import Graphics, Keyboard, Mouse, Timer
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -314,7 +315,7 @@ export class TextField extends View
 			return
 		end
 
-		if motionOn(el.data.scratch, "focus", el.data.focused, 0.15).step(dt) then
+		if motionOn(el.data.scratch, "focus", el.data.focused, Durations.focus).step(dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -543,7 +544,7 @@ export class TextField extends View
 	-- Blended rather than switched, so selecting a field is a border easing to
 	-- the accent colour instead of a hard outline appearing around it.
 	local fn borderColor(focused: boolean, data: ElementData) -> Color?
-		local at: float = motionOn(data.scratch, "focus", focused, 0.15).value
+		local at: float = motionOn(data.scratch, "focus", focused, Durations.focus).value
 
 		return (self.border ?? Colors.border).lerp(self.focusBorder ?? Colors.primary, at)
 	end

@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -69,9 +70,9 @@ export class CheckMark extends View
 	-- and no build work whatsoever.
 	fn tick(el: Element, dt: float) -> nil
 		local bag: table = el.data.scratch
-		local mark: AnimationController = motionOn(bag, "mark", self.checked, 0.2, EasingTypes.OutCubic)
-		local glow: AnimationController = motionOn(bag, "glow", self.hovered, 0.14)
-		local ring: AnimationController = motionOn(bag, "ring", self.focused, 0.12)
+		local mark: AnimationController = motionOn(bag, "mark", self.checked, Durations.fast, Easings.enter)
+		local glow: AnimationController = motionOn(bag, "glow", self.hovered, Durations.hover)
+		local ring: AnimationController = motionOn(bag, "ring", self.focused, Durations.focus)
 
 		local moved: boolean = mark.step(dt)
 
@@ -95,9 +96,9 @@ export class CheckMark extends View
 		-- Re-aimed here as well as in `tick`, because a freshly mounted element
 		-- paints before it has ever ticked — and a box built already-checked
 		-- has to draw checked rather than sweeping itself on.
-		local ticked: float = motionOn(bag, "mark", self.checked, 0.2, EasingTypes.OutCubic).value
-		local lit: float = motionOn(bag, "glow", self.hovered, 0.14).value
-		local ringAt: float = motionOn(bag, "ring", self.focused, 0.12).value
+		local ticked: float = motionOn(bag, "mark", self.checked, Durations.fast, Easings.enter).value
+		local lit: float = motionOn(bag, "glow", self.hovered, Durations.hover).value
+		local ringAt: float = motionOn(bag, "ring", self.focused, Durations.focus).value
 
 		local fill: Color = self.theme.surface.lerp(self.theme.primary, ticked)
 		local edge: Color = self.theme.border.lerp(self.theme.primary, atLeast(ticked, lit))

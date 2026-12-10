@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -121,7 +122,7 @@ export class OverlayHandle
 		self.overlay = overlay
 		self.entry = entry
 		self.closing = false
-		self.motion = AnimationController(duration: 0.16, easing: EasingTypes.OutCubic)
+		self.motion = AnimationController(duration: Durations.surface, easing: Easings.enter)
 	end
 
 	-- Remove the layer *now*, with no animation.

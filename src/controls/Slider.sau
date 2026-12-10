@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -310,8 +311,8 @@ export class SliderTrack extends View
 	-- from wherever it got to is what keeps that smooth.
 	fn tick(el: Element, dt: float) -> nil
 		local bag: table = el.data.scratch
-		local swell: AnimationController = motionOn(bag, "swell", self.hovered or self.focused, 0.12)
-		local ring: AnimationController = motionOn(bag, "ring", self.focused, 0.12)
+		local swell: AnimationController = motionOn(bag, "swell", self.hovered or self.focused, Durations.focus)
+		local ring: AnimationController = motionOn(bag, "ring", self.focused, Durations.focus)
 		local fill: Tracker = self.fill(el)
 
 		local moved: boolean = fill.step(dt)
@@ -333,7 +334,7 @@ export class SliderTrack extends View
 	-- *after* this frame's tick, so the snap has to happen wherever the tracker
 	-- is read — which is here, on the way to both `tick` and `paint`.
 	local fn fill(el: Element) -> Tracker
-		local tracked: Tracker = trackerIn(el.data.scratch, "fill", self.fraction, 0.16)
+		local tracked: Tracker = trackerIn(el.data.scratch, "fill", self.fraction, Durations.track)
 
 		if el.data.dragging == true then
 			tracked.snap(self.fraction)
@@ -350,8 +351,8 @@ export class SliderTrack extends View
 		local bag: table = el.data.scratch
 
 		local filled: float = usable * self.fill(el).current
-		local swell: float = motionOn(bag, "swell", self.hovered or self.focused, 0.12).value
-		local ringAt: float = motionOn(bag, "ring", self.focused, 0.12).value
+		local swell: float = motionOn(bag, "swell", self.hovered or self.focused, Durations.focus).value
+		local ringAt: float = motionOn(bag, "ring", self.focused, Durations.focus).value
 
 		local rail: Color = self.theme.border
 		local accent: Color = self.theme.primary

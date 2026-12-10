@@ -1,5 +1,6 @@
 from shine import Graphics, Mouse
 from core.Geometry import *
+from core.Tokens import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -266,8 +267,8 @@ export class ScrollBar extends View
 			el.data.scratch,
 			"active",
 			el.data.hovered or el.data.dragging,
-			0.13,
-			EasingTypes.OutCubic
+			Durations.hover,
+			Easings.enter
 		)
 	end
 

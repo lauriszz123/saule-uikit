@@ -1,4 +1,5 @@
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -82,9 +83,9 @@ export class Button extends View
 		end
 
 		local bag: table = el.data.scratch
-		local hover: AnimationController = motionOn(bag, "hover", el.data.hovered == true, 0.14)
-		local press: AnimationController = motionOn(bag, "press", el.data.pressed == true, 0.09)
-		local ring: AnimationController = motionOn(bag, "ring", el.data.focused == true, 0.12)
+		local hover: AnimationController = motionOn(bag, "hover", el.data.hovered == true, Durations.hover)
+		local press: AnimationController = motionOn(bag, "press", el.data.pressed == true, Durations.press)
+		local ring: AnimationController = motionOn(bag, "ring", el.data.focused == true, Durations.focus)
 
 		-- Each has to be stepped, so the results are collected rather than
 		-- being `or`-ed inline, which would skip the later ones.
@@ -114,9 +115,9 @@ export class Button extends View
 		local node: FocusNode = nodeFor(scratch)
 
 		local bag: table = scratch.scratch
-		local hoverAt: float = motionOn(bag, "hover", hovered, 0.14).value
-		local pressAt: float = motionOn(bag, "press", pressed, 0.09).value
-		local ringAt: float = motionOn(bag, "ring", focused, 0.12).value
+		local hoverAt: float = motionOn(bag, "hover", hovered, Durations.hover).value
+		local pressAt: float = motionOn(bag, "press", pressed, Durations.press).value
+		local ringAt: float = motionOn(bag, "ring", focused, Durations.focus).value
 
 		local base: Color = self.color ?? Colors.primary
 		local fill: Color = base

@@ -1,5 +1,6 @@
 from shine import Graphics, Window
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -228,7 +229,7 @@ export class MenuRow extends View
 			return
 		end
 
-		if motionOn(el.data.scratch, "hover", el.data.hovered, 0.11).step(dt) then
+		if motionOn(el.data.scratch, "hover", el.data.hovered, Durations.hover).step(dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -247,7 +248,7 @@ export class MenuRow extends View
 
 		-- Always a colour, never nil: a row whose highlight came and went by
 		-- adding and removing the box would have nothing to fade.
-		local lit: float = motionOn(data.scratch, "hover", hovered, 0.11).value
+		local lit: float = motionOn(data.scratch, "hover", hovered, Durations.hover).value
 		local fill: Color = Colors.primary.withAlpha(lit)
 
 		local text: View = Text(self.item.label, style: TextStyle(color: label))

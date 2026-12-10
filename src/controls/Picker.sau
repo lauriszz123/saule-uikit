@@ -1,4 +1,5 @@
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -136,7 +137,7 @@ export class Picker extends View
 			return
 		end
 
-		if motionOn(el.data.scratch, "focus", el.data.focused, 0.14).step(dt) then
+		if motionOn(el.data.scratch, "focus", el.data.focused, Durations.focus).step(dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -157,7 +158,7 @@ export class Picker extends View
 
 		local edge: Color = theme.border.lerp(
 			theme.primary,
-			motionOn(scratch.scratch, "focus", focused, 0.14).value
+			motionOn(scratch.scratch, "focus", focused, Durations.focus).value
 		)
 
 		local box: View = Box(

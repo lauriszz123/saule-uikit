@@ -1,4 +1,5 @@
 from core.Geometry import *
+from core.Tokens import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -100,7 +101,7 @@ export class ScrollController
 		self.speed = 0.0
 		self.caught = 0.0
 		self.caughtAt = 0.0
-		self.glide = Tracker(value: offset, duration: 0.18, easing: EasingTypes.OutCubic)
+		self.glide = Tracker(value: offset, duration: Durations.track, easing: Easings.enter)
 	end
 
 	fn jumpTo(offset: float) -> nil

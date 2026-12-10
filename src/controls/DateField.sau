@@ -1,5 +1,6 @@
 from shine import Window
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -313,14 +314,14 @@ export class CalendarStep extends View
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		if motionOn(el.data.scratch, "hover", el.data.hovered == true, 0.11).step(dt) then
+		if motionOn(el.data.scratch, "hover", el.data.hovered == true, Durations.hover).step(dt) then
 			el.markNeedsBuild()
 		end
 	end
 
 	fn body(context: BuildContext) -> View
 		local scratch: ElementData = context.data()
-		local lit: float = motionOn(scratch.scratch, "hover", scratch.hovered == true, 0.11).value
+		local lit: float = motionOn(scratch.scratch, "hover", scratch.hovered == true, Durations.hover).value
 
 		return GestureArea(
 			child: Box(
@@ -373,8 +374,8 @@ export class CalendarDay extends View
 
 	fn tick(el: Element, dt: float) -> nil
 		local bag: table = el.data.scratch
-		local lit: AnimationController = motionOn(bag, "hover", el.data.hovered == true, 0.11)
-		local held: AnimationController = motionOn(bag, "picked", self.selected, 0.16, EasingTypes.OutCubic)
+		local lit: AnimationController = motionOn(bag, "hover", el.data.hovered == true, Durations.hover)
+		local held: AnimationController = motionOn(bag, "picked", self.selected, Durations.fast, Easings.enter)
 
 		local moved: boolean = lit.step(dt)
 
@@ -392,8 +393,8 @@ export class CalendarDay extends View
 		local hovered: boolean = scratch.hovered == true
 		local bag: table = scratch.scratch
 
-		local lit: float = motionOn(bag, "hover", hovered, 0.11).value
-		local held: float = motionOn(bag, "picked", self.selected, 0.16, EasingTypes.OutCubic).value
+		local lit: float = motionOn(bag, "hover", hovered, Durations.hover).value
+		local held: float = motionOn(bag, "picked", self.selected, Durations.fast, Easings.enter).value
 
 		local ink: Color = self.theme.text
 		local edge: Color? = nil
@@ -522,7 +523,7 @@ export class DateField extends View
 			return
 		end
 
-		if motionOn(el.data.scratch, "focus", el.data.focused, 0.14).step(dt) then
+		if motionOn(el.data.scratch, "focus", el.data.focused, Durations.focus).step(dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -544,7 +545,7 @@ export class DateField extends View
 
 		local edge: Color = theme.border.lerp(
 			theme.primary,
-			motionOn(scratch.scratch, "focus", focused, 0.14).value
+			motionOn(scratch.scratch, "focus", focused, Durations.focus).value
 		)
 
 		local box: View = Box(

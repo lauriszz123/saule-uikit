@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -112,8 +113,8 @@ export class ToggleTrack extends View
 	-- travel is what tells you which way it was thrown.
 	fn tick(el: Element, dt: float) -> nil
 		local bag: table = el.data.scratch
-		local knob: AnimationController = motionOn(bag, "knob", self.on, 0.19, EasingTypes.InOutCubic)
-		local ring: AnimationController = motionOn(bag, "ring", self.focused, 0.12)
+		local knob: AnimationController = motionOn(bag, "knob", self.on, Durations.fast, Easings.move)
+		local ring: AnimationController = motionOn(bag, "ring", self.focused, Durations.focus)
 
 		local moved: boolean = knob.step(dt)
 
@@ -131,8 +132,8 @@ export class ToggleTrack extends View
 		local radius: float = height / 2.0
 		local bag: table = el.data.scratch
 
-		local thrown: float = motionOn(bag, "knob", self.on, 0.19, EasingTypes.InOutCubic).value
-		local ringAt: float = motionOn(bag, "ring", self.focused, 0.12).value
+		local thrown: float = motionOn(bag, "knob", self.on, Durations.fast, Easings.move).value
+		local ringAt: float = motionOn(bag, "ring", self.focused, Durations.focus).value
 
 		local track: Color = self.theme.border.lerp(self.theme.primary, thrown)
 

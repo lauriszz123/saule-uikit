@@ -1,5 +1,6 @@
 from shine import Graphics, Keyboard, Mouse
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -292,7 +293,7 @@ export class TextEditor extends View
 			return
 		end
 
-		if motionOn(el.data.scratch, "focus", el.data.focused, 0.15).step(dt) then
+		if motionOn(el.data.scratch, "focus", el.data.focused, Durations.focus).step(dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -341,7 +342,7 @@ export class TextEditor extends View
 
 		local edge: Color = (self.border ?? theme.border).lerp(
 			self.focusBorder ?? theme.primary,
-			motionOn(scratch, "focus", focused, 0.15).value
+			motionOn(scratch, "focus", focused, Durations.focus).value
 		)
 
 		local inner: View = Box(

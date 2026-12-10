@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -198,8 +199,8 @@ export class TabIndicator extends SingleChildView
 			el.data.scratch,
 			"grow",
 			self.active,
-			0.18,
-			EasingTypes.OutCubic
+			Durations.fast,
+			Easings.enter
 		)
 
 		if grow.step(dt) then
@@ -214,8 +215,8 @@ export class TabIndicator extends SingleChildView
 			el.data.scratch,
 			"grow",
 			self.active,
-			0.18,
-			EasingTypes.OutCubic
+			Durations.fast,
+			Easings.enter
 		).value
 
 		if grown <= 0.0 then
@@ -272,7 +273,7 @@ export class TabLabel extends View
 	fn tick(el: Element, dt: float) -> nil
 		local lit: boolean = self.selected or el.data.hovered == true
 
-		if motionOn(el.data.scratch, "ink", lit, 0.14).step(dt) then
+		if motionOn(el.data.scratch, "ink", lit, Durations.hover).step(dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -281,7 +282,7 @@ export class TabLabel extends View
 		local scratch: ElementData = context.data()
 		local hovered: boolean = scratch.hovered == true
 
-		local inkAt: float = motionOn(scratch.scratch, "ink", self.selected or hovered, 0.14).value
+		local inkAt: float = motionOn(scratch.scratch, "ink", self.selected or hovered, Durations.hover).value
 		local ink: Color = self.theme.textMuted.lerp(self.theme.text, inkAt)
 
 		local bar: Color = self.theme.primary
