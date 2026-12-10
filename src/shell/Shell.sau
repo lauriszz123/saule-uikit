@@ -11,6 +11,8 @@ from core.Callbacks import *
 from Theme import *
 from layout.Boxes import *
 from layout.Stacks import *
+from layout.ZStack import *
+from painting.Backdrop import *
 
 -- ============================================================================
 -- Page structure
@@ -145,11 +147,21 @@ export class Toolbar extends View
 			row[#row + 1] = action
 		end
 
-		return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
-			HStack(alignment: StackAlignment.Center, spacing: Space.s2, children: row).padding(insets: EdgeInsets.symmetric(horizontal: Space.s4)).background(
-				self.background ?? theme.surfaceLight
-			).frame(height: self.height)
+		-- On the chrome glass unless it is given a colour: what scrolls
+		-- under it (`Screen.scrollsUnder`) shows through, blurred.
+		local strip: View = HStack(alignment: StackAlignment.Center, spacing: Space.s2, children: row)
+			.padding(insets: EdgeInsets.symmetric(horizontal: Space.s4))
+			.frame(height: self.height)
+		local given: Color? = self.background
 
+		if given != nil then
+			strip = strip.background(given!)
+		else
+			strip = Backdrop(child: strip, blur: Glass.blur, tint: Glass.chrome(), saturation: Glass.saturation)
+		end
+
+		return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
+			strip
 			Divider()
 		end
 	end
@@ -173,18 +185,23 @@ export class Screen extends View
 	footer: View?
 	background: Color?
 	padding: EdgeInsets?
-
+	-- The content goes under the toolbar, which is glass, rather than
+	-- starting below it: a scroll view keeping the toolbar's height at its
+	-- top (`ScrollView.insets`), whose rows pass under the bar, blurred.
+	scrollsUnder: boolean
 	fn init(
 		content: View? = nil,
 		toolbar: View? = nil,
 		footer: View? = nil,
 		background: Color? = nil,
 		padding: EdgeInsets? = nil,
+		scrollsUnder: boolean = false,
 		key: string? = nil,
 		builder: Action? = nil
 	)
 		self.super(key)
 
+		self.scrollsUnder = scrollsUnder
 		self.content = childOf(content, builder)
 		self.toolbar = claimed(toolbar)
 		self.footer = claimed(footer)
@@ -195,18 +212,21 @@ export class Screen extends View
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
 		local rows: table<View> = {}
-
 		local bar: View? = self.toolbar
-
-		if bar != nil then
-			rows[#rows + 1] = bar!
-		end
-
 		local middle: View = self.content ?? Frame()
 		local padding: EdgeInsets? = self.padding
 
 		if padding != nil then
 			middle = middle.padding(insets: padding)
+		end
+
+		if bar != nil and self.scrollsUnder then
+			middle = ZStack(children: {
+				Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: middle),
+				Positioned(left: 0.0, top: 0.0, right: 0.0, child: bar!),
+			})
+		elseif bar != nil then
+			rows[#rows + 1] = bar!
 		end
 
 		rows[#rows + 1] = middle.expanded()
