@@ -84,4 +84,153 @@ export class Colors
 	static success: Color = Color.rgb(86, 176, 118)
 	static warning: Color = Color.rgb(216, 168, 84)
 	static danger: Color = Color.rgb(212, 92, 92)
+	static info: Color = Color.rgb(80, 150, 230)
+
+	-- Settings' "Increase contrast": lines, borders and secondary text
+	-- drawn stronger (`raiseContrast`). Glass stays glass.
+	static highContrast: boolean = false
+
+	-- --- semantic colours ----------------------------------------------------
+	--
+	-- Worked out from the palette above whenever they are asked for, so
+	-- that they follow a theme or an accent as it changes.
+
+	-- Text that matters least (a placeholder, a hint under a hint).
+	static fn textTertiary() -> Color
+		return Colors.textMuted.lerp(Colors.surface, 0.3)
+	end
+
+	-- Text on a control that cannot be used: paler, and drawn with no
+	-- hover and no pointer over it as well.
+	static fn textDisabled() -> Color
+		return Colors.textMuted.lerp(Colors.surface, 0.45)
+	end
+
+	-- Text on a fill of the accent (a prominent button): white or black,
+	-- whichever reads.
+	static fn textOnAccent() -> Color
+		return Colors.onFill(Colors.primary)
+	end
+
+	-- Text on a fill of `fill`: white, or black where white does not read.
+	static fn onFill(fill: Color) -> Color
+		if Colors.ratio(Colors.white, fill) >= Colors.ratio(Colors.black, fill) then
+			return Colors.white
+		end
+
+		return Colors.black
+	end
+
+	-- Lines between things: a hairline that fades into the surface, and
+	-- one that does not.
+	static fn separator() -> Color
+		if Colors.highContrast then
+			return Colors.border
+		end
+
+		return Colors.border.withAlpha(Colors.border.a * 0.6)
+	end
+
+	static fn separatorOpaque() -> Color
+		return Colors.border
+	end
+
+	-- The accent under the pointer, pressed and of a control that cannot
+	-- be used.
+	static fn accentHover() -> Color
+		return Colors.toward(Colors.primary, 0.08)
+	end
+
+	static fn accentPressed() -> Color
+		return Colors.toward(Colors.primary, 0.16)
+	end
+
+	static fn accentDisabled() -> Color
+		return Colors.primary.lerp(Colors.surface, 0.55)
+	end
+
+	-- The ring round whatever has the keyboard's focus: the accent, made to
+	-- stand 3:1 from the surface.
+	static fn focusRing() -> Color
+		return Colors.legible(Colors.primary, Colors.surface, 3.0)
+	end
+
+	-- `colour` as text on the window: success, warning, danger and info
+	-- darkened or lightened until they read at 4.5:1, as body text must.
+	static fn ink(colour: Color) -> Color
+		return Colors.legible(colour, Colors.surface, 4.5)
+	end
+
+	-- A fill of `colour` behind text or an icon: a wash of it.
+	static fn fill(colour: Color) -> Color
+		return colour.withAlpha(0.16)
+	end
+
+	-- `colour` moved away from the surface by `share`: darker on a light
+	-- one, lighter on a dark one.
+	static fn toward(colour: Color, share: float) -> Color
+		if Colors.luminance(Colors.surface) > 0.4 then
+			return colour.lerp(Colors.black, share).withAlpha(colour.a)
+		end
+
+		return colour.lerp(Colors.white, share).withAlpha(colour.a)
+	end
+
+	-- `colour`, moved toward black or white (whichever is away from
+	-- `over`) until it stands `ratio` to 1 from it.
+	static fn legible(colour: Color, over: Color, ratio: float) -> Color
+		local goal: Color = Colors.white
+
+		if Colors.luminance(over) > 0.4 then
+			goal = Colors.black
+		end
+
+		local step: integer = 0
+		local now: Color = colour
+
+		while Colors.ratio(now, over) < ratio and step < 20 do
+			step = step + 1
+			now = colour.lerp(goal, (step as float) * 0.05).withAlpha(colour.a)
+		end
+
+		return now
+	end
+
+	-- How bright a colour reads, 0 to 1 (WCAG's relative luminance).
+	static fn luminance(c: Color) -> float
+		return 0.2126 * Colors.linear(c.r) + 0.7152 * Colors.linear(c.g) + 0.0722 * Colors.linear(c.b)
+	end
+
+	-- One channel, 0 to 1, as light rather than as stored.
+	static fn linear(v: float) -> float
+		if v <= 0.03928 then
+			return v / 12.92
+		end
+
+		return ((v + 0.055) / 1.055) ^ 2.4
+	end
+
+	-- How far apart two colours stand, 1 to 21 (WCAG's contrast ratio).
+	static fn ratio(a: Color, b: Color) -> float
+		local la: float = Colors.luminance(a)
+		local lb: float = Colors.luminance(b)
+
+		if la < lb then
+			local swap: float = la
+			la = lb
+			lb = swap
+		end
+
+		return (la + 0.05) / (lb + 0.05)
+	end
+
+	-- Increase contrast: borders and secondary text drawn toward the
+	-- text's colour, so that they stand 3:1 and 4.5:1 from the surface.
+	-- Called by what sets the palette, after setting it, when the system
+	-- asks for more contrast.
+	static fn raiseContrast() -> nil
+		Colors.border = Colors.legible(Colors.border, Colors.surface, 3.0)
+		Colors.textMuted = Colors.legible(Colors.textMuted, Colors.surface, 7.0)
+		Colors.text = Colors.legible(Colors.text, Colors.surface, 12.0)
+	end
 end
