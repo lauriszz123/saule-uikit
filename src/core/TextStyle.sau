@@ -73,6 +73,12 @@ export class TextStyle
 	-- width, for code and for columns that must line up.
 	face: string?
 
+	-- How heavy its strokes are, as CSS counts: 400 regular, 500 medium,
+	-- 600 semibold, 700 bold. Drawn in the face's file of that weight,
+	-- found beside its regular one (`TextStyle.weighted`), or the nearest
+	-- there is.
+	weight: integer
+
 	-- The font this style last bound, and the scale and system face it was
 	-- bound for: what `applyFont` hands the engine again while neither has
 	-- changed, without working out its key (a text is measured and drawn
@@ -105,25 +111,131 @@ export class TextStyle
 	static local fixedFound: boolean = false
 	static local fixedPath: string? = nil
 
-	fn init(color: Color? = nil, size: float? = nil, face: string? = nil)
+	fn init(color: Color? = nil, size: float? = nil, face: string? = nil, weight: integer = 400)
 		self.color = color ?? Colors.text
 		self.size = size
 		self.face = face
+		self.weight = weight
 		self.bound = nil
 		self.boundScale = 0.0
 		self.boundFace = nil
 	end
 
 	fn withColor(color: Color) -> TextStyle
-		return TextStyle(color, self.size, self.face)
+		return TextStyle(color, self.size, self.face, self.weight)
 	end
 
 	fn withSize(size: float) -> TextStyle
-		return TextStyle(self.color, size, self.face)
+		return TextStyle(self.color, size, self.face, self.weight)
 	end
 
 	fn withFace(face: string?) -> TextStyle
-		return TextStyle(self.color, self.size, face)
+		return TextStyle(self.color, self.size, face, self.weight)
+	end
+
+	fn withWeight(weight: integer) -> TextStyle
+		return TextStyle(self.color, self.size, self.face, weight)
+	end
+
+	-- Where the engine's own face is, for its heavier weights: the regular
+	-- file it is drawn from (Shine looks in the same places).
+	static local plainFaces: table<string> = {
+		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+		"/usr/share/fonts/TTF/DejaVuSans.ttf",
+		"/usr/share/fonts/dejavu/DejaVuSans.ttf"
+	}
+
+	-- What each weight looks for in a file's name in place of the regular
+	-- face's style, the nearest weight first.
+	static local styleNames: table<integer, table<string>> = {
+		[500]: {"Medium", "M"},
+		[600]: {"SemiBold", "Semibold", "DemiBold", "Bold", "B"},
+		[700]: {"Bold", "B", "SemiBold", "Semibold"},
+		[800]: {"ExtraBold", "Heavy", "Bold", "B"},
+		[900]: {"Black", "Heavy", "ExtraBold", "Bold", "B"}
+	}
+
+	-- What has been found, by regular face and weight.
+	static local weightsFound: table<string, string> = {}
+
+	-- The file of `face` (a regular face's path, or nil for the engine's)
+	-- drawn at `weight`: a file beside it named for that weight
+	-- (`Inter-Regular.otf` → `Inter-SemiBold.otf`, `Ubuntu-R.ttf` →
+	-- `Ubuntu-B.ttf`, `DejaVuSans.ttf` → `DejaVuSans-Bold.ttf`), the
+	-- nearest weight there is, or the regular face itself. 500 with no
+	-- medium face is regular: nearer than bold.
+	static fn weighted(face: string?, weight: integer) -> string?
+		if weight < 500 then
+			return face
+		end
+
+		local regular: string? = face
+
+		if regular == nil then
+			for path: string in TextStyle.plainFaces do
+				if regular == nil and Os.exists(path) then
+					regular = path
+				end
+			end
+
+			if regular == nil then
+				return nil
+			end
+		end
+
+		local step: integer = higher(500, lower(900, ((weight + 50) / 100) * 100))
+		local key: string = regular! .. "|" .. tostring(step)
+		local known: string? = TextStyle.weightsFound[key]
+
+		if known != nil then
+			if known! == "" then
+				return face
+			end
+
+			return known
+		end
+
+		local found: string = ""
+		local path: string = regular!
+		local dot: integer = #path
+
+		while dot > 0 and String.sub(path, dot, dot) != "." do
+			dot = dot - 1
+		end
+
+		if dot > 0 then
+			local stem: string = String.sub(path, 1, dot - 1)
+			local extension: string = String.sub(path, dot)
+			local bases: table<string> = {}
+
+			if String.ends(stem, "-Regular") then
+				Table.insert(bases, String.sub(stem, 1, #stem - 8) .. "-")
+			elseif String.ends(stem, "-Book") then
+				Table.insert(bases, String.sub(stem, 1, #stem - 5) .. "-")
+			elseif String.ends(stem, "-R") then
+				Table.insert(bases, String.sub(stem, 1, #stem - 2) .. "-")
+			else
+				Table.insert(bases, stem .. "-")
+			end
+
+			for name: string in TextStyle.styleNames[step] ?? {} do
+				for base: string in bases do
+					local candidate: string = base .. name .. extension
+
+					if found == "" and Os.exists(candidate) then
+						found = candidate
+					end
+				end
+			end
+		end
+
+		TextStyle.weightsFound[key] = found
+
+		if found == "" then
+			return face
+		end
+
+		return found
 	end
 
 	-- The path of a fixed-width face this system has, or nil when it has
@@ -164,7 +276,7 @@ export class TextStyle
 		-- Rasterize at the *physical* size: a glyph built at 13px and then
 		-- magnified by the root transform is blurry, and type is the one thing
 		-- that shows it immediately.
-		local face: string? = self.face ?? TextStyle.systemFace
+		local face: string? = TextStyle.weighted(self.face ?? TextStyle.systemFace, self.weight)
 		local bound: Font? = self.bound
 		-- On a tablet, larger (`Touch.text`): measured at that size too, as
 		-- the font is, so what is laid out round it makes room.
