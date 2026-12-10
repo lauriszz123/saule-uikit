@@ -1,5 +1,7 @@
 from shine import Clipboard, Graphics, Window
 from core.Geometry import *
+from painting.Backdrop import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.Input import *
@@ -99,7 +101,8 @@ export class ColorWell extends View
 			origin.dy + size.height + 6.0,
 			self.value,
 			self.onChanged,
-			opacity: self.opacity
+			opacity: self.opacity,
+			above: origin.dy
 		)
 	end
 
@@ -173,7 +176,8 @@ export fn showColorPopover(
 	y: float,
 	value: Color,
 	onChanged: ValueChanged<Color>?,
-	opacity: boolean = false
+	opacity: boolean = false,
+	above: float? = nil
 ) -> OverlayHandle?
 	local owner: BuildOwner? = context.owner()
 	if owner == nil then
@@ -184,9 +188,10 @@ export fn showColorPopover(
 		return Frame()
 	end
 	local handle: OverlayHandle = OverlayHandle(overlay, entry)
+	handle.returnsFocus(owner!.focus())
 
 	entry.builder = fn()
-		local pad: float = 12.0
+		local pad: float = Space.s3
 		local wide: float = ColorPopoverBody.width + 2.0 * pad
 		local high: float = ColorPopoverBody.height(opacity) + 2.0 * pad
 		local pixelsWide: integer, pixelsHigh: integer = Window.getSize()
@@ -194,9 +199,14 @@ export fn showColorPopover(
 		local windowHeight: float = Display.toLogical(pixelsHigh as float)
 		local left: float = atLeast(atMost(x - wide / 2.0, windowWidth - wide - 8.0), 8.0)
 		local top: float = y
-		-- No room below: as low as it fits.
+		-- No room below: above what it opened from where there is room
+		-- there, or else as low as it fits.
 		if top + high > windowHeight - 8.0 then
-			top = atLeast(8.0, windowHeight - high - 8.0)
+			if above != nil and above! - high - 6.0 >= 8.0 then
+				top = above! - high - 6.0
+			else
+				top = atLeast(8.0, windowHeight - high - 8.0)
+			end
 		end
 		return ModalBarrier(
 			onDismiss: fn()
@@ -220,12 +230,9 @@ export fn showColorPopover(
 						child: OverlayMotion(
 							handle: handle,
 							rise: 6.0,
-							child: Box(
-								color: Colors.surfaceLight,
-								border: Colors.border,
-								radius: Colors.corner(10.0),
-								padding: EdgeInsets.all(pad),
-								child: ColorPopoverBody(value, onChanged, opacity)
+							child: Glass.surface(
+								ColorPopoverBody(value, onChanged, opacity).padding(pad),
+								Radius.xl()
 							)
 						)
 					),
