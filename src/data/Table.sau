@@ -47,7 +47,9 @@ end
 -- A `width` pins the column; leaving it out shares the remaining space by
 -- `flex`, so a table of "id, name, date" can pin the narrow ones and let the
 -- name take what is left. A `numeric` column (sizes, counts, amounts) is
--- right-aligned, heading and all, so that its figures line up by place.
+-- right-aligned, heading and all, so that its figures line up by place;
+-- its cells' text with tabular figures (`TextStyle.tabular`) lines them up
+-- digit by digit.
 export class TableColumn
 	title: string
 	width: float?

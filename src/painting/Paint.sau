@@ -315,6 +315,7 @@ export class Text extends View
 			and scratch.textSize == style.size
 			and scratch.textFace == style.face
 			and scratch.textWeight == style.weight
+			and scratch.textFeatures == style.features
 			and scratch.textScale == scale
 		then
 			return cached!
@@ -375,6 +376,7 @@ export class Text extends View
 		scratch.textSize = style.size
 		scratch.textFace = style.face
 		scratch.textWeight = style.weight
+		scratch.textFeatures = style.features
 		scratch.textScale = scale
 		scratch.textLines = out
 		scratch.textWidths = widths

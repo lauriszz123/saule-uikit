@@ -79,6 +79,11 @@ export class TextStyle
 	-- there is.
 	weight: integer
 
+	-- OpenType features of the face it is drawn with, as CSS writes them
+	-- ("tnum" for figures all as wide as each other); "" for none. See
+	-- `tabular`.
+	features: string
+
 	-- The font this style last bound, and the scale and system face it was
 	-- bound for: what `applyFont` hands the engine again while neither has
 	-- changed, without working out its key (a text is measured and drawn
@@ -111,30 +116,41 @@ export class TextStyle
 	static local fixedFound: boolean = false
 	static local fixedPath: string? = nil
 
-	fn init(color: Color? = nil, size: float? = nil, face: string? = nil, weight: integer = 400)
+	fn init(color: Color? = nil, size: float? = nil, face: string? = nil, weight: integer = 400, features: string = "")
 		self.color = color ?? Colors.text
 		self.size = size
 		self.face = face
 		self.weight = weight
+		self.features = features
 		self.bound = nil
 		self.boundScale = 0.0
 		self.boundFace = nil
 	end
 
 	fn withColor(color: Color) -> TextStyle
-		return TextStyle(color, self.size, self.face, self.weight)
+		return TextStyle(color, self.size, self.face, self.weight, self.features)
 	end
 
 	fn withSize(size: float) -> TextStyle
-		return TextStyle(self.color, size, self.face, self.weight)
+		return TextStyle(self.color, size, self.face, self.weight, self.features)
 	end
 
 	fn withFace(face: string?) -> TextStyle
-		return TextStyle(self.color, self.size, face, self.weight)
+		return TextStyle(self.color, self.size, face, self.weight, self.features)
 	end
 
 	fn withWeight(weight: integer) -> TextStyle
-		return TextStyle(self.color, self.size, self.face, weight)
+		return TextStyle(self.color, self.size, self.face, weight, self.features)
+	end
+
+	fn withFeatures(features: string) -> TextStyle
+		return TextStyle(self.color, self.size, self.face, self.weight, features)
+	end
+
+	-- Its figures all as wide as each other, so that numbers in a column
+	-- line up by place (a table's sizes, a clock's seconds).
+	fn tabular() -> TextStyle
+		return self.withFeatures("tnum")
 	end
 
 	-- Where the engine's own face is, for its heavier weights: the regular
@@ -289,7 +305,7 @@ export class TextStyle
 		end
 
 		local physical: float = size! * built
-		local key: string = String.format("%.2f", physical) .. (face ?? "")
+		local key: string = String.format("%.2f", physical) .. (face ?? "") .. "#" .. self.features
 		local cached: Font? = fonts[key]
 
 		if cached == nil then
@@ -303,6 +319,10 @@ export class TextStyle
 				catch e: Error
 					created = Graphics.newFont(physical)
 				end
+			end
+
+			if #self.features > 0 then
+				created.setFeatures(self.features)
 			end
 
 			fonts[key] = created
