@@ -253,8 +253,21 @@ export class Colors
 	-- Called by what sets the palette, after setting it, when the system
 	-- asks for more contrast.
 	static fn raiseContrast() -> nil
-		Colors.border = Colors.legible(Colors.border, Colors.surface, 3.0)
-		Colors.textMuted = Colors.legible(Colors.textMuted, Colors.surface, 7.0)
-		Colors.text = Colors.legible(Colors.text, Colors.surface, 12.0)
+		Colors.highContrast = true
+		Colors.border = Colors.contrasted(Colors.border, Colors.surface, 3.0)
+		Colors.textMuted = Colors.contrasted(Colors.textMuted, Colors.surface, 7.0)
+		Colors.text = Colors.contrasted(Colors.text, Colors.surface, 12.0)
+	end
+
+	-- `colour` laid on `over`, as one opaque colour: what a see-through
+	-- colour looks like there.
+	static fn flat(colour: Color, over: Color) -> Color
+		return over.lerp(colour.withAlpha(1.0), colour.a).withAlpha(1.0)
+	end
+
+	-- `colour` as it shows on `over`, made to stand `ratio` to 1 from it:
+	-- opaque, so that a faint see-through colour counts as faint.
+	static fn contrasted(colour: Color, over: Color, ratio: float) -> Color
+		return Colors.legible(Colors.flat(colour, over), over, ratio)
 	end
 end
