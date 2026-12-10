@@ -47,6 +47,12 @@ export class Backdrop extends SingleChildView
 	fade: float
 	saturation: float
 
+	-- Reduce transparency (a setting of the system): every panel drawn
+	-- solid, in its own tint made opaque (or the raised surface where it
+	-- has none), with nothing behind blurred. The same shape, corners and
+	-- motion; the glass itself is left as it is for when it is off.
+	static reduced: boolean = false
+
 	-- While a subtree is drawn into an image: where its panels are.
 	static recording: table<BackdropArea>? = nil
 
@@ -83,6 +89,13 @@ export class Backdrop extends SingleChildView
 		local h: float = el.size.height
 		local area: BackdropArea = BackdropArea(x, y, w, h, self.blur, self.radius, self.fade, self.saturation)
 		local recording: table<BackdropArea>? = Backdrop.recording
+
+		if Backdrop.reduced then
+			Backdrop.tintOver(Backdrop.opaque(self.tint), x, y, w, h, self.radius, self.fade)
+			el.paintChildren(x, y)
+
+			return
+		end
 
 		if recording != nil then
 			Table.insert(recording!, area)
@@ -142,6 +155,16 @@ export class Backdrop extends SingleChildView
 			return tint
 		end
 		return tint.withAlpha(1.0 - Math.min(1.0 - tint.a, Backdrop.unblurred))
+	end
+
+	-- What a panel tinted `tint` is drawn in where transparency is
+	-- reduced: its tint, opaque; the raised surface where it has none.
+	static fn opaque(tint: Color?) -> Color
+		if tint == nil then
+			return Colors.surfaceLight
+		end
+
+		return tint!.withAlpha(1.0)
 	end
 
 	-- `tint` over the rectangle, fading out over `fade` pixels up from its
