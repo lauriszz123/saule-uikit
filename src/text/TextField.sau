@@ -13,6 +13,8 @@ from core.Input import *
 from core.Callbacks import *
 from framework.Diagnostics import *
 from text.TextEngine import *
+from layout.Boxes import *
+from layout.Stacks import *
 
 -- ============================================================================
 -- Text editing
@@ -226,10 +228,17 @@ export class TextField extends View
 	focusBorder: Color?
 	selectionColor: Color?
 	padding: EdgeInsets?
-	radius: float
+	-- Its corners; the control radius (`Radius.md`) where nil.
+	radius: float?
 	width: float?
 	enabled: boolean
 	autofocus: boolean
+	-- What is wrong with what is in it, said under it in the danger colour,
+	-- its edge the same colour; nil when nothing is.
+	error: string?
+	-- A line kept under it for `error` even while there is none, so that
+	-- the form does not move when one appears.
+	reserveError: boolean
 
 	-- Draw the contents as asterisks. The field still *holds* the real text —
 	-- `onChanged` reports it, and copy still copies it. This only changes what
@@ -263,10 +272,12 @@ export class TextField extends View
 		focusBorder: Color? = nil,
 		selectionColor: Color? = nil,
 		padding: EdgeInsets? = nil,
-		radius: float = 6.0,
+		radius: float? = nil,
 		width: float? = nil,
 		enabled: boolean = true,
 		autofocus: boolean = false,
+		error: string? = nil,
+		reserveError: boolean = false,
 		obscure: boolean = false,
 		selectOnFocus: boolean = false,
 		node: FocusNode? = nil,
@@ -289,6 +300,8 @@ export class TextField extends View
 		self.width = width
 		self.enabled = enabled
 		self.autofocus = autofocus
+		self.error = error
+		self.reserveError = reserveError
 		self.obscure = obscure
 		self.selectOnFocus = selectOnFocus
 		self.node = node
@@ -302,7 +315,14 @@ export class TextField extends View
 			shown = String.rep("•", String.len(shown))
 		end
 
-		return Semantics(role: AccessRole.TextField, value: shown, hint: self.placeholder, disabled: not self.enabled)
+		local hint: string = self.placeholder
+		local wrong: string? = self.error
+
+		if wrong != nil then
+			hint = wrong!
+		end
+
+		return Semantics(role: AccessRole.TextField, value: shown, hint: hint, disabled: not self.enabled)
 	end
 
 	-- It has a tick to run: see `View.ticks`.
@@ -311,13 +331,29 @@ export class TextField extends View
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		if not self.enabled then
-			return
+		local bag: table = el.data.scratch
+		local moved: boolean = motionOn(bag, "focus", self.enabled and el.data.focused, Durations.focus).step(dt)
+
+		if motionOn(bag, "hover", self.enabled and el.data.hovered == true, Durations.hover).step(dt) then
+			moved = true
 		end
 
-		if motionOn(el.data.scratch, "focus", el.data.focused, Durations.focus).step(dt) then
+		if motionOn(bag, "usable", self.enabled, Durations.fast).step(dt) then
+			moved = true
+		end
+
+		if motionOn(bag, "wrong", self.error != nil, Durations.fast).step(dt) then
+			moved = true
+		end
+
+		if moved then
 			el.markNeedsBuild()
 		end
+	end
+
+	-- Inside its edge: the default, by the 4-point grid.
+	static fn inset() -> EdgeInsets
+		return EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s2)
 	end
 
 	fn body(context: BuildContext) -> View
@@ -360,7 +396,12 @@ export class TextField extends View
 		local caret: integer = scratch.caret as integer ?? 0
 		local anchor: integer = scratch.anchor as integer ?? 0
 		local focused: boolean = data.focused
-		local style: TextStyle = self.style ?? TextStyle()
+		local usableAt: float = motionOn(scratch, "usable", self.enabled, Durations.fast).value
+		local style: TextStyle = self.style ?? TextStyle(size: TextRole.Body.size())
+
+		if self.style == nil then
+			style = style.withColor(Colors.text.lerp(Colors.textDisabled(), 1.0 - usableAt))
+		end
 
 		-- Everything below works on `shown`: the caret is placed by measuring
 		-- the string that is actually on screen, so hit testing has to agree
@@ -379,29 +420,29 @@ export class TextField extends View
 				caret: caret,
 				anchor: anchor,
 				caretVisible: focused,
-				style: self.style,
+				style: style,
 				placeholder: self.placeholder,
-				placeholderStyle: self.placeholderStyle ?? TextStyle(color: Colors.textMuted),
+				placeholderStyle: self.placeholderStyle ?? TextStyle(color: Colors.textTertiary(), size: TextRole.Body.size()),
 				selectionColor: self.selectionColor
 			),
 			width: self.width,
-			color: self.background ?? Colors.surface,
-			radius: Colors.corner(self.radius),
+			color: (self.background ?? Colors.surface).withAlpha((self.background ?? Colors.surface).a * (0.6 + 0.4 * usableAt)),
+			radius: self.radius ?? Radius.md(),
 			border: self.borderColor(focused, data),
-			padding: self.padding ?? EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+			padding: self.padding ?? TextField.inset(),
 			alignment: Alignment.centerLeft(),
 			clip: true
-		)
+		).frame(minHeight: Touch.pick(28.0, 44.0))
 
 		if not self.enabled then
-			return inner
+			return self.noted(inner, scratch)
 		end
 
 		-- The click coordinate is local to the `GestureArea`, which wraps
 		-- the padded box, so the text starts one padding-left in.
-		local inset: float = (self.padding ?? EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)).left
+		local inset: float = (self.padding ?? TextField.inset()).left
 
-		return Focus(
+		local field: View = Focus(
 			child: GestureArea(
 				child: inner,
 				onTapDown: fn()
@@ -423,6 +464,10 @@ export class TextField extends View
 				end,
 				onDragTo: fn(x: float, y: float)
 					editor.placeCaret(style.indexAt(shown, x - inset), true)
+				end,
+				onHover: fn(inside: boolean)
+					data.hovered = inside
+					context.markNeedsBuild()
 				end
 			).cursor("ibeam"),
 			node: node,
@@ -444,6 +489,8 @@ export class TextField extends View
 				context.markNeedsBuild()
 			end
 		)
+
+		return self.noted(field, scratch)
 	end
 
 	-- One editing key. Returns true when the key belonged to the field, so
@@ -542,10 +589,46 @@ export class TextField extends View
 	end
 
 	-- Blended rather than switched, so selecting a field is a border easing to
-	-- the accent colour instead of a hard outline appearing around it.
+	-- the focus colour instead of a hard outline appearing around it; a
+	-- step stronger under the pointer, the danger colour with an error,
+	-- faint when it cannot be used.
 	local fn borderColor(focused: boolean, data: ElementData) -> Color?
-		local at: float = motionOn(data.scratch, "focus", focused, Durations.focus).value
+		local bag: table = data.scratch
+		local at: float = motionOn(bag, "focus", self.enabled and focused, Durations.focus).value
+		local hover: float = motionOn(bag, "hover", self.enabled and data.hovered == true, Durations.hover).value
+		local wrong: float = motionOn(bag, "wrong", self.error != nil, Durations.fast).value
+		local usable: float = motionOn(bag, "usable", self.enabled, Durations.fast).value
+		local rest: Color = self.border ?? Colors.border
 
-		return (self.border ?? Colors.border).lerp(self.focusBorder ?? Colors.primary, at)
+		rest = rest.lerp(Colors.toward(rest, 0.25), hover * 0.6)
+		rest = rest.lerp(Colors.ink(Colors.danger), wrong)
+		rest = rest.lerp(rest.withAlpha(rest.a * 0.5), 1.0 - usable)
+
+		return rest.lerp(self.focusBorder ?? Colors.focusRing(), at)
+	end
+
+	-- The field with its error under it, or the line kept for one. Always
+	-- in the same column, so that an error appearing as it is typed in does
+	-- not rebuild the field away from the keyboard.
+	local fn noted(field: View, scratch: table) -> View
+		local note: View = Frame()
+		local wrong: string? = self.error
+
+		if wrong != nil then
+			scratch.lastError = wrong!
+		end
+
+		local said: string = scratch.lastError as string ?? ""
+		local shown: float = motionOn(scratch, "wrong", wrong != nil, Durations.fast).value
+
+		if self.reserveError or shown > 0.0 then
+			note = Text(
+				said,
+				style: TextStyle(color: Colors.ink(Colors.danger).withAlpha(shown), size: TextRole.Footnote.size()),
+				maxLines: 1
+			).padding(insets: EdgeInsets.only(top: Space.s1, left: Space.s1))
+		end
+
+		return VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, children: {field, note})
 	end
 end
