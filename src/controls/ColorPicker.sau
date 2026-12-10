@@ -10,11 +10,10 @@ from Theme import *
 -- ColorPicker
 -- ============================================================================
 --
--- A colour of any hue, chosen as a Mac's colour wheel panel chooses one:
--- a square of the hue's colours, from grey at the left to the hue at its
--- most at the right and from light at the top to black at the foot, and
--- a strip of every hue under it. Dragging in either moves its knob and
--- reports the colour there.
+-- A colour of any hue, chosen as a Mac's colour wheel chooses one: a
+-- wheel of every hue round it, white at its middle and the hue at its
+-- most at its rim, and under it a slider from that colour, bright, to
+-- black. Dragging in either moves its knob and reports the colour there.
 --
 --     ColorPicker(
 --         value: accent,
@@ -25,7 +24,11 @@ from Theme import *
 --
 -- `onChanged` is `fn(value: Color)`, opaque. The hue is kept while the
 -- colour is grey or black, where the colour itself no longer says it, so
--- dragging back out of the corner comes back to the same hue.
+-- dragging back out of the middle comes back to the same hue.
+--
+-- `hex`, `hsl` and `rgb` write a colour as CSS does ("ff2e8c",
+-- "hsl(333deg 100% 59%)", "rgb(255 46 140)"), and `parse` reads any of
+-- them back.
 
 export class ColorPicker extends View
 	value: Color
@@ -74,6 +77,94 @@ export class ColorPicker extends View
 		return {h, s, most}
 	end
 
+	-- A colour's 0 to 1 as 0 to 255.
+	static fn byte(v: float) -> integer
+		return Math.floor(atLeastZero(atMost(v, 1.0)) * 255.0 + 0.5)
+	end
+
+	static fn hex(c: Color) -> string
+		return String.format("%02x%02x%02x", ColorPicker.byte(c.r), ColorPicker.byte(c.g), ColorPicker.byte(c.b))
+	end
+
+	static fn rgb(c: Color) -> string
+		return "rgb(" .. tostring(ColorPicker.byte(c.r)) .. " " .. tostring(ColorPicker.byte(c.g)) .. " " .. tostring(ColorPicker.byte(c.b)) .. ")"
+	end
+
+	-- Hue, saturation and lightness, as CSS's `hsl()` has them.
+	static fn hsl(c: Color) -> string
+		local hsv = ColorPicker.toHsv(c)
+		local most = atLeast(atLeast(c.r, c.g), c.b)
+		local least = atMost(atMost(c.r, c.g), c.b)
+		local light = (most + least) / 2.0
+		local sat = 0.0
+		if most > least then
+			sat = (most - least) / (1.0 - Math.abs(2.0 * light - 1.0))
+		end
+		local round = fn(v: float) -> string
+			return tostring(Math.floor(v + 0.5))
+		end
+		return "hsl(" .. round(hsv[1]! * 360.0) .. "deg " .. round(sat * 100.0) .. "% " .. round(light * 100.0) .. "%)"
+	end
+
+	-- The colour `text` writes as `hex`, `rgb` or `hsl` do (a leading #,
+	-- commas between the numbers, or none of "deg" and "%", taken too);
+	-- nil where it says none.
+	static fn parse(text: string) -> Color?
+		local t = String.lower(String.trim(text))
+		if String.starts(t, "#") then
+			t = String.sub(t, 2)
+		end
+		if String.len(t) == 6 then
+			local digits = "0123456789abcdef"
+			local values: table<float> = {}
+			for i = 0, 2 do
+				local high = String.indexOf(digits, String.sub(t, i * 2 + 1, i * 2 + 1))
+				local low = String.indexOf(digits, String.sub(t, i * 2 + 2, i * 2 + 2))
+				if high == nil or low == nil then
+					return nil
+				end
+				Table.insert(values, (((high! - 1) * 16 + (low! - 1)) as float) / 255.0)
+			end
+			return Color(values[1]!, values[2]!, values[3]!)
+		end
+		local kind = String.sub(t, 1, 3)
+		if kind != "rgb" and kind != "hsl" then
+			return nil
+		end
+		local open = String.indexOf(t, "(")
+		local shut = String.indexOf(t, ")")
+		if open == nil or shut == nil then
+			return nil
+		end
+		local inside = String.sub(t, open! + 1, shut! - 1)
+		inside = String.replace(String.replace(String.replace(inside, ",", " "), "deg", ""), "%", "")
+		local numbers: table<float> = {}
+		for word in String.split(inside, " ") do
+			if word != "" then
+				local n: float? = word as float?
+				if n == nil then
+					return nil
+				end
+				Table.insert(numbers, n!)
+			end
+		end
+		if #numbers < 3 then
+			return nil
+		end
+		if kind == "rgb" then
+			return Color(atMost(numbers[1]!, 255.0) / 255.0, atMost(numbers[2]!, 255.0) / 255.0, atMost(numbers[3]!, 255.0) / 255.0)
+		end
+		local h = numbers[1]! / 360.0
+		local sl = atMost(numbers[2]!, 100.0) / 100.0
+		local l = atMost(numbers[3]!, 100.0) / 100.0
+		local v = l + sl * atMost(l, 1.0 - l)
+		local sv = 0.0
+		if v > 0.0 then
+			sv = 2.0 * (1.0 - l / v)
+		end
+		return ColorPicker.fromHsv(h - (Math.floor(h) as float), sv, v)
+	end
+
 	-- The colour of hue `h`, saturation `s` and value `v` (each 0 to 1).
 	static fn fromHsv(h: float, s: float, v: float) -> Color
 		local six = (h - (Math.floor(h) as float)) * 6.0
@@ -120,8 +211,8 @@ export class ColorPicker extends View
 	end
 end
 
--- The square and the hue strip under it. It takes the pointer itself, as
--- `SliderTrack` does: where a press lands is only known here.
+-- The wheel and the brightness slider under it. It takes the pointer
+-- itself, as `SliderTrack` does: where a press lands is only known here.
 export class ColorField extends View
 	hue: float
 	saturation: float
@@ -151,16 +242,16 @@ export class ColorField extends View
 		self.onPick = onPick
 	end
 
-	-- The hue strip's height, and the room between it and the square.
+	-- The slider's height, and the room between it and the wheel.
 	static fn strip() -> float
-		return Touch.pick(14.0, 24.0)
+		return Touch.pick(16.0, 26.0)
 	end
 
-	static gap: float = 10.0
+	static gap: float = 16.0
 
-	-- The square's height for a width.
+	-- The wheel's size for a width: across, as high.
 	static fn square(width: float) -> float
-		return Math.floor(width * 0.6) as float
+		return Math.floor(atMost(width * 0.7, 300.0)) as float
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
@@ -172,18 +263,41 @@ export class ColorField extends View
 		return constraints.constrain(Size(width, height))
 	end
 
-	-- What a point says, in the part `part` ("square" or "hue") it was
-	-- pressed in: the colour there, reported.
+	-- What a point says in the part `part` ("wheel" or "bright") it was
+	-- pressed in: the colour there, reported. Round the wheel the hue,
+	-- counter-clockwise from red at the right; out from its middle the
+	-- saturation. Along the slider, bright at the left to black.
 	local fn pick(el: Element, part: string, x: float, y: float) -> nil
 		local w = el.size.width
-		local high = ColorField.square(w)
-		local across = atLeastZero(atMost(x / atLeast(w, 1.0), 1.0))
-		if part == "hue" then
-			self.onPick(atMost(across, 0.999), self.saturation, self.brightness)
+		local d = ColorField.square(w)
+		if part == "bright" then
+			local across = atLeastZero(atMost(x / atLeast(w, 1.0), 1.0))
+			self.onPick(self.hue, self.saturation, 1.0 - across)
 			return
 		end
-		local down = atLeastZero(atMost(y / atLeast(high, 1.0), 1.0))
-		self.onPick(self.hue, across, 1.0 - down)
+		local r = d / 2.0
+		local dx = x - w / 2.0
+		local dy = y - r
+		local out = atMost(Math.sqrt(dx * dx + dy * dy) / atLeast(r, 1.0), 1.0)
+		local hue = self.hue
+		if out > 0.002 then
+			hue = ColorField.angle(dx, -dy) / (2.0 * Math.pi)
+		end
+		local bright = self.brightness
+		-- Picking a colour on a black wheel brings its light back.
+		if bright < 0.05 then
+			bright = 1.0
+		end
+		self.onPick(hue, out, bright)
+	end
+
+	-- The angle of (`x`, `y`) from the right, counter-clockwise, 0 to 2π.
+	static fn angle(x: float, y: float) -> float
+		local a = Math.atan(y, x)
+		if a < 0.0 then
+			a += 2.0 * Math.pi
+		end
+		return a
 	end
 
 	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
@@ -194,9 +308,17 @@ export class ColorField extends View
 			if not inside then
 				return false
 			end
-			local part = "square"
-			if y > ColorField.square(el.size.width) + ColorField.gap / 2.0 then
-				part = "hue"
+			local d = ColorField.square(el.size.width)
+			local part = "wheel"
+			if y > d + ColorField.gap / 2.0 then
+				part = "bright"
+			else
+				-- Outside the wheel's round, in the corners: nothing.
+				local dx = x - el.size.width / 2.0
+				local dy = y - d / 2.0
+				if dx * dx + dy * dy > (d / 2.0 + 4.0) * (d / 2.0 + 4.0) then
+					return false
+				end
 			end
 			el.data.dragging = true
 			el.data.scratch.part = part
@@ -219,65 +341,74 @@ export class ColorField extends View
 
 	fn paint(el: Element, x: float, y: float) -> nil
 		local w = el.size.width
-		local high = ColorField.square(w)
-		local radius = Colors.corner(6.0)
-		local pure = ColorPicker.fromHsv(self.hue, 1.0, 1.0)
+		local d = ColorField.square(w)
+		local r = d / 2.0
+		local cx = x + w / 2.0
+		local cy = y + r
 		local fade: float = 1.0
 		if not self.enabled then
 			fade = 0.5
 		end
 
-		-- The square: white to the hue across, then clear to black down.
+		-- The wheel: slices of every hue round it, white melting out from
+		-- its middle over them, and shade over it all as dark as the
+		-- colour is.
+		local slices = 120
+		local step = 2.0 * Math.pi / (slices as float)
+		for i = 0, slices - 1 do
+			local c = ColorPicker.fromHsv(((i as float) + 0.5) / (slices as float), 1.0, 1.0)
+			Graphics.setColor(c.r, c.g, c.b, fade)
+			local a = -(i as float) * step
+			Graphics.arc("fill", cx, cy, r, a - step - 0.01, a + 0.01)
+		end
 		Graphics.setColor(1.0, 1.0, 1.0, fade)
-		Graphics.setLinearGradient(x, y, x + w, y, {
+		Graphics.setRadialGradient(cx, cy, r, {
 			0.0, 1.0, 1.0, 1.0, 1.0,
-			1.0, pure.r, pure.g, pure.b, 1.0,
+			1.0, 1.0, 1.0, 1.0, 0.0,
 		})
-		Graphics.rectangle("fill", x, y, w, high, radius, radius)
-		Graphics.setLinearGradient(x, y, x, y + high, {
-			0.0, 0.0, 0.0, 0.0, 0.0,
-			1.0, 0.0, 0.0, 0.0, 1.0,
-		})
-		Graphics.rectangle("fill", x, y, w, high, radius, radius)
+		Graphics.circle("fill", cx, cy, r + 0.5)
 		Graphics.clearGradient()
+		if self.brightness < 1.0 then
+			Graphics.setColor(0.0, 0.0, 0.0, (1.0 - self.brightness) * fade)
+			Graphics.circle("fill", cx, cy, r + 0.5)
+		end
 		self.theme.border.apply()
 		Graphics.setLineWidth(1.0)
-		Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, high - 1.0, radius, radius)
+		Graphics.circle("line", cx, cy, r)
 
-		-- The strip: every hue, red round to red.
-		local top = y + high + ColorField.gap
+		-- Where the colour is on it: a ring with a cross through it.
+		local a = -self.hue * 2.0 * Math.pi
+		local kx = cx + Math.cos(a) * self.saturation * r
+		local ky = cy + Math.sin(a) * self.saturation * r
+		Graphics.setColor(0.0, 0.0, 0.0, 0.6)
+		Graphics.setLineWidth(1.5)
+		Graphics.circle("line", kx, ky, 7.0)
+		Graphics.line(kx - 11.0, ky, kx - 4.0, ky)
+		Graphics.line(kx + 4.0, ky, kx + 11.0, ky)
+		Graphics.line(kx, ky - 11.0, kx, ky - 4.0)
+		Graphics.line(kx, ky + 4.0, kx, ky + 11.0)
+		Graphics.setColor(1.0, 1.0, 1.0, 0.9)
+		Graphics.setLineWidth(1.0)
+		Graphics.circle("line", kx, ky, 6.0)
+
+		-- The slider: the colour at its brightest to black.
+		local top = y + d + ColorField.gap
 		local band = ColorField.strip()
-		local stops: table<float> = {}
-		for i = 0, 6 do
-			local c = ColorPicker.fromHsv((i as float) / 6.0 * 0.999, 1.0, 1.0)
-			Table.insert(stops, (i as float) / 6.0)
-			Table.insert(stops, c.r)
-			Table.insert(stops, c.g)
-			Table.insert(stops, c.b)
-			Table.insert(stops, 1.0)
-		end
+		local bright = ColorPicker.fromHsv(self.hue, self.saturation, 1.0)
 		Graphics.setColor(1.0, 1.0, 1.0, fade)
-		Graphics.setLinearGradient(x, top, x + w, top, stops)
-		Graphics.rectangle("fill", x, top, w, band, band / 2.0, band / 2.0)
+		Graphics.setLinearGradient(x, top, x + w, top, {
+			0.0, bright.r, bright.g, bright.b, 1.0,
+			1.0, 0.0, 0.0, 0.0, 1.0,
+		})
+		Graphics.rectangle("fill", x, top, w, band, 4.0, 4.0)
 		Graphics.clearGradient()
 		self.theme.border.apply()
-		Graphics.rectangle("line", x + 0.5, top + 0.5, w - 1.0, band - 1.0, band / 2.0, band / 2.0)
-
-		-- The knobs: rings round where the colour is, white over a dark
-		-- edge so they show on any colour.
-		local knob = fn(cx: float, cy: float, r: float, fill: Color)
-			fill.apply()
-			Graphics.circle("fill", cx, cy, r)
-			Graphics.setColor(0.0, 0.0, 0.0, 0.35)
-			Graphics.setLineWidth(1.0)
-			Graphics.circle("line", cx, cy, r + 1.5)
-			Graphics.setColor(1.0, 1.0, 1.0, 1.0)
-			Graphics.setLineWidth(2.0)
-			Graphics.circle("line", cx, cy, r)
-			Graphics.setLineWidth(1.0)
-		end
-		local here = ColorPicker.fromHsv(self.hue, self.saturation, self.brightness)
-		knob(x + self.saturation * w, y + (1.0 - self.brightness) * high, 6.0, here)
-		knob(x + self.hue * w, top + band / 2.0, band / 2.0 - 1.0, pure)
+		Graphics.rectangle("line", x + 0.5, top + 0.5, w - 1.0, band - 1.0, 4.0, 4.0)
+		-- Its thumb: a small upright bar, grey, outlined.
+		local tx = x + atLeast(atMost((1.0 - self.brightness) * w, w - 6.0), 6.0)
+		Graphics.setColor(0.62, 0.62, 0.64, 1.0)
+		Graphics.rectangle("fill", tx - 5.0, top - 2.0, 10.0, band + 4.0, 3.0, 3.0)
+		Graphics.setColor(0.0, 0.0, 0.0, 0.35)
+		Graphics.rectangle("line", tx - 5.0, top - 2.0, 10.0, band + 4.0, 3.0, 3.0)
 	end
 end

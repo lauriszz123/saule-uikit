@@ -1,0 +1,759 @@
+from shine import Clipboard, Graphics, Window
+from core.Geometry import *
+from core.Color import *
+from core.Input import *
+from core.Callbacks import *
+from framework.Framework import *
+from Theme import *
+from gestures.Gesture import *
+from layout.Boxes import *
+from layout.Stacks import *
+from layout.ZStack import *
+from overlays.Barrier import *
+from overlays.Manager import *
+from controls.ColorPicker import *
+from controls.Support import *
+from painting.Paint import *
+from text.TextField import *
+from controls.Slider import *
+
+-- ============================================================================
+-- ColorWell
+-- ============================================================================
+--
+-- A colour to change, as a Mac's colour well: a small rounded swatch of
+-- it, which clicked opens a popover beside it (not a window) laid out as
+-- the Mac's colour panel:
+--
+--   ( ◉ wheel )( ☰ sliders )( ✎ pencils )
+--   the view chosen:
+--     wheel    a colour wheel and the brightness under it, then the
+--              colour as CSS writes it three ways, each taking one typed
+--              in (Return) and copied by its button
+--     sliders  red, green and blue, each a slider and its number, and the
+--              colour's hex
+--     pencils  a box of coloured pencils, one clicked its colour
+--   Opacity ━━━━━━━━━━━━━━━━━○ 100%      (where `opacity` is asked for)
+--   [■]  □ □ □ □ □ □ □ □ □ □ □ □         the colour there is, and colours
+--        □ □ □ □ □ □ □ □ □ □ □ □         kept: an empty square clicked
+--                                        keeps it, a kept one brings it back
+--
+-- Each change is reported as it is made; a click outside the popover, or
+-- Escape, closes it.
+--
+--     ColorWell(
+--         value: tint,
+--         onChanged: fn(next: Color)
+--             tint = next
+--         end
+--     )
+--
+-- `child` draws the well instead of the swatch (a wheel of every hue,
+-- say); it is clicked the same.
+
+export class ColorWell extends View
+	value: Color
+	onChanged: ValueChanged<Color>?
+	enabled: boolean
+	opacity: boolean
+	child: View?
+
+	fn init(
+		value: Color = Color(0.25, 0.48, 0.9),
+		onChanged: ValueChanged<Color>? = nil,
+		enabled: boolean = true,
+		opacity: boolean = false,
+		child: View? = nil,
+		key: string? = nil
+	)
+		self.super(key)
+		self.value = value
+		self.onChanged = onChanged
+		self.enabled = enabled
+		self.opacity = opacity
+		self.child = claimed(child)
+	end
+
+	fn body(context: BuildContext) -> View
+		local face: View = self.child ?? ColorSwatch(self.value, self.enabled).frame(width: 44.0, height: 22.0)
+		if not self.enabled then
+			return face
+		end
+		return GestureArea(child: face, onTap: fn()
+			self.open(context)
+		end)
+	end
+
+	local fn open(context: BuildContext) -> nil
+		local size: Size = context.size()
+		local origin: Offset = absoluteOf(context.element())
+		context.data().scratch.popover = showColorPopover(
+			context,
+			origin.dx + size.width / 2.0,
+			origin.dy + size.height + 6.0,
+			self.value,
+			self.onChanged,
+			opacity: self.opacity
+		)
+	end
+
+	-- The popover is a layer at the root, not a child of this view: closed
+	-- with it, as `Picker` closes its list.
+	fn unmounted(el: Element) -> nil
+		local open: OverlayHandle? = el.data.scratch.popover as OverlayHandle
+		if open != nil then
+			open!.close()
+			el.data.scratch.popover = nil
+		end
+	end
+end
+
+-- A rounded swatch of a colour, outlined, as a colour well's face; one
+-- not quite opaque over a check, so that it shows.
+export class ColorSwatch extends View
+	color: Color
+	enabled: boolean
+
+	fn init(color: Color, enabled: boolean = true, key: string? = nil)
+		self.super(key)
+		self.color = color
+		self.enabled = enabled
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local w = el.size.width
+		local h = el.size.height
+		local r = Colors.corner(5.0)
+		if self.color.a < 1.0 then
+			Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+			Graphics.rectangle("fill", x, y, w, h, r, r)
+			Graphics.setColor(0.0, 0.0, 0.0, 0.12)
+			local cell = 5.0
+			local row = 0
+			local cy = y
+			while cy < y + h do
+				local cx = x + (((row % 2) as float) * cell)
+				while cx < x + w do
+					Graphics.rectangle("fill", cx, cy, atMost(cell, x + w - cx), atMost(cell, y + h - cy))
+					cx += cell * 2.0
+				end
+				cy += cell
+				row += 1
+			end
+		end
+		local fill = self.color
+		if not self.enabled then
+			fill = fill.withAlpha(fill.a * 0.5)
+		end
+		fill.apply()
+		Graphics.rectangle("fill", x, y, w, h, r, r)
+		Colors.border.apply()
+		Graphics.setLineWidth(1.0)
+		Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, r, r)
+	end
+end
+
+-- The popover, its top middle at `x`, `y` in window points (kept on
+-- screen), starting from `value`; `onChanged` is told of each colour as
+-- it is chosen; `opacity`, an Opacity slider too. Closed by a click
+-- outside it or Escape.
+export fn showColorPopover(
+	context: BuildContext,
+	x: float,
+	y: float,
+	value: Color,
+	onChanged: ValueChanged<Color>?,
+	opacity: boolean = false
+) -> OverlayHandle?
+	local owner: BuildOwner? = context.owner()
+	if owner == nil then
+		return nil
+	end
+	local overlay: OverlayRegistry = owner!.overlay()
+	local entry: OverlayEntry = OverlayEntry() do
+		return Frame()
+	end
+	local handle: OverlayHandle = OverlayHandle(overlay, entry)
+
+	entry.builder = fn()
+		local pad: float = 12.0
+		local wide: float = ColorPopoverBody.width + 2.0 * pad
+		local high: float = ColorPopoverBody.height(opacity) + 2.0 * pad
+		local pixelsWide: integer, pixelsHigh: integer = Window.getSize()
+		local windowWidth: float = Display.toLogical(pixelsWide as float)
+		local windowHeight: float = Display.toLogical(pixelsHigh as float)
+		local left: float = atLeast(atMost(x - wide / 2.0, windowWidth - wide - 8.0), 8.0)
+		local top: float = y
+		-- No room below: as low as it fits.
+		if top + high > windowHeight - 8.0 then
+			top = atLeast(8.0, windowHeight - high - 8.0)
+		end
+		return ModalBarrier(
+			onDismiss: fn()
+				handle.dismiss()
+			end,
+			child: Focus(
+				modal: true,
+				tabStop: false,
+				onKeyDown: fn(event: KeyEvent)
+					if event.key == "escape" then
+						handle.dismiss()
+						return true
+					end
+					return false
+				end,
+				child: ZStack(children: {
+					Positioned(
+						left: left,
+						top: top,
+						width: wide,
+						child: OverlayMotion(
+							handle: handle,
+							rise: 6.0,
+							child: Box(
+								color: Colors.surfaceLight,
+								border: Colors.border,
+								radius: Colors.corner(10.0),
+								padding: EdgeInsets.all(pad),
+								child: ColorPopoverBody(value, onChanged, opacity)
+							)
+						)
+					),
+				})
+			)
+		)
+	end
+
+	overlay.insert(entry)
+	return handle
+end
+
+-- What is in the popover. It holds the colour chosen so far and the view
+-- shown itself, so that everything follows each change whatever the app
+-- does with it.
+export class ColorPopoverBody extends View
+	value: Color
+	onChanged: ValueChanged<Color>?
+	opacity: boolean
+
+	-- How wide it is; the colours kept in its squares, for as long as the
+	-- program runs, a few to start with, as a Mac's; and the view last
+	-- shown, which the next popover opens on.
+	static width: float = 260.0
+	static slots: integer = 24
+	static kept: table<integer, Color> = {
+		[1]: Color(1.0, 0.84, 0.0),
+		[2]: Color(0.72, 0.1, 0.06),
+		[3]: Color(1.0, 0.62, 0.0),
+		[4]: Color(0.45, 0.68, 1.0),
+		[5]: Color(0.96, 0.96, 0.94),
+		[6]: Color(0.86, 0.32, 0.32),
+		[7]: Color(0.42, 0.66, 0.36),
+		[8]: Color(0.05, 0.16, 0.08),
+		[9]: Color(0.78, 0.6, 0.96),
+		[10]: Color(0.84, 0.68, 0.96),
+	}
+	static shown: string = "wheel"
+
+	-- The room between rows; a field's height; the tabs' height.
+	static spacing: float = 8.0
+	static row: float = 26.0
+	static tabs: float = 28.0
+
+	-- The views' height: the wheel's, the tallest, so that it stays the
+	-- same size going between them.
+	static fn view() -> float
+		local w = ColorPopoverBody.width
+		return ColorField.square(w) + ColorField.gap + ColorField.strip()
+			+ ColorPopoverBody.spacing + 3.0 * (ColorPopoverBody.row + ColorPopoverBody.spacing)
+	end
+
+	static fn height(opacity: boolean) -> float
+		local h = ColorPopoverBody.tabs + ColorPopoverBody.spacing * 2.0 + ColorPopoverBody.view()
+		if opacity then
+			h += 18.0 + ColorPopoverBody.row + ColorPopoverBody.spacing
+		end
+		return h + ColorPopoverBody.spacing + 1.0 + ColorPopoverBody.spacing + ColorPopoverBody.spot()
+	end
+
+	-- A kept colour's square, and the colour there is, as high as two.
+	static fn cell() -> float
+		return 16.0
+	end
+
+	static fn spot() -> float
+		return ColorPopoverBody.cell() * 2.0 + 2.0
+	end
+
+	fn init(value: Color, onChanged: ValueChanged<Color>?, opacity: boolean = false, key: string? = nil)
+		self.super(key)
+		self.value = value
+		self.onChanged = onChanged
+		self.opacity = opacity
+	end
+
+	fn body(context: BuildContext) -> View
+		local bag: table = context.data().scratch
+		local now: Color = (bag.color as Color?) ?? self.value
+		if not self.opacity then
+			now = now.withAlpha(1.0)
+		end
+		local alpha = now.a
+		-- A colour chosen keeps the opacity there is.
+		local set = fn(next: Color)
+			local c = next.withAlpha(alpha)
+			bag.color = c
+			context.markNeedsBuild()
+			local changed: ValueChanged<Color>? = self.onChanged
+			if changed != nil then
+				changed!(c)
+			end
+		end
+		local w = ColorPopoverBody.width
+		local gap = ColorPopoverBody.spacing
+
+		local tabs = ColorTabs(ColorPopoverBody.shown, fn(name: string)
+			ColorPopoverBody.shown = name
+			context.markNeedsBuild()
+		end).frame(width: w, height: ColorPopoverBody.tabs)
+
+		local view: View = Spacer()
+		match ColorPopoverBody.shown
+			case "sliders" then view = ColorPopoverBody.sliders(now, set)
+			case "pencils" then view = PencilBox(now, set)
+			case _ then view = ColorPopoverBody.wheel(now, set)
+		end
+
+		local rows: table<View> = {
+			tabs,
+			Spacer().frame(height: gap),
+			view.frame(width: w, height: ColorPopoverBody.view()),
+			Spacer().frame(height: gap),
+		}
+
+		if self.opacity then
+			local percent = tostring(Math.floor(alpha * 100.0 + 0.5)) .. "%"
+			Table.insert(rows, Text("Opacity").font(12.0).foregroundStyle(Colors.textMuted).frame(height: 18.0))
+			Table.insert(rows, HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
+				Slider(value: alpha, width: w - 58.0, onChanged: fn(a: float)
+					local c = now.withAlpha(a)
+					bag.color = c
+					context.markNeedsBuild()
+					local changed: ValueChanged<Color>? = self.onChanged
+					if changed != nil then
+						changed!(c)
+					end
+				end),
+				Text(percent).font(12.0).foregroundStyle(Colors.text).frame(width: 50.0),
+			}).frame(height: ColorPopoverBody.row))
+			Table.insert(rows, Spacer().frame(height: gap))
+		end
+
+		-- A line, then the colour there is beside the kept ones, two rows.
+		Table.insert(rows, Spacer().frame(width: w, height: 1.0).background(Colors.border))
+		Table.insert(rows, Spacer().frame(height: gap))
+		local cell = ColorPopoverBody.cell()
+		local across = ColorPopoverBody.slots / 2
+		local lines: table<View> = {}
+		for line = 0, 1 do
+			local cells: table<View> = {}
+			for i = 1, across do
+				local at = line * across + i
+				local slot = ColorSlot(ColorPopoverBody.kept[at]).frame(width: cell, height: cell)
+				Table.insert(cells, GestureArea(child: slot, onTap: fn()
+					local there: Color? = ColorPopoverBody.kept[at]
+					if there == nil then
+						ColorPopoverBody.kept[at] = now
+						context.markNeedsBuild()
+					else
+						set(there!)
+					end
+				end))
+			end
+			Table.insert(lines, HStack(spacing: 2.0, children: cells))
+		end
+		local spot = ColorPopoverBody.spot()
+		Table.insert(rows, HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
+			ColorSwatch(now).frame(width: spot * 1.4, height: spot),
+			VStack(spacing: 2.0, children: lines),
+		}))
+		return VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows).frame(width: w)
+	end
+
+	-- The wheel, and the colour written three ways under it.
+	static fn wheel(now: Color, set: ValueChanged<Color>) -> View
+		local w = ColorPopoverBody.width
+		return VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: {
+			ColorPicker(value: now.withAlpha(1.0), width: w, onChanged: set),
+			Spacer().frame(height: ColorPopoverBody.spacing),
+			ColorPopoverBody.field(ColorPicker.hex(now), set),
+			ColorPopoverBody.field(ColorPicker.hsl(now), set),
+			ColorPopoverBody.field(ColorPicker.rgb(now), set),
+			Spacer(),
+		})
+	end
+
+	-- Red, green and blue: a name, a slider and its number (0 to 255) for
+	-- each, then the colour's hex.
+	static fn sliders(now: Color, set: ValueChanged<Color>) -> View
+		local w = ColorPopoverBody.width
+		local rows: table<View> = {}
+		local names = {"Red", "Green", "Blue"}
+		for channel = 1, 3 do
+			local value = now.r
+			if channel == 2 then
+				value = now.g
+			elseif channel == 3 then
+				value = now.b
+			end
+			local with = fn(v: float) -> Color
+				if channel == 1 then
+					return Color(v, now.g, now.b)
+				elseif channel == 2 then
+					return Color(now.r, v, now.b)
+				end
+				return Color(now.r, now.g, v)
+			end
+			Table.insert(rows, Text(names[channel]!).font(12.0).foregroundStyle(Colors.text).frame(height: 18.0))
+			Table.insert(rows, HStack(alignment: StackAlignment.Center, spacing: 10.0, children: {
+				ColorChannel(with(0.0), with(1.0), value, fn(v: float)
+					set(with(v))
+				end).frame(width: w - 62.0, height: 22.0),
+				TextField(value: tostring(ColorPicker.byte(value)), width: 52.0, onSubmitted: fn(said: string)
+					local n: float? = said as float?
+					if n != nil then
+						set(with(atLeastZero(atMost(n!, 255.0)) / 255.0))
+					end
+				end),
+			}).frame(height: ColorPopoverBody.row))
+			Table.insert(rows, Spacer().frame(height: ColorPopoverBody.spacing))
+		end
+		Table.insert(rows, Spacer().frame(height: ColorPopoverBody.spacing))
+		Table.insert(rows, HStack(alignment: StackAlignment.Center, spacing: 10.0, children: {
+			Spacer(),
+			Text("Hex colour #").font(12.0).foregroundStyle(Colors.textMuted),
+			TextField(value: String.upper(ColorPicker.hex(now)), width: 80.0, onSubmitted: fn(said: string)
+				local c: Color? = ColorPicker.parse(said)
+				if c != nil then
+					set(c!)
+				end
+			end),
+		}).frame(height: ColorPopoverBody.row))
+		Table.insert(rows, Spacer())
+		return VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows)
+	end
+
+	-- A row: the colour written one way, which takes a colour typed in
+	-- (Return), and a button copying it.
+	static fn field(text: string, set: ValueChanged<Color>) -> View
+		local h = ColorPopoverBody.row
+		local copy = GestureArea(child: CopyGlyph().frame(width: h + 4.0, height: h), onTap: fn()
+			Clipboard.set(text)
+		end)
+		local typed = TextField(
+			value: text,
+			width: ColorPopoverBody.width - h - 12.0,
+			onSubmitted: fn(said: string)
+				local c: Color? = ColorPicker.parse(said)
+				if c != nil then
+					set(c!)
+				end
+			end
+		)
+		return VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: {
+			HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {typed, copy}).frame(height: h),
+			Spacer().frame(height: ColorPopoverBody.spacing),
+		})
+	end
+end
+
+-- The row of views to choose from at the popover's top: a wheel, sliders
+-- and pencils, each an icon, the one shown on a light fill.
+export class ColorTabs extends View
+	shown: string
+	onPick: ValueChanged<string>
+
+	static names: table<string> = {"wheel", "sliders", "pencils"}
+	static wide: float = 40.0
+
+	fn init(shown: string, onPick: ValueChanged<string>, key: string? = nil)
+		self.super(key)
+		self.shown = shown
+		self.onPick = onPick
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		if event.kind != PointerKind.Down or not inside then
+			return false
+		end
+		local count = #ColorTabs.names
+		local left = (el.size.width - ColorTabs.wide * (count as float)) / 2.0
+		local at = Math.floor((x - left) / ColorTabs.wide) + 1
+		if at >= 1 and at <= count then
+			self.onPick(ColorTabs.names[at]!)
+		end
+		return true
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local count = #ColorTabs.names
+		local h = el.size.height
+		local left = x + (el.size.width - ColorTabs.wide * (count as float)) / 2.0
+		for i = 1, count do
+			local name = ColorTabs.names[i]!
+			local bx = left + ((i - 1) as float) * ColorTabs.wide
+			if name == self.shown then
+				Colors.text.withAlpha(0.12).apply()
+				Graphics.rectangle("fill", bx + 2.0, y, ColorTabs.wide - 4.0, h, 6.0, 6.0)
+			end
+			local cx = bx + ColorTabs.wide / 2.0
+			local cy = y + h / 2.0
+			match name
+				case "wheel" then ColorTabs.wheelIcon(cx, cy, 9.0)
+				case "sliders" then ColorTabs.slidersIcon(cx, cy, 10.0)
+				case _ then ColorTabs.pencilsIcon(cx, cy, 10.0)
+			end
+		end
+	end
+
+	static fn wheelIcon(cx: float, cy: float, r: float) -> nil
+		for i = 0, 23 do
+			local c = ColorPicker.fromHsv((i as float) / 24.0, 1.0, 1.0)
+			c.apply()
+			local a = -((i as float) / 24.0) * 2.0 * Math.pi
+			Graphics.arc("fill", cx, cy, r, a - Math.pi / 12.0 - 0.02, a + 0.02)
+		end
+		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+		Graphics.setRadialGradient(cx, cy, r, {0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0})
+		Graphics.circle("fill", cx, cy, r)
+		Graphics.clearGradient()
+	end
+
+	static fn slidersIcon(cx: float, cy: float, s: float) -> nil
+		local colours = {Color(0.95, 0.3, 0.3), Color(0.3, 0.8, 0.4), Color(0.3, 0.5, 0.95)}
+		for i = 1, 3 do
+			local ly = cy - s * 0.6 + ((i - 1) as float) * s * 0.6
+			colours[i]!.apply()
+			Graphics.rectangle("fill", cx - s, ly - 1.5, s * 2.0, 3.0, 1.5, 1.5)
+			Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+			local kx = cx - s * 0.5 + ((i % 3) as float) * s * 0.5
+			Graphics.circle("fill", kx, ly, 2.5)
+		end
+	end
+
+	static fn pencilsIcon(cx: float, cy: float, s: float) -> nil
+		for i = 0, 4 do
+			local c = ColorPicker.fromHsv((i as float) / 5.0, 0.8, 0.95)
+			local px = cx - s + (i as float) * s * 0.5
+			c.apply()
+			Graphics.rectangle("fill", px - 1.5, cy - s * 0.4, 3.0, s * 1.3)
+			Graphics.polygon("fill", {px - 1.5, cy - s * 0.4, px + 1.5, cy - s * 0.4, px, cy - s})
+		end
+	end
+end
+
+-- One colour channel's slider: a track from the colour with it at none
+-- (`low`) to all of it (`high`), the thumb where it is (`value`, 0 to 1).
+export class ColorChannel extends View
+	low: Color
+	high: Color
+	value: float
+	onPick: ValueChanged<float>
+
+	fn init(low: Color, high: Color, value: float, onPick: ValueChanged<float>, key: string? = nil)
+		self.super(key)
+		self.low = low
+		self.high = high
+		self.value = value
+		self.onPick = onPick
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	local fn seek(el: Element, x: float) -> nil
+		self.onPick(atLeastZero(atMost(x / atLeast(el.size.width, 1.0), 1.0)))
+	end
+
+	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		if event.kind == PointerKind.Down then
+			if not inside then
+				return false
+			end
+			el.data.dragging = true
+			self.seek(el, x)
+			return true
+		end
+		if event.kind == PointerKind.Move and el.data.dragging then
+			self.seek(el, x)
+			return false
+		end
+		if event.kind == PointerKind.Up then
+			el.data.dragging = false
+		end
+		return false
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local w = el.size.width
+		local band = 14.0
+		local top = y + (el.size.height - band) / 2.0
+		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+		Graphics.setLinearGradient(x, top, x + w, top, {
+			0.0, self.low.r, self.low.g, self.low.b, 1.0,
+			1.0, self.high.r, self.high.g, self.high.b, 1.0,
+		})
+		Graphics.rectangle("fill", x, top, w, band, 4.0, 4.0)
+		Graphics.clearGradient()
+		Colors.border.apply()
+		Graphics.setLineWidth(1.0)
+		Graphics.rectangle("line", x + 0.5, top + 0.5, w - 1.0, band - 1.0, 4.0, 4.0)
+		local tx = x + atLeast(atMost(self.value * w, w - 6.0), 6.0)
+		Graphics.setColor(0.62, 0.62, 0.64, 1.0)
+		Graphics.rectangle("fill", tx - 5.0, top - 2.0, 10.0, band + 4.0, 3.0, 3.0)
+		Graphics.setColor(0.0, 0.0, 0.0, 0.35)
+		Graphics.rectangle("line", tx - 5.0, top - 2.0, 10.0, band + 4.0, 3.0, 3.0)
+	end
+end
+
+-- A box of coloured pencils, four rows of twelve: greys from black to
+-- white, then every hue deep, bright and light. Clicked, a pencil is the
+-- colour; the one that is now stands up out of its row.
+export class PencilBox extends View
+	chosen: Color
+	onPick: ValueChanged<Color>
+
+	static across: integer = 12
+	static rows: integer = 4
+
+	fn init(chosen: Color, onPick: ValueChanged<Color>, key: string? = nil)
+		self.super(key)
+		self.chosen = chosen
+		self.onPick = onPick
+	end
+
+	-- The colour of the pencil in row `row` (0 to 3), place `i` (0 to 11).
+	static fn colour(row: integer, i: integer) -> Color
+		local t = (i as float) / ((PencilBox.across - 1) as float)
+		local hue = (i as float) / (PencilBox.across as float)
+		match row
+			case 0 then return Color(t, t, t)
+			case 1 then return ColorPicker.fromHsv(hue, 0.9, 0.55)
+			case 2 then return ColorPicker.fromHsv(hue, 0.85, 0.95)
+			case _ then return ColorPicker.fromHsv(hue, 0.45, 1.0)
+		end
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		if event.kind != PointerKind.Down or not inside then
+			return false
+		end
+		local w = el.size.width / (PencilBox.across as float)
+		local h = el.size.height / (PencilBox.rows as float)
+		local i = Math.floor(x / w)
+		local row = Math.floor(y / h)
+		if i >= 0 and i < PencilBox.across and row >= 0 and row < PencilBox.rows then
+			self.onPick(PencilBox.colour(row, i))
+		end
+		return true
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local w = el.size.width / (PencilBox.across as float)
+		local h = el.size.height / (PencilBox.rows as float)
+		for row = 0, PencilBox.rows - 1 do
+			for i = 0, PencilBox.across - 1 do
+				local c = PencilBox.colour(row, i)
+				local same = Math.abs(c.r - self.chosen.r) + Math.abs(c.g - self.chosen.g) + Math.abs(c.b - self.chosen.b) < 0.02
+				local lift = 0.0
+				if same then
+					lift = 6.0
+				end
+				local px = x + (i as float) * w + w / 2.0
+				local top = y + (row as float) * h + 4.0 - lift
+				local half = w * 0.36
+				local tip = h * 0.32
+				-- The wood, sharpened to a cone, and its lead in the colour.
+				Graphics.setColor(0.93, 0.83, 0.68, 1.0)
+				Graphics.polygon("fill", {px - half, top + tip, px + half, top + tip, px, top})
+				c.apply()
+				Graphics.polygon("fill", {px - half * 0.38, top + tip * 0.38, px + half * 0.38, top + tip * 0.38, px, top})
+				-- The body, shaded at its sides.
+				Graphics.rectangle("fill", px - half, top + tip, half * 2.0, h - tip - 2.0 + lift)
+				Graphics.setColor(0.0, 0.0, 0.0, 0.18)
+				Graphics.rectangle("fill", px + half * 0.4, top + tip, half * 0.6, h - tip - 2.0 + lift)
+				Graphics.setColor(1.0, 1.0, 1.0, 0.18)
+				Graphics.rectangle("fill", px - half, top + tip, half * 0.4, h - tip - 2.0 + lift)
+			end
+		end
+	end
+end
+
+-- A square that keeps a colour: outlined and empty, or filled with it.
+export class ColorSlot extends View
+	color: Color?
+
+	fn init(color: Color?, key: string? = nil)
+		self.super(key)
+		self.color = color
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local w = el.size.width
+		local h = el.size.height
+		if self.color != nil then
+			self.color!.apply()
+			Graphics.rectangle("fill", x, y, w, h, 2.0, 2.0)
+		end
+		Colors.border.apply()
+		Graphics.setLineWidth(1.0)
+		Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, 2.0, 2.0)
+	end
+end
+
+-- The copy button's face: a rounded button with two pages, one over the
+-- other.
+export class CopyGlyph extends View
+	fn init(key: string? = nil)
+		self.super(key)
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local w = el.size.width
+		local h = el.size.height
+		Colors.text.withAlpha(0.12).apply()
+		Graphics.rectangle("fill", x, y, w, h, Colors.corner(6.0), Colors.corner(6.0))
+		local s = atMost(w, h) * 0.34
+		local cx = x + w / 2.0
+		local cy = y + h / 2.0
+		Colors.text.withAlpha(0.8).apply()
+		Graphics.setLineWidth(1.2)
+		Graphics.rectangle("line", cx - s * 0.75, cy - s * 0.45, s * 1.1, s * 1.35, 1.5, 1.5)
+		Colors.surfaceLight.apply()
+		Graphics.rectangle("fill", cx - s * 0.35, cy - s * 0.85, s * 1.1, s * 1.35, 1.5, 1.5)
+		Colors.text.withAlpha(0.8).apply()
+		Graphics.rectangle("line", cx - s * 0.35, cy - s * 0.85, s * 1.1, s * 1.35, 1.5, 1.5)
+		Graphics.setLineWidth(1.0)
+	end
+end
