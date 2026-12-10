@@ -473,13 +473,17 @@ export class Touch
 		Touch.touched = on
 	end
 
+	-- The text size the person using it chose (a setting of the system,
+	-- 1 by default), over every size of text, a tablet's included.
+	static chosenText: float = 1.0
+
 	-- What every size of text is multiplied by.
 	static fn text() -> float
 		if Touch.touched then
-			return Touch.textScale
+			return Touch.textScale * Touch.chosenText
 		end
 
-		return 1.0
+		return Touch.chosenText
 	end
 
 	-- `desk` with a pointer, `touch` on a tablet.

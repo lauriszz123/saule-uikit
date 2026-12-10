@@ -13,6 +13,28 @@ from framework.Diagnostics import *
 -- that depend on it — that is `AnimationController`, and `AnimatedBuilder` is
 -- the view that listens.
 
+-- How the person using the computer wants things to move, for every
+-- `AnimationController` at once: `reduced` (an accessibility setting)
+-- makes each run land at once, and `pace` stretches or shortens every
+-- run (2 is half as fast). Set by whatever knows the system's settings;
+-- a run already under way keeps the time it started with.
+--
+-- A run that repeats (a caret's blink, a spinner) is a state rather
+-- than a motion, and keeps going when motion is reduced.
+export class MotionPrefs
+	static reduced: boolean = false
+	static pace: float = 1.0
+
+	-- `seconds` of motion as it is to be now: none when reduced.
+	static fn time(seconds: float) -> float
+		if MotionPrefs.reduced then
+			return 0.0
+		end
+
+		return seconds * MotionPrefs.pace
+	end
+end
+
 -- A 0..1 value that advances with the frame clock.
 --
 --     local fade: AnimationController = AnimationController(
@@ -167,6 +189,14 @@ export class AnimationController
 	end
 
 	local fn run(origin: float, goal: float, seconds: float) -> nil
+		-- As the system wants things to move (`MotionPrefs`); a repeating
+		-- run only takes its pace.
+		if self.repeats or self.autoReverse then
+			seconds = seconds * MotionPrefs.pace
+		else
+			seconds = MotionPrefs.time(seconds)
+		end
+
 		self.origin = origin
 		self.goal = goal
 		self.runtime = seconds

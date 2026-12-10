@@ -49,6 +49,20 @@ export class ScrollController
 	-- Set by the last layout: how far this view *can* scroll.
 	maxOffset: float
 
+	-- Past an end: how far the content is drawn beyond where it scrolls
+	-- to (less than 0 before the start, more than 0 past the end), as a
+	-- list on a phone stretches under a finger pulling past its end and
+	-- springs back when let go. Only ever where it is drawn: `offset`
+	-- stays in its range, for all that reads it.
+	stretch: float
+
+	-- How long the view is along its axis (the last layout's), which the
+	-- stretch is a share of.
+	extent: float
+
+	local springing: boolean
+	local springSpeed: float
+
 	local dirty: boolean
 
 	-- The viewport showing this offset, once it has been laid out: what has
@@ -77,6 +91,10 @@ export class ScrollController
 		self.offset = offset
 		self.target = offset
 		self.maxOffset = 0.0
+		self.stretch = 0.0
+		self.extent = 0.0
+		self.springing = false
+		self.springSpeed = 0.0
 		self.dirty = false
 		self.viewport = nil
 		self.speed = 0.0
@@ -156,6 +174,97 @@ export class ScrollController
 		self.dirty = true
 	end
 
+	-- A finger holding the content where `offset` would be: in range, it
+	-- is the offset; past an end, the offset stops at the end and the rest
+	-- stretches, less and less the further it goes (`rubber`).
+	fn drag(offset: float) -> nil
+		local over: float = 0.0
+
+		if offset < 0.0 then
+			over = offset
+		elseif offset > self.maxOffset then
+			over = offset - self.maxOffset
+		end
+
+		self.setOffset(offset)
+
+		local stretched: float = ScrollController.rubber(over, self.extent)
+
+		self.springing = false
+		self.springSpeed = 0.0
+
+		if stretched != self.stretch then
+			self.stretch = stretched
+			self.dirty = true
+		end
+	end
+
+	-- The finger let go: true when it had the content stretched, which
+	-- then springs back rather than coasting on.
+	fn release() -> boolean
+		if self.stretch == 0.0 then
+			return false
+		end
+
+		self.springing = true
+		self.springSpeed = 0.0
+
+		return true
+	end
+
+	-- How far content `over` points past its end is drawn there, in a
+	-- view `extent` long: nearly all of it at first, less and less after,
+	-- never as far as the view is long (the curve a phone's lists follow).
+	static give: float = 0.55
+
+	static fn rubber(over: float, extent: float) -> float
+		if over == 0.0 then
+			return 0.0
+		end
+
+		local long: float = Math.max(extent, 1.0)
+		local far: float = Math.abs(over)
+		local drawn: float = (1.0 - 1.0 / (far * ScrollController.give / long + 1.0)) * long
+
+		if over < 0.0 then
+			return -drawn
+		end
+
+		return drawn
+	end
+
+	-- The spring a stretch comes back on: stiff, and damped just enough
+	-- not to go past.
+	static stiffness: float = 220.0
+
+	-- Spring a stretch back, `step` seconds of it. True when it moved.
+	local fn springBack(step: float) -> boolean
+		if not self.springing then
+			return false
+		end
+
+		if MotionPrefs.reduced then
+			self.stretch = 0.0
+			self.springing = false
+
+			return true
+		end
+
+		local k: float = ScrollController.stiffness
+		local damping: float = 2.0 * Math.sqrt(k)
+
+		self.springSpeed = self.springSpeed + (-k * self.stretch - damping * self.springSpeed) * step
+		self.stretch = self.stretch + self.springSpeed * step
+
+		if Math.abs(self.stretch) < 0.25 and Math.abs(self.springSpeed) < 4.0 then
+			self.stretch = 0.0
+			self.springSpeed = 0.0
+			self.springing = false
+		end
+
+		return true
+	end
+
 	-- Advance a running glide. True when the offset moved, which is the signal
 	-- the scroll view uses to lay itself out again.
 	--
@@ -165,9 +274,15 @@ export class ScrollController
 	-- all but over, and the list stood still and then jumped.
 	fn settle(dt: float) -> boolean
 		local step: float = Math.min(dt, ScrollController.longestStep)
+		local sprung: boolean = self.springBack(step)
+
+		if sprung then
+			self.dirty = true
+		end
+
 		if not self.glide.step(step) then
 			self.speed = 0.0
-			return false
+			return sprung
 		end
 
 		local was: float = self.offset

@@ -77,7 +77,15 @@ export class Viewport extends SingleChildView
 		-- what makes a scroll cost a frame's drawing and nothing more. It is
 		-- also what keeps text sharp while it moves.
 		local scale: float = Display.scale()
-		local shown: float = (Math.floor(self.controller.offset * scale + 0.5) as float) / scale
+		-- Pulled past an end, by as much as it is stretched there.
+		local at: float = self.controller.offset + self.controller.stretch
+		local shown: float = (Math.floor(at * scale + 0.5) as float) / scale
+
+		self.controller.extent = size.height
+
+		if not vertical then
+			self.controller.extent = size.width
+		end
 
 		if vertical then
 			self.controller.setExtent(content.height - size.height)
@@ -358,7 +366,8 @@ export class ScrollView extends View
 			end
 			-- Shown in this frame, not the next one's tick: the content
 			-- under the finger, not a frame behind it.
-			controller.setOffset(offset)
+			-- Past an end it stretches, as a phone's list does.
+			controller.drag(offset)
 			if controller.takeDirty() and not controller.shift() then
 				el.markNeedsBuild()
 			end
@@ -378,7 +387,10 @@ export class ScrollView extends View
 				if Timer.getTime() - lastAt > rest then
 					speed = 0.0
 				end
-				controller.fling(speed)
+				-- Stretched past an end, it springs back; else it coasts.
+				if not controller.release() then
+					controller.fling(speed)
+				end
 				TouchScroll.taken = false
 			end
 			ScrollView.letGo(el)
