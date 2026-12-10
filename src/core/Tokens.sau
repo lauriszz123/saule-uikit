@@ -28,16 +28,16 @@ from core.Tween import *
 --   s10   40   room round a whole screen
 --   s12   48   round an empty state or a first-run's text
 export class Space
-	static hair: float = 2.0
-	static s1: float = 4.0
-	static s2: float = 8.0
-	static s3: float = 12.0
-	static s4: float = 16.0
-	static s5: float = 20.0
-	static s6: float = 24.0
-	static s8: float = 32.0
-	static s10: float = 40.0
-	static s12: float = 48.0
+	static const hair: float = 2.0
+	static const s1: float = 4.0
+	static const s2: float = 8.0
+	static const s3: float = 12.0
+	static const s4: float = 16.0
+	static const s5: float = 20.0
+	static const s6: float = 24.0
+	static const s8: float = 32.0
+	static const s10: float = 40.0
+	static const s12: float = 48.0
 
 	-- The margin along a window's edges for its width: 16 narrow (under
 	-- 600), 20 to 900, 24 above.
@@ -105,7 +105,7 @@ export class Radius
 	end
 
 	-- Round: half the smaller side, `fits` caps it.
-	static full: float = 9999.0
+	static const full: float = 9999.0
 
 	-- A shape `padding` inside one rounded `outer`: concentric with it.
 	static fn inner(outer: float, padding: float) -> float
@@ -220,14 +220,14 @@ end
 --
 -- Going away takes `away(entering)`: about 70% of coming.
 export class Durations
-	static press: float = 0.09
-	static focus: float = 0.12
-	static hover: float = 0.14
-	static fast: float = 0.18
-	static track: float = 0.18
-	static surface: float = 0.16
-	static base: float = 0.25
-	static slow: float = 0.4
+	static const press: float = 0.09
+	static const focus: float = 0.12
+	static const hover: float = 0.14
+	static const fast: float = 0.18
+	static const track: float = 0.18
+	static const surface: float = 0.16
+	static const base: float = 0.25
+	static const slow: float = 0.4
 
 	static fn away(entering: float) -> float
 		return entering * 0.7
@@ -238,9 +238,9 @@ end
 -- stop; going away speeds up as it goes; moving from one place to
 -- another eases at both ends.
 export class Easings
-	static enter: EasingTypes = EasingTypes.OutCubic
-	static exit: EasingTypes = EasingTypes.InCubic
-	static move: EasingTypes = EasingTypes.InOutCubic
+	static const enter: EasingTypes = EasingTypes.OutCubic
+	static const exit: EasingTypes = EasingTypes.InCubic
+	static const move: EasingTypes = EasingTypes.InOutCubic
 	-- Fills and tints fading in and out.
-	static fade: EasingTypes = EasingTypes.OutQuad
+	static const fade: EasingTypes = EasingTypes.OutQuad
 end
