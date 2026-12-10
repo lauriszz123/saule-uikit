@@ -169,7 +169,7 @@ export class EditableParagraph extends View
 
 		local firstLine: integer = map.lineAt(first)
 		local lastLine: integer = map.lineAt(last)
-		local wash: Color = self.selectionColor ?? Colors.primary.withAlpha(0.35)
+		local wash: Color = self.selectionColor ?? Colors.selection ?? Colors.primary.withAlpha(0.35)
 
 		local line: integer = Math.max(firstLine, top)
 

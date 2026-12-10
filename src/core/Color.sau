@@ -78,6 +78,9 @@ export class Colors
 	static textMuted: Color = Color.rgb(150, 157, 173)
 
 	static primary: Color = Color.rgb(96, 132, 220)
+	-- Selected text's wash where the system chooses one of its own (a
+	-- highlight colour apart from the accent); nil for `primary`'s.
+	static selection: Color? = nil
 	static success: Color = Color.rgb(86, 176, 118)
 	static warning: Color = Color.rgb(216, 168, 84)
 	static danger: Color = Color.rgb(212, 92, 92)

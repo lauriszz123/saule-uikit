@@ -134,7 +134,7 @@ export class EditableText extends View
 			local left: float = style.measure(String.sub(self.text, 1, first)).width
 			local right: float = style.measure(String.sub(self.text, 1, last)).width
 
-			local wash: Color = self.selectionColor ?? Colors.primary.withAlpha(0.35)
+			local wash: Color = self.selectionColor ?? Colors.selection ?? Colors.primary.withAlpha(0.35)
 			wash.apply()
 			Graphics.rectangle("fill", x + left, y, right - left, el.size.height)
 		end

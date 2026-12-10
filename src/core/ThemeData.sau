@@ -82,6 +82,10 @@ export class ThemeData
 		self.warning = warning ?? Colors.warning
 		self.danger = danger ?? Colors.danger
 		self.selection = selection ?? self.primary.withAlpha(0.35)
+		-- The system's, where it chose one and the theme is its colours.
+		if selection == nil and primary == nil and Colors.selection != nil then
+			self.selection = Colors.selection!
+		end
 		self.body = body ?? TextStyle(color: self.text)
 		self.title = title ?? TextStyle(color: self.text, size: 20.0)
 		self.caption = caption ?? TextStyle(color: self.textMuted)
