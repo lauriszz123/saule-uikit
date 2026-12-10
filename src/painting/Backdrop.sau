@@ -280,8 +280,10 @@ end
 export class Glass
 	static blur: float = 30.0
 	static saturation: float = 1.0
-	-- How much of its tint covers what it blurs, 0 to 1.
-	static cover: float = 0.82
+	-- How much of its tint covers what it blurs, 0 to 1: the window
+	-- manager's own panels' by default, so that what is behind shows
+	-- through an app's menu as through the desktop's.
+	static cover: float = 0.55
 
 	-- The label step: a name shown over what it names (a tooltip, a
 	-- Dock icon's name): dark whatever the theme, a shorter blur, the
