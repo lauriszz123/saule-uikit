@@ -72,43 +72,28 @@ export class Radio extends View
 			onActivate: fn()
 				self.select()
 			end
-		) do (hovered: boolean, focused: boolean, theme: ThemeData)
-			return RadioDot(
-				selected: self.value == self.groupValue,
-				enabled: self.enabled,
-				hovered: hovered,
-				focused: focused,
-				theme: theme
-			)
+		) do (state: ControlState)
+			return RadioDot(selected: self.value == self.groupValue, state: state)
 		end
 	end
 end
 
 export class RadioDot extends View
 	selected: boolean
-	enabled: boolean
-	hovered: boolean
-	focused: boolean
-	theme: ThemeData
+	state: ControlState
 	side: float
 
 	fn init(
 		selected: boolean = false,
-		enabled: boolean = true,
-		hovered: boolean = false,
-		focused: boolean = false,
-		theme: ThemeData? = nil,
+		state: ControlState? = nil,
 		side: float? = nil,
 		key: string? = nil
 	)
 		self.super(key)
 
 		self.selected = selected
-		self.enabled = enabled
-		self.hovered = hovered
-		self.focused = focused
-		self.theme = theme ?? ThemeData()
-		-- A Mac's, or on a tablet (`Touch`) one for a finger.
+		self.state = state ?? ControlState(false, false, false, true, ThemeData())
+		-- A Mac's, or on a tablet or phone (`Touch`) one for a finger.
 		self.side = side ?? Touch.pick(18.0, 24.0)
 	end
 
@@ -121,20 +106,23 @@ export class RadioDot extends View
 		return true
 	end
 
+	local fn motions(bag: table) -> table<AnimationController>
+		return {
+			motionOn(bag, "dot", self.selected, Durations.fast, Easings.enter),
+			motionOn(bag, "glow", self.state.hovered, Durations.hover),
+			motionOn(bag, "press", self.state.pressed, Durations.press),
+			motionOn(bag, "ring", self.state.focused, Durations.focus),
+			motionOn(bag, "usable", self.state.enabled, Durations.fast)
+		}
+	end
+
 	fn tick(el: Element, dt: float) -> nil
-		local bag: table = el.data.scratch
-		local dot: AnimationController = motionOn(bag, "dot", self.selected, Durations.fast, Easings.enter)
-		local glow: AnimationController = motionOn(bag, "glow", self.hovered, Durations.hover)
-		local ring: AnimationController = motionOn(bag, "ring", self.focused, Durations.focus)
+		local moved: boolean = false
 
-		local moved: boolean = dot.step(dt)
-
-		if glow.step(dt) then
-			moved = true
-		end
-
-		if ring.step(dt) then
-			moved = true
+		for motion: AnimationController in self.motions(el.data.scratch) do
+			if motion.step(dt) then
+				moved = true
+			end
 		end
 
 		if moved then
@@ -146,19 +134,19 @@ export class RadioDot extends View
 		local radius: float = el.size.width / 2.0
 		local centreX: float = x + radius
 		local centreY: float = y + radius
-		local bag: table = el.data.scratch
+		local now: table<AnimationController> = self.motions(el.data.scratch)
+		local picked: float = now[1]!.value
+		local lit: float = now[2]!.value
+		local pressAt: float = now[3]!.value
+		local ringAt: float = now[4]!.value
+		local usable: float = now[5]!.value
+		local theme: ThemeData = self.state.theme
 
-		local picked: float = motionOn(bag, "dot", self.selected, Durations.fast, Easings.enter).value
-		local lit: float = motionOn(bag, "glow", self.hovered, Durations.hover).value
-		local ringAt: float = motionOn(bag, "ring", self.focused, Durations.focus).value
+		local face: Color = theme.surface.lerp(Colors.toward(theme.surface, 0.12), pressAt)
+		local edge: Color = theme.border.lerp(theme.primary, atLeast(picked, lit))
+		edge = edge.lerp(theme.border.withAlpha(0.5), 1.0 - usable)
 
-		local edge: Color = self.theme.border.lerp(self.theme.primary, atLeast(picked, lit))
-
-		if not self.enabled then
-			edge = self.theme.border.withAlpha(0.5)
-		end
-
-		self.theme.surface.apply()
+		face.apply()
 		Graphics.circle("fill", centreX, centreY, radius)
 
 		edge.apply()
@@ -167,13 +155,10 @@ export class RadioDot extends View
 
 		-- The dot grows out of the middle rather than appearing at full size.
 		if picked > 0.0 then
-			self.theme.primary.apply()
+			theme.primary.lerp(Colors.textDisabled(), 1.0 - usable).apply()
 			Graphics.circle("fill", centreX, centreY, radius * 0.5 * picked)
 		end
 
-		if ringAt > 0.0 then
-			self.theme.text.withAlpha(ringAt).apply()
-			Graphics.circle("line", centreX, centreY, radius + 3.0)
-		end
+		FocusRing.draw(x, y, el.size.width, el.size.height, radius, ringAt)
 	end
 end

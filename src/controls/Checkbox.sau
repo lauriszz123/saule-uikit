@@ -28,29 +28,25 @@ from framework.Diagnostics import *
 -- is two lines and a rounded square.
 export class CheckMark extends View
 	checked: boolean
-	enabled: boolean
-	hovered: boolean
-	focused: boolean
-	theme: ThemeData
+	-- Neither: some of what it stands for are checked and some are not
+	-- (a box over a list of boxes). Drawn as a dash; clicked, it checks.
+	mixed: boolean
+	state: ControlState
 	side: float
 
 	fn init(
 		checked: boolean = false,
-		enabled: boolean = true,
-		hovered: boolean = false,
-		focused: boolean = false,
-		theme: ThemeData? = nil,
+		mixed: boolean = false,
+		state: ControlState? = nil,
 		side: float? = nil,
 		key: string? = nil
 	)
 		self.super(key)
 
 		self.checked = checked
-		self.enabled = enabled
-		self.hovered = hovered
-		self.focused = focused
-		self.theme = theme ?? ThemeData()
-		-- A Mac's, or on a tablet (`Touch`) one for a finger.
+		self.mixed = mixed
+		self.state = state ?? ControlState(false, false, false, true, ThemeData())
+		-- A Mac's, or on a tablet or phone (`Touch`) one for a finger.
 		self.side = side ?? Touch.pick(18.0, 24.0)
 	end
 
@@ -63,25 +59,30 @@ export class CheckMark extends View
 		return true
 	end
 
+	-- The controllers, aimed at what the box is now: `motionOn` keeps each
+	-- in the element's scratch and turns it round where it has got to.
+	local fn motions(bag: table) -> table<AnimationController>
+		return {
+			motionOn(bag, "mark", self.checked or self.mixed, Durations.fast, Easings.enter),
+			motionOn(bag, "glow", self.state.hovered, Durations.hover),
+			motionOn(bag, "press", self.state.pressed, Durations.press),
+			motionOn(bag, "ring", self.state.focused, Durations.focus),
+			motionOn(bag, "usable", self.state.enabled, Durations.fast)
+		}
+	end
+
 	-- This is the cheap half of the two animation shapes: a render view owns
 	-- its controllers, advances them here, and asks for the next frame with
 	-- `Repaint.request()`. Nothing rebuilds and nothing is laid out again — the
 	-- box is simply drawn differently, so a tick sweeping on costs a repaint
 	-- and no build work whatsoever.
 	fn tick(el: Element, dt: float) -> nil
-		local bag: table = el.data.scratch
-		local mark: AnimationController = motionOn(bag, "mark", self.checked, Durations.fast, Easings.enter)
-		local glow: AnimationController = motionOn(bag, "glow", self.hovered, Durations.hover)
-		local ring: AnimationController = motionOn(bag, "ring", self.focused, Durations.focus)
+		local moved: boolean = false
 
-		local moved: boolean = mark.step(dt)
-
-		if glow.step(dt) then
-			moved = true
-		end
-
-		if ring.step(dt) then
-			moved = true
+		for motion: AnimationController in self.motions(el.data.scratch) do
+			if motion.step(dt) then
+				moved = true
+			end
 		end
 
 		if moved then
@@ -91,69 +92,78 @@ export class CheckMark extends View
 
 	fn paint(el: Element, x: float, y: float) -> nil
 		local side: float = el.size.width
-		local bag: table = el.data.scratch
-
 		-- Re-aimed here as well as in `tick`, because a freshly mounted element
 		-- paints before it has ever ticked — and a box built already-checked
 		-- has to draw checked rather than sweeping itself on.
-		local ticked: float = motionOn(bag, "mark", self.checked, Durations.fast, Easings.enter).value
-		local lit: float = motionOn(bag, "glow", self.hovered, Durations.hover).value
-		local ringAt: float = motionOn(bag, "ring", self.focused, Durations.focus).value
+		local now: table<AnimationController> = self.motions(el.data.scratch)
+		local ticked: float = now[1]!.value
+		local lit: float = now[2]!.value
+		local pressAt: float = now[3]!.value
+		local ringAt: float = now[4]!.value
+		local usable: float = now[5]!.value
+		local theme: ThemeData = self.state.theme
+		local accent: Color = Colors.labelFill(theme.primary)
+		local radius: float = Radius.fits(Radius.xs(), side, side)
 
-		local fill: Color = self.theme.surface.lerp(self.theme.primary, ticked)
-		local edge: Color = self.theme.border.lerp(self.theme.primary, atLeast(ticked, lit))
+		local fill: Color = theme.surface.lerp(accent, ticked)
+		fill = fill.lerp(Colors.toward(fill, 0.15), pressAt)
+		local edge: Color = theme.border.lerp(theme.primary, atLeast(ticked, lit))
 
-		if not self.enabled then
-			fill = self.theme.surface
-			edge = self.theme.border.withAlpha(0.5)
-		end
+		-- Dimmed as it stops being usable.
+		fill = fill.lerp(theme.surface, 1.0 - usable)
+		edge = edge.lerp(theme.border.withAlpha(0.5), 1.0 - usable)
 
 		fill.apply()
-		Graphics.rectangle("fill", x, y, side, side, 4.0, 4.0)
+		Graphics.rectangle("fill", x, y, side, side, radius, radius)
 
 		edge.apply()
 		Graphics.setLineWidth(1.0)
-		Graphics.rectangle("line", x, y, side, side, 4.0, 4.0)
+		Graphics.rectangle("line", x, y, side, side, radius, radius)
 
 		if ticked > 0.0 then
-			-- A tick, drawn as two strokes across the middle of the box — and
-			-- drawn *on*, short stroke first and then the long one up. Giving
-			-- each stroke its own share of the progress is what makes it read
-			-- as a pen moving rather than a line growing diagonally.
-			self.theme.text.apply()
+			Colors.onFill(accent).lerp(Colors.textDisabled(), 1.0 - usable).apply()
 			Graphics.setLineWidth(2.0)
 
-			local cornerX: float = x + side * 0.44
-			local cornerY: float = y + side * 0.72
-			local startX: float = x + side * 0.24
-			local startY: float = y + side * 0.52
-			local endX: float = x + side * 0.78
-			local endY: float = y + side * 0.3
+			if self.mixed and not self.checked then
+				-- Some and not others: a dash, drawn out from the middle.
+				local half: float = side * 0.28 * ticked
+				Graphics.line(x + side / 2.0 - half, y + side / 2.0, x + side / 2.0 + half, y + side / 2.0)
+			else
+				-- A tick, drawn as two strokes across the middle of the box —
+				-- and drawn *on*, short stroke first and then the long one up.
+				-- Giving each stroke its own share of the progress is what
+				-- makes it read as a pen moving rather than a line growing
+				-- diagonally.
+				local cornerX: float = x + side * 0.44
+				local cornerY: float = y + side * 0.72
+				local startX: float = x + side * 0.24
+				local startY: float = y + side * 0.52
+				local endX: float = x + side * 0.78
+				local endY: float = y + side * 0.3
 
-			local down: float = atMost(ticked / 0.4, 1.0)
-			Graphics.line(
-				startX,
-				startY,
-				startX + (cornerX - startX) * down,
-				startY + (cornerY - startY) * down
-			)
-
-			if ticked > 0.4 then
-				local up: float = (ticked - 0.4) / 0.6
+				local down: float = atMost(ticked / 0.4, 1.0)
 				Graphics.line(
-					cornerX,
-					cornerY,
-					cornerX + (endX - cornerX) * up,
-					cornerY + (endY - cornerY) * up
+					startX,
+					startY,
+					startX + (cornerX - startX) * down,
+					startY + (cornerY - startY) * down
 				)
+
+				if ticked > 0.4 then
+					local up: float = (ticked - 0.4) / 0.6
+					Graphics.line(
+						cornerX,
+						cornerY,
+						cornerX + (endX - cornerX) * up,
+						cornerY + (endY - cornerY) * up
+					)
+				end
 			end
+
+			Graphics.setLineWidth(1.0)
 		end
 
-		if ringAt > 0.0 then
-			self.theme.text.withAlpha(ringAt).apply()
-			Graphics.setLineWidth(1.0)
-			Graphics.rectangle("line", x - 3.0, y - 3.0, side + 6.0, side + 6.0, 6.0, 6.0)
-		end
+		FocusRing.draw(x, y, side, side, radius, ringAt)
 	end
 end
 
@@ -171,6 +181,8 @@ end
 -- hand it back the one it gave you, the way every other controlled input works.
 export class Checkbox extends View
 	value: boolean
+	-- Some of what it stands for are checked and some are not.
+	mixed: boolean
 	label: string
 	onChanged: ValueChanged<boolean>?
 	enabled: boolean
@@ -182,11 +194,13 @@ export class Checkbox extends View
 		onChanged: ValueChanged<boolean>? = nil,
 		enabled: boolean = true,
 		autofocus: boolean = false,
+		mixed: boolean = false,
 		key: string? = nil
 	)
 		self.super(key)
 
 		self.value = value
+		self.mixed = mixed
 		self.label = label
 		self.onChanged = onChanged
 		self.enabled = enabled
@@ -195,6 +209,10 @@ export class Checkbox extends View
 
 	-- What it is to a screen reader.
 	fn semantics(el: Element) -> Semantics?
+		if self.mixed and not self.value then
+			return Semantics(role: AccessRole.Checkbox, label: self.label, value: "mixed", disabled: not self.enabled)
+		end
+
 		return Semantics(role: AccessRole.Checkbox, label: self.label, checked: self.value, disabled: not self.enabled)
 	end
 
@@ -202,7 +220,8 @@ export class Checkbox extends View
 		local changed: ValueChanged<boolean>? = self.onChanged
 
 		if changed != nil and self.enabled then
-			changed(not self.value)
+			-- Mixed checks: all of them, as a Mac's does.
+			changed(self.mixed or not self.value)
 		end
 	end
 
@@ -214,14 +233,8 @@ export class Checkbox extends View
 			onActivate: fn()
 				self.toggle()
 			end
-		) do (hovered: boolean, focused: boolean, theme: ThemeData)
-			return CheckMark(
-				checked: self.value,
-				enabled: self.enabled,
-				hovered: hovered,
-				focused: focused,
-				theme: theme
-			)
+		) do (state: ControlState)
+			return CheckMark(checked: self.value, mixed: self.mixed, state: state)
 		end
 	end
 end

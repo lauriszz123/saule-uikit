@@ -1,3 +1,6 @@
+from shine import Graphics
+from core.Tokens import *
+from core.Geometry import *
 from core.Color import *
 from core.TextStyle import *
 from core.ThemeData import *
@@ -12,7 +15,47 @@ from Theme import *
 -- What a control looks like, given whether the pointer is over it, whether
 -- it holds the focus, and the theme. Private to this file: the controls
 -- built on `Activatable` pass a block and never name the type.
-type Visual = fn(boolean, boolean, ThemeData) -> View
+-- What a control's visual is drawn from: the pointer over it, a press
+-- held on it, the keyboard's focus, whether it can be used, and the theme.
+export class ControlState
+	hovered: boolean
+	pressed: boolean
+	focused: boolean
+	enabled: boolean
+	theme: ThemeData
+
+	fn init(hovered: boolean, pressed: boolean, focused: boolean, enabled: boolean, theme: ThemeData)
+		self.hovered = hovered
+		self.pressed = pressed
+		self.focused = focused
+		self.enabled = enabled
+		self.theme = theme
+	end
+end
+
+-- The ring round a control with the keyboard's focus, `at` (0 to 1) of
+-- the way in: drawn `gap` points outside the shape (`x`, `y`, `w`, `h`,
+-- rounded `radius`), rounded concentrically with it, in the focus colour.
+export class FocusRing
+	static const gap: float = 3.0
+	static const width: float = 2.0
+
+	static fn draw(x: float, y: float, w: float, h: float, radius: float, at: float) -> nil
+		if at <= 0.0 then
+			return
+		end
+
+		local g: float = FocusRing.gap
+		local outer: float = radius + g
+
+		Colors.focusRing().withAlpha(at).apply()
+		Graphics.setLineWidth(FocusRing.width)
+		Graphics.rectangle("line", x - g, y - g, w + g * 2.0, h + g * 2.0, outer, outer)
+		Graphics.setLineWidth(1.0)
+	end
+end
+
+type Visual = fn(ControlState) -> View
 
 -- ============================================================================
 -- The activatable control
@@ -70,7 +113,7 @@ export class Activatable extends View
 		dimLabel: boolean = true,
 		onActivate: Action = () => nil,
 		key: string? = nil,
-		visual: Visual = (hovered: boolean, focused: boolean, theme: ThemeData) => Text("")
+		visual: Visual = (state: ControlState) => Text("")
 	)
 		self.super(key)
 
@@ -94,27 +137,33 @@ export class Activatable extends View
 		local build: Visual = self.visual
 		local activate: Action = self.onActivate
 
-		local content: View = build(
-			scratch.hovered == true,
+		local content: View = build(ControlState(
+			self.enabled and scratch.hovered == true,
+			self.enabled and scratch.pressed == true,
 			scratch.focused == true,
+			self.enabled,
 			theme
-		)
+		))
 
 		local row: View = content
 
 		if #self.label > 0 then
-			local style: TextStyle = theme.body
+			local style: TextStyle = TextStyle(color: theme.text, size: TextRole.Body.size())
 
 			if self.dimLabel and not self.enabled then
-				style = theme.caption
+				style = style.withColor(Colors.textDisabled())
 			end
 
 			row = HStack(
 				sizing: StackSize.Fit,
-				spacing: 8.0,
+				spacing: Space.s2,
 				children: {content, Text(self.label, style: style)}
 			)
 		end
+
+		-- The label is part of what is clicked, and the whole is at least
+		-- as tall as a pointer's or a finger's target.
+		row = row.frame(minHeight: Touch.pick(28.0, 44.0))
 
 		-- A disabled control is not focusable, so it drops out of the Tab
 		-- order rather than being a stop that does nothing.
@@ -138,7 +187,13 @@ export class Activatable extends View
 					activate()
 				end,
 				onTapDown: fn()
+					scratch.pressed = true
 					node.requestFocus()
+					context.markNeedsBuild()
+				end,
+				onTapUp: fn()
+					scratch.pressed = false
+					context.markNeedsBuild()
 				end,
 				onHover: hover
 			),

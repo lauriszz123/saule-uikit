@@ -450,7 +450,7 @@ export class Display
 end
 
 -- What the app is used on, for the size things are drawn at. On a tablet
--- (`on`), held in the hand and pressed with a finger, text is drawn
+-- or a phone (`on`), held in the hand and pressed with a finger, text is drawn
 -- larger (`text`, which `TextStyle` applies, so layouts measure it) and
 -- rows and icons take their touch sizes (`pick`), as an iPad's are beside
 -- a Mac's: the same points, more of them for each thing.
@@ -459,7 +459,8 @@ end
 -- the apps it starts); one that sees the form change (a keyboard put on a
 -- tablet) says so with `setOn`, and builds everything again.
 export class Touch
-	static local touched: boolean = Os.getenv("SAULE_FORM") == "tablet"
+	static local touched: boolean = Os.getenv("SAULE_FORM") == "tablet" or Os.getenv("SAULE_FORM") == "phone"
+	static local phoned: boolean = Os.getenv("SAULE_FORM") == "phone"
 
 	-- How much larger text is drawn on a tablet: a Mac's 13 points read
 	-- as an iPad's 16.
@@ -471,6 +472,21 @@ export class Touch
 
 	static fn setOn(on: boolean) -> nil
 		Touch.touched = on
+	end
+
+	-- Whether it is a phone: touched, and held in one hand. What is laid
+	-- out goes by the window's width (`WidthClass`), not by this; it is
+	-- for what only a phone has (a home indicator to keep clear of).
+	static fn phone() -> boolean
+		return Touch.phoned
+	end
+
+	static fn setPhone(phone: boolean) -> nil
+		Touch.phoned = phone
+
+		if phone then
+			Touch.touched = true
+		end
 	end
 
 	-- The text size the person using it chose (a setting of the system,

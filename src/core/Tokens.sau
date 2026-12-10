@@ -38,32 +38,53 @@ export class Space
 	static const s8: float = 32.0
 	static const s10: float = 40.0
 	static const s12: float = 48.0
+end
 
-	-- The margin along a window's edges for its width: 16 narrow (under
-	-- 600), 20 to 900, 24 above.
-	static fn margin(width: float) -> float
-		if width < 600.0 then
-			return Space.s4
-		elseif width < 900.0 then
-			return Space.s5
+-- How wide a window is, for how it is laid out: by the room there is,
+-- never by what the device is.
+--
+--   Compact    under 600: a phone; one column, a bar along the bottom
+--   Medium     600 to 900: a tablet upright; a sidebar that can fold away
+--   Expanded   900 to 1400: a tablet on its side, a small screen
+--   Large      over 1400: a desktop; sidebar, content and inspector
+export enum WidthClass
+	Compact,
+	Medium,
+	Expanded,
+	Large
+
+	-- The margin along the window's edges.
+	fn margin() -> float
+		match self
+			case WidthClass.Compact then return Space.s4
+			case WidthClass.Medium then return Space.s5
+			case _ then return Space.s6
 		end
-
-		return Space.s6
 	end
 
-	-- How wide reading text runs at most (about 70 characters), for a
+	-- How wide reading text runs at most (about 70 characters), the
 	-- window `width` wide.
-	static fn readable(width: float) -> float
-		if width < 600.0 then
-			return width
-		elseif width < 900.0 then
-			return 700.0
-		elseif width < 1400.0 then
-			return 800.0
+	fn readable(width: float) -> float
+		match self
+			case WidthClass.Compact then return width
+			case WidthClass.Medium then return atMost(width, 700.0)
+			case WidthClass.Expanded then return atMost(width, 800.0)
+			case _ then return atMost(width, 900.0)
 		end
-
-		return 900.0
 	end
+end
+
+-- The width class of a window `width` points wide.
+export fn widthClass(width: float) -> WidthClass
+	if width < 600.0 then
+		return WidthClass.Compact
+	elseif width < 900.0 then
+		return WidthClass.Medium
+	elseif width < 1400.0 then
+		return WidthClass.Expanded
+	end
+
+	return WidthClass.Large
 end
 
 -- Corner radii, each as the theme draws it (`Colors.corner`: a square
