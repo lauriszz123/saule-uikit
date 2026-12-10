@@ -1,4 +1,6 @@
 from core.Geometry import *
+from animation.Animation import *
+from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
@@ -29,32 +31,52 @@ export enum SortOrder
 	None,
 	Ascending,
 	Descending
+
+	-- As a screen reader says it.
+	fn word() -> string
+		match self
+			case SortOrder.Ascending then return "sorted ascending"
+			case SortOrder.Descending then return "sorted descending"
+			case _ then return ""
+		end
+	end
 end
 
 -- One column: a heading, a width rule, and whether it can be sorted.
 --
 -- A `width` pins the column; leaving it out shares the remaining space by
 -- `flex`, so a table of "id, name, date" can pin the narrow ones and let the
--- name take what is left.
+-- name take what is left. A `numeric` column (sizes, counts, amounts) is
+-- right-aligned, heading and all, so that its figures line up by place.
 export class TableColumn
 	title: string
 	width: float?
 	flex: integer
 	align: Alignment
 	sortable: boolean
+	numeric: boolean
 
 	fn init(
 		title: string = "",
 		width: float? = nil,
 		flex: integer = 1,
 		align: Alignment? = nil,
-		sortable: boolean = false
+		sortable: boolean = false,
+		numeric: boolean = false
 	)
 		self.title = title
 		self.width = width
 		self.flex = flex
-		self.align = align ?? Alignment.centerLeft()
+		self.numeric = numeric
 		self.sortable = sortable
+
+		if align != nil then
+			self.align = align!
+		elseif numeric then
+			self.align = Alignment.centerRight()
+		else
+			self.align = Alignment.centerLeft()
+		end
 	end
 end
 
@@ -137,8 +159,11 @@ export class TableView extends View
 		return child.expanded(column.flex)
 	end
 
+	-- Between one column and the next, header and rows alike.
+	static const gutter: float = 16.0
+
 	local fn cellInsets() -> EdgeInsets
-		return self.rowPadding ?? EdgeInsets.symmetric(horizontal: 10.0, vertical: 7.0)
+		return self.rowPadding ?? EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s1)
 	end
 
 	fn body(context: BuildContext) -> View
@@ -191,9 +216,10 @@ export class TableView extends View
 				Box(
 					color: theme.surfaceLight,
 					padding: self.cellInsets(),
-					child: HStack(alignment: StackAlignment.Center, children: cells)
-				),
-				Box(height: 1.0, color: theme.border),
+					alignment: Alignment.centerLeft(),
+					child: HStack(alignment: StackAlignment.Center, spacing: TableView.gutter, children: cells)
+				).frame(minHeight: Touch.pick(28.0, 44.0)),
+				Box(height: 1.0, color: Colors.separator()),
 			}
 		)
 	end
@@ -252,22 +278,36 @@ export class TableHeaderCell extends View
 
 	-- What it is to a screen reader.
 	fn semantics(el: Element) -> Semantics?
-		return Semantics(role: AccessRole.ColumnHeader, label: self.column.title)
+		local hint: string = ""
+
+		if self.column.sortable then
+			hint = "sortable"
+		end
+
+		return Semantics(role: AccessRole.ColumnHeader, label: self.column.title, value: self.order.word(), hint: hint)
+	end
+
+	-- It has a tick to run: see `View.ticks`.
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local lit: boolean = self.order != SortOrder.None or self.column.sortable and el.data.hovered == true
+
+		if motionOn(el.data.scratch, "ink", lit, Durations.hover).step(dt) then
+			el.markNeedsBuild()
+		end
 	end
 
 	fn body(context: BuildContext) -> View
 		local scratch: ElementData = context.data()
-		local hovered: boolean = scratch.hovered == true
-
-		local ink: Color = self.theme.textMuted
-
-		if self.order != SortOrder.None or hovered and self.column.sortable then
-			ink = self.theme.text
-		end
+		local lit: boolean = self.order != SortOrder.None or self.column.sortable and scratch.hovered == true
+		local ink: Color = self.theme.textMuted.lerp(self.theme.text, motionOn(scratch.scratch, "ink", lit, Durations.hover).value)
 
 		local label: View = Text(
 			self.column.title,
-			style: TextStyle(color: ink),
+			style: TextStyle(color: ink, size: TextRole.Subheadline.size(), weight: 600),
 			softWrap: false,
 			maxLines: 1
 		)
@@ -279,7 +319,7 @@ export class TableHeaderCell extends View
 				arrow = Icons.arrowDownward
 			end
 
-			label = HStack(sizing: StackSize.Fit, spacing: 4.0, children: {label, Icon(arrow, 14.0, ink)})
+			label = HStack(sizing: StackSize.Fit, spacing: Space.s1, children: {label, Icon(arrow, 14.0, ink)})
 		end
 
 		local cell: View = label.aligned(self.column.align)
@@ -317,8 +357,21 @@ export class TableRowView extends View
 
 		self.row = row
 		self.columns = columns
-		self.padding = padding ?? EdgeInsets.symmetric(horizontal: 10.0, vertical: 7.0)
+		self.padding = padding ?? EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s1)
 		self.striped = striped
+	end
+
+	-- It has a tick to run: see `View.ticks`.
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local lit: boolean = self.row.onTap != nil and el.data.hovered == true
+
+		if motionOn(el.data.scratch, "hover", lit, Durations.hover).step(dt) then
+			el.markNeedsBuild()
+		end
 	end
 
 	-- What it is to a screen reader.
@@ -329,17 +382,17 @@ export class TableRowView extends View
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
 		local scratch: ElementData = context.data()
-		local hovered: boolean = scratch.hovered == true
+		local lit: boolean = self.row.onTap != nil and scratch.hovered == true
+		local hoverAt: float = motionOn(scratch.scratch, "hover", lit, Durations.hover).value
 
-		local fill: Color? = nil
+		-- The whole row lit under the pointer, eased, over its stripe.
+		local fill: Color = theme.surfaceLight.withAlpha(0.0)
 
 		if self.striped then
 			fill = theme.surfaceLight.withAlpha(0.4)
 		end
 
-		if hovered and self.row.onTap != nil then
-			fill = theme.surfaceLight
-		end
+		fill = fill.lerp(theme.surfaceLight, hoverAt)
 
 		local cells: table<View> = {}
 		local i: integer = 1
@@ -367,8 +420,9 @@ export class TableRowView extends View
 		local inner: View = Box(
 			color: fill,
 			padding: self.padding,
-			child: HStack(alignment: StackAlignment.Center, children: cells)
-		)
+			alignment: Alignment.centerLeft(),
+			child: HStack(alignment: StackAlignment.Center, spacing: TableView.gutter, children: cells)
+		).frame(minHeight: Touch.pick(28.0, 44.0))
 
 		if self.row.onTap == nil then
 			return inner
