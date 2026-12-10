@@ -18,6 +18,7 @@ from layout.Stacks import *
 from layout.ZStack import *
 from painting.Paint import *
 from painting.Backdrop import *
+from controls.Activatable import *
 
 -- ============================================================================
 -- Tabs
@@ -65,8 +66,8 @@ export class TabBar extends View
 
 	-- `strip` in a glass capsule.
 	static fn glassy(strip: View) -> View
-		local inset: View = strip.padding(insets: EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s1))
-		local high: float = Touch.pick(28.0, 44.0) + TabStrip.thickness + Space.s1 * 2.0
+		local inset: View = strip.padding(Space.s1)
+		local high: float = Touch.pick(28.0, 44.0) + Space.s1 * 2.0
 
 		return Glass.surface(inset, high / 2.0)
 	end
@@ -120,7 +121,7 @@ export class TabBar extends View
 			i = i + 1
 		end
 
-		local strip: View = TabStrip(labels, self.index, focused)
+		local strip: View = TabStrip(labels, self.index, focused, pill: Touch.on())
 
 		-- By touch (a tablet, a phone) on glass, a capsule floating over
 		-- what is under it, as an iPad's tab bar is.
@@ -301,9 +302,13 @@ export class TabLabel extends View
 		local ink: Color = self.theme.textMuted.lerp(self.theme.text, inkAt)
 
 		-- The underline is the strip's (`TabStrip`), sliding between tabs.
-		local content: View = Text(self.label, style: TextStyle(color: ink, size: TextRole.Body.size())).padding(
-			insets: EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s2)
-		).frame(minHeight: Touch.pick(28.0, 44.0))
+		-- As tall as a target is (28 pt, 44 by touch), the label in the
+		-- middle of it.
+		local style: TextStyle = TextStyle(color: ink, size: TextRole.Body.size())
+		local rise: float = atLeast(Space.s1, (Touch.pick(28.0, 44.0) - style.lineHeight()) / 2.0)
+		local content: View = Text(self.label, style: style).padding(
+			insets: EdgeInsets.symmetric(horizontal: Space.s3, vertical: rise)
+		)
 
 		return GestureArea(
 			child: content,
@@ -341,7 +346,7 @@ export class TabView extends View
 
 	-- How far from the top the floating bar's foot is, by touch.
 	static fn barSpace() -> float
-		return Space.s2 * 2.0 + Touch.pick(28.0, 44.0) + TabStrip.thickness + Space.s1 * 2.0
+		return Space.s2 * 2.0 + Touch.pick(28.0, 44.0) + Space.s1 * 2.0
 	end
 
 	fn init(
@@ -393,11 +398,11 @@ export class TabView extends View
 			})
 		end
 
-		return VStack(alignment: StackAlignment.Fill) do
-			bar
-			Box(height: 1.0, color: Colors.separator())
-			selected.expanded()
-		end
+		return VStack(alignment: StackAlignment.Fill, children: {
+			bar,
+			Box(height: 1.0, color: Colors.separator()),
+			selected.expanded(),
+		})
 	end
 end
 
@@ -409,15 +414,29 @@ export class TabStrip extends View
 	children: table<View>
 	index: integer
 	focused: boolean
+	-- In a glass capsule (by touch): the chosen tab a lit pill behind its
+	-- label, sliding to the next, as an iPad's floating tab bar has, in
+	-- place of the underline.
+	pill: boolean
 
 	static const thickness: float = 2.0
 
-	fn init(children: table<View>, index: integer, focused: boolean, key: string? = nil)
+	fn init(children: table<View>, index: integer, focused: boolean, pill: boolean = false, key: string? = nil)
 		self.super(key)
 
 		self.children = children
 		self.index = index
 		self.focused = focused
+		self.pill = pill
+	end
+
+	-- Under the labels for the underline; none with a pill.
+	local fn foot() -> float
+		if self.pill then
+			return 0.0
+		end
+
+		return TabStrip.thickness
 	end
 
 	fn childViews() -> table<View>
@@ -443,7 +462,7 @@ export class TabStrip extends View
 			i = i + 1
 		end
 
-		return constraints.constrain(Size(x, high + TabStrip.thickness))
+		return constraints.constrain(Size(x, high + self.foot()))
 	end
 
 	-- Where the chosen tab is, in the strip: its left edge and width.
@@ -492,11 +511,27 @@ export class TabStrip extends View
 	end
 
 	fn paint(el: Element, x: float, y: float) -> nil
-		el.paintChildren(x, y)
-
 		local now: table<Tracker> = self.trackers(el)
 		local left: float = now[1]!.current
 		local wide: float = now[2]!.current
+
+		if self.pill then
+			if wide > 0.0 then
+				local h: float = el.size.height
+				Colors.fill(Colors.text).withAlpha(0.14).apply()
+				Graphics.rectangle("fill", x + left, y, wide, h, h / 2.0, h / 2.0)
+
+				if self.focused then
+					FocusRing.draw(x + left, y, wide, h, h / 2.0, 1.0)
+				end
+			end
+
+			el.paintChildren(x, y)
+
+			return
+		end
+
+		el.paintChildren(x, y)
 
 		if wide <= 0.0 then
 			return
