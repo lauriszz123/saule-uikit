@@ -36,12 +36,25 @@ export class Tooltip extends SingleChildView
 	-- over an icon in a dock, as a Mac shows an app's.
 	above: boolean
 
-	fn init(child: View? = nil, message: string = "", delay: float = 0.4, above: boolean = false, key: string? = nil)
+	-- Above it, how far its foot is from the top of what it names: more
+	-- where that sits inside something it should clear (a dock's icons,
+	-- inside the dock).
+	gap: float
+
+	fn init(
+		child: View? = nil,
+		message: string = "",
+		delay: float = 0.4,
+		above: boolean = false,
+		gap: float = 6.0,
+		key: string? = nil
+	)
 		self.super(child, key)
 
 		self.message = message
 		self.delay = delay
 		self.above = above
+		self.gap = gap
 	end
 
 	-- Hover and pointer position come straight off the broadcast Move events;
@@ -137,6 +150,7 @@ export class Tooltip extends SingleChildView
 		local above: boolean = self.above
 		local corner: Offset = el.inWindow()
 		local ownerWidth: float = el.size.width
+		local gap: float = self.gap
 
 		-- Placeholder first, so the builder below can close over the handle it
 		-- needs for the fade — the same knot `showDialog` and `showMenu` untie.
@@ -153,34 +167,53 @@ export class Tooltip extends SingleChildView
 			local windowWidth: float = Display.toLogical(pixelsWide as float)
 			local windowHeight: float = Display.toLogical(pixelsHigh as float)
 
+			-- Its width, guessed from the message: what keeps it on screen.
+			local estimated: float = ((#message) as float) * 7.0 + 20.0
+			local label: View = OverlayMotion(
+				handle: handle,
+				rise: 5.0,
+				child: Box(
+					color: Colors.black.withAlpha(0.85),
+					radius: 4.0,
+					padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+					child: Text(message, style: TextStyle(color: Colors.white, size: 12.0))
+				)
+			)
+
+			if above then
+				-- Its foot `gap` over what it names, and its middle over that
+				-- one's: laid out in a band either side of the middle, as wide
+				-- as the screen leaves, so it is centred on what it measures,
+				-- not on a guess at its width. Near an edge, where the band is
+				-- narrower than it, it is pushed back on screen instead.
+				local middle: float = corner.dx + ownerWidth / 2.0
+				local foot: float = windowHeight - corner.dy + gap
+				local half: float = Math.min(middle, windowWidth - middle) - 8.0
+				if half * 2.0 >= estimated then
+					return ZStack(
+						children: {
+							Positioned(
+								left: middle - half,
+								width: half * 2.0,
+								bottom: foot,
+								child: Align(alignment: Alignment.bottomCenter(), child: label)
+							),
+						}
+					)
+				end
+				local left: float = Math.clamp(middle - estimated / 2.0, 8.0, Math.max(8.0, windowWidth - estimated - 8.0))
+				return ZStack(children: {Positioned(left: left, bottom: foot, child: label)})
+			end
+
 			-- Offset from the cursor, then nudged back on screen. The width is
 			-- estimated from the message rather than measured — a tooltip is
 			-- never load-bearing enough to justify a layout pass to place it.
-			local estimated: float = ((#message) as float) * 7.0 + 20.0
 			local left: float = atMost(pointerX + 14.0, windowWidth - estimated - 8.0)
 			local top: float = atMost(pointerY + 20.0, windowHeight - 34.0)
 
-			if above then
-				left = atMost(corner.dx + (ownerWidth - estimated) / 2.0, windowWidth - estimated - 8.0)
-				top = corner.dy - 32.0
-			end
-
 			return ZStack(
 				children: {
-					Positioned(
-						left: atLeastZero(left),
-						top: atLeastZero(top),
-						child: OverlayMotion(
-							handle: handle,
-							rise: 5.0,
-							child: Box(
-								color: Colors.black.withAlpha(0.85),
-								radius: 4.0,
-								padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-								child: Text(message, style: TextStyle(color: Colors.white, size: 12.0))
-							)
-						)
-					),
+					Positioned(left: atLeastZero(left), top: atLeastZero(top), child: label),
 				}
 			)
 		end
