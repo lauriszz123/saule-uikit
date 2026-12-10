@@ -112,8 +112,18 @@ export class Tooltip extends SingleChildView
 		local open: OverlayHandle? = el.data.scratch.handle as OverlayHandle
 		local shown: boolean = open != nil
 
-		if not hovered then
+		-- Clicked, it goes, as a Mac's does, and does not come back until
+		-- the pointer has left and come back.
+		if hovered and PointerEvent.primaryHeld then
+			el.data.scratch.clicked = true
+		end
+		local clicked: boolean = (el.data.scratch.clicked as boolean?) ?? false
+
+		if not hovered or clicked then
 			el.data.scratch.waited = 0.0
+			if not hovered then
+				el.data.scratch.clicked = false
+			end
 
 			if shown then
 				-- Let it fade; the layer removes itself once it has. The slot is
