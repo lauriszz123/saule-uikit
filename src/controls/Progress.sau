@@ -153,3 +153,59 @@ export class ProgressTrack extends View
 		)
 	end
 end
+
+-- Something is being worked on, for how long is not known: eight spokes
+-- round a centre, the brightest going round once a second, as a Mac's
+-- spinner. In a button that is loading, in place of its label; on its
+-- own, for a wait of over half a second or so (a shorter one is better
+-- with nothing shown). It turns while it is drawn and stops with it.
+export class Spinner extends View
+	size: float
+	color: Color?
+
+	fn init(size: float = 16.0, color: Color? = nil, key: string? = nil)
+		self.super(key)
+
+		self.size = size
+		self.color = color
+	end
+
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.ProgressBar, value: "in progress")
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.constrain(Size(self.size, self.size))
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		el.markNeedsPaint()
+
+		local ink: Color = self.color ?? Colors.textMuted
+		local cx: float = x + el.size.width / 2.0
+		local cy: float = y + el.size.height / 2.0
+		local outer: float = atMost(el.size.width, el.size.height) / 2.0
+		local inner: float = outer * 0.45
+		local lead: integer = Math.floor(Timer.getTime() * 8.0) % 8
+		local i: integer = 0
+
+		Graphics.setLineWidth(atLeast(1.5, outer * 0.22))
+
+		while i < 8 do
+			local angle: float = ((i as float) / 8.0) * 2.0 * Math.pi - Math.pi / 2.0
+			local behind: integer = (lead - i + 8) % 8
+			local strength: float = 1.0 - (behind as float) / 8.0
+
+			ink.withAlpha(ink.a * (0.15 + 0.85 * strength * strength)).apply()
+			Graphics.line(
+				cx + Math.cos(angle) * inner,
+				cy + Math.sin(angle) * inner,
+				cx + Math.cos(angle) * outer,
+				cy + Math.sin(angle) * outer
+			)
+			i = i + 1
+		end
+
+		Graphics.setLineWidth(1.0)
+	end
+end

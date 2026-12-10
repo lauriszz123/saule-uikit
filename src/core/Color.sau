@@ -109,16 +109,40 @@ export class Colors
 	-- Text on a fill of the accent (a prominent button): white or black,
 	-- whichever reads.
 	static fn textOnAccent() -> Color
-		return Colors.onFill(Colors.primary)
+		return Colors.onFill(Colors.labelFill(Colors.primary))
 	end
 
-	-- Text on a fill of `fill`: white, or black where white does not read.
+	-- Text on a fill of `fill`: white wherever it reads (4.5:1), black
+	-- where it does not and black reads better.
 	static fn onFill(fill: Color) -> Color
-		if Colors.ratio(Colors.white, fill) >= Colors.ratio(Colors.black, fill) then
+		local white: float = Colors.ratio(Colors.white, fill)
+
+		if white >= 4.5 or white >= Colors.ratio(Colors.black, fill) then
 			return Colors.white
 		end
 
 		return Colors.black
+	end
+
+	-- A fill of `colour` for a label to sit on (a prominent button, a
+	-- badge): darkened just enough for white to read on it at 4.5:1, as a
+	-- Mac keeps white on its accent; a colour too light for that within a
+	-- third of the way to black (yellow, a pale green) is kept, and black
+	-- is written on it instead (`onFill`).
+	static fn labelFill(colour: Color) -> Color
+		local step: integer = 0
+		local now: Color = colour
+
+		while Colors.ratio(Colors.white, now) < 4.5 and step < 6 do
+			step = step + 1
+			now = colour.lerp(Colors.black, (step as float) * 0.05).withAlpha(colour.a)
+		end
+
+		if Colors.ratio(Colors.white, now) >= 4.5 then
+			return now
+		end
+
+		return colour
 	end
 
 	-- Lines between things: a hairline that fades into the surface, and

@@ -6,14 +6,68 @@ from core.TextStyle import *
 from framework.Framework import *
 from painting.Paint import *
 from gestures.Gesture import *
+from layout.ZStack import *
+from controls.Progress import *
 from core.Tween import *
 from animation.Animation import *
 from core.Input import *
 from core.Callbacks import *
 
+-- How a button is drawn, by how much it matters:
+--
+--   Prominent    filled with the accent: the one main action of a place
+--                (one to a window's region at most)
+--   Standard     a raised neutral fill, outlined: most buttons
+--   Plain        no fill until the pointer is over it, the label in the
+--                accent: low-emphasis actions in a line or a bar
+--   Destructive  a standard button with its label in red: deleting,
+--                removing, erasing
+export enum ButtonStyle
+	Prominent,
+	Standard,
+	Plain,
+	Destructive
+
+	-- The fill at rest, `tint` an accent of the button's own.
+	fn rest(tint: Color?) -> Color
+		match self
+			case ButtonStyle.Prominent then return Colors.labelFill(tint ?? Colors.primary)
+			case ButtonStyle.Plain then return Colors.transparent
+			case _ then return Colors.surfaceLight
+		end
+	end
+
+	-- What the label is drawn in.
+	fn ink(tint: Color?) -> Color
+		match self
+			case ButtonStyle.Prominent then return Colors.onFill(Colors.labelFill(tint ?? Colors.primary))
+			case ButtonStyle.Plain then return Colors.ink(tint ?? Colors.primary)
+			case ButtonStyle.Destructive then return Colors.ink(Colors.danger)
+			case _ then return Colors.text
+		end
+	end
+
+	-- The fill under the pointer (`hover`) and pressed (`press`), 0 to 1
+	-- each.
+	fn lit(tint: Color?, hover: float, press: float) -> Color
+		local rest: Color = self.rest(tint)
+
+		if self == ButtonStyle.Plain then
+			return Colors.text.withAlpha(0.06 * hover + 0.06 * press)
+		end
+
+		return rest.lerp(Colors.toward(rest, 0.08), hover).lerp(Colors.toward(rest, 0.18), press)
+	end
+
+	-- Whether it is outlined at rest.
+	fn outlined() -> boolean
+		return self == ButtonStyle.Standard or self == ButtonStyle.Destructive
+	end
+end
+
 -- A labelled, clickable box.
 --
---     Button(label: "Save", onPressed: fn() save() end)
+--     Button(label: "Save", style: ButtonStyle.Prominent, onPressed: fn() save() end)
 --
 -- Interesting bit: `Button` is *stateless*, yet it reacts to hover, press and
 -- focus. Those flags live in `context.data()` — scratch storage that belongs to
@@ -22,28 +76,36 @@ from core.Callbacks import *
 -- this; a few interaction booleans don't need a `State` object.
 --
 -- It is keyboard-operable: Tab moves focus to it, Enter or Space presses it,
--- and a focus ring is drawn while it holds focus.
+-- and a focus ring is drawn while it holds focus. Pressed, it darkens as
+-- the press lands; it acts when released over it, so sliding off cancels.
+-- `loading` puts a spinner where the label is, at the same width, and
+-- the button cannot be pressed again until it is done. A button given a
+-- `color` of its own and no style is a prominent one in that colour.
 export class Button extends View
 	label: string
 	onPressed: Action?
+	style: ButtonStyle
 
 	color: Color?
 	textColor: Color?
 	textSize: float?
 	padding: EdgeInsets?
-	radius: float
+	radius: float?
 	enabled: boolean
+	loading: boolean
 	autofocus: boolean
 
 	fn init(
 		label: string = "",
 		onPressed: Action? = nil,
+		style: ButtonStyle? = nil,
 		color: Color? = nil,
 		textColor: Color? = nil,
 		textSize: float? = nil,
 		padding: EdgeInsets? = nil,
-		radius: float = 6.0,
+		radius: float? = nil,
 		enabled: boolean = true,
+		loading: boolean = false,
 		autofocus: boolean = false,
 		key: string? = nil
 	)
@@ -57,12 +119,27 @@ export class Button extends View
 		self.padding = padding
 		self.radius = radius
 		self.enabled = enabled
+		self.loading = loading
 		self.autofocus = autofocus
+
+		if style != nil then
+			self.style = style!
+		elseif color != nil then
+			self.style = ButtonStyle.Prominent
+		else
+			self.style = ButtonStyle.Standard
+		end
 	end
 
 	-- What it is to a screen reader.
 	fn semantics(el: Element) -> Semantics?
-		return Semantics(role: AccessRole.Button, label: self.label, disabled: not self.enabled)
+		local value: string? = nil
+
+		if self.loading then
+			value = "in progress"
+		end
+
+		return Semantics(role: AccessRole.Button, label: self.label, value: value, disabled: not self.enabled)
 	end
 
 	-- It has a tick to run: see `View.ticks`.
@@ -70,22 +147,21 @@ export class Button extends View
 		return true
 	end
 
-	-- Hover, press and focus each fade rather than switch. The controllers live
-	-- in element scratch beside the flags they follow, and `motionOn` re-aims
-	-- them at the current flag every frame — so a pointer crossing the button
-	-- faster than the fade turns back from where it got to instead of snapping.
+	-- Hover, press, focus and being usable each fade rather than switch.
+	-- The controllers live in element scratch beside the flags they
+	-- follow, and `motionOn` re-aims them at the current flag every frame
+	-- — so a pointer crossing the button faster than the fade turns back
+	-- from where it got to instead of snapping.
 	--
 	-- The rebuild only happens on frames where a value actually moved, which is
 	-- roughly a tenth of a second per interaction and nothing at rest.
 	fn tick(el: Element, dt: float) -> nil
-		if not self.enabled then
-			return
-		end
-
 		local bag: table = el.data.scratch
-		local hover: AnimationController = motionOn(bag, "hover", el.data.hovered == true, Durations.hover)
-		local press: AnimationController = motionOn(bag, "press", el.data.pressed == true, Durations.press)
+		local live: boolean = self.enabled and not self.loading
+		local hover: AnimationController = motionOn(bag, "hover", live and el.data.hovered == true, Durations.hover)
+		local press: AnimationController = motionOn(bag, "press", live and el.data.pressed == true, Durations.press)
 		local ring: AnimationController = motionOn(bag, "ring", el.data.focused == true, Durations.focus)
+		local usable: AnimationController = motionOn(bag, "usable", self.enabled, Durations.fast)
 
 		-- Each has to be stepped, so the results are collected rather than
 		-- being `or`-ed inline, which would skip the later ones.
@@ -99,6 +175,10 @@ export class Button extends View
 			moved = true
 		end
 
+		if usable.step(dt) then
+			moved = true
+		end
+
 		if moved then
 			el.markNeedsBuild()
 		end
@@ -106,8 +186,9 @@ export class Button extends View
 
 	fn body(context: BuildContext) -> View
 		local scratch: ElementData = context.data()
-		local hovered: boolean = scratch.hovered == true
-		local pressed: boolean = scratch.pressed == true
+		local live: boolean = self.enabled and not self.loading
+		local hovered: boolean = live and scratch.hovered == true
+		local pressed: boolean = live and scratch.pressed == true
 		local focused: boolean = scratch.focused == true
 
 		-- The node has to survive the rebuild that every hover or focus change
@@ -118,31 +199,58 @@ export class Button extends View
 		local hoverAt: float = motionOn(bag, "hover", hovered, Durations.hover).value
 		local pressAt: float = motionOn(bag, "press", pressed, Durations.press).value
 		local ringAt: float = motionOn(bag, "ring", focused, Durations.focus).value
+		local usableAt: float = motionOn(bag, "usable", self.enabled, Durations.fast).value
 
-		local base: Color = self.color ?? Colors.primary
-		local fill: Color = base
+		local style: ButtonStyle = self.style
+		-- Lightened or darkened towards hover, then further towards press:
+		-- releasing a button the pointer is still over lands on the hover
+		-- tint rather than the resting one. Dimmed toward the surface as it
+		-- stops being usable, its label to the disabled text's colour.
+		local fill: Color = style.lit(self.color, hoverAt, pressAt)
+		fill = fill.lerp(fill.lerp(Colors.surface, 0.5), 1.0 - usableAt)
 
-		if not self.enabled then
-			fill = base.scale(0.45)
-		else
-			-- Lighten towards hover, then darken towards press. Composing them
-			-- this way means releasing a button the pointer is still over lands
-			-- on the hover tint rather than the resting one.
-			fill = base.lerp(base.scale(1.18), hoverAt).lerp(base.scale(0.8), pressAt)
+		local ink: Color = self.textColor ?? style.ink(self.color)
+		ink = ink.lerp(Colors.textDisabled(), 1.0 - usableAt)
+
+		-- The outline: a standard button's, and the focus ring over it.
+		local edge: Color? = nil
+		local edgeWidth: float = 1.0
+
+		if style.outlined() then
+			edge = Colors.separator()
 		end
 
-		local ring: Color? = nil
 		if ringAt > 0.0 then
-			ring = Colors.text.withAlpha(ringAt)
+			edge = (edge ?? Colors.focusRing().withAlpha(0.0)).lerp(Colors.focusRing(), ringAt)
+			edgeWidth = 1.0 + ringAt
 		end
 
-		local inner: View = Text(
+		local radius: float = Radius.md()
+		local given: float? = self.radius
+
+		if given != nil then
+			radius = Colors.corner(given!)
+		end
+
+		local label: View = Text(
 			self.label,
-			style: TextStyle(color: self.textColor ?? Colors.text, size: self.textSize)
+			style: TextStyle(color: ink, size: self.textSize ?? TextRole.Body.size())
 		)
+
+		-- Loading: the label kept (unseen) for the button's width, a
+		-- spinner where it was.
+		if self.loading then
+			label = ZStack(alignment: Alignment.center(), children: {
+				label.opacity(0.0),
+				Spinner(size: 14.0, color: ink),
+			})
+		end
+
+		local inner: View = label
 			.aligned(Alignment.center())
-			.padding(insets: self.padding ?? EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0))
-			.background(fill, radius: Colors.corner(self.radius), border: ring)
+			.padding(insets: self.padding ?? EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3))
+			.frame(minHeight: Touch.pick(28.0, 44.0))
+			.background(fill, radius: radius, border: edge, borderWidth: edgeWidth)
 
 		-- A disabled button is not focusable either — returning the bare inner
 		-- keeps it out of the Tab order.
@@ -155,7 +263,15 @@ export class Button extends View
 		-- other — which would also nest four detectors deep for no reason.
 		local interactive: View = GestureArea(
 			child: inner,
-			onTap: self.onPressed,
+			onTap: fn()
+				if not self.loading then
+					local pressed: Action? = self.onPressed
+
+					if pressed != nil then
+						pressed()
+					end
+				end
+			end,
 			onTapDown: fn()
 				scratch.pressed = true
 				-- Clicking a control should also focus it.
@@ -193,7 +309,7 @@ export class Button extends View
 		end
 
 		local callback: Action? = self.onPressed
-		if callback != nil then
+		if callback != nil and not self.loading then
 			callback()
 		end
 
