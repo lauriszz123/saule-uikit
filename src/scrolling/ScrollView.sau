@@ -29,17 +29,26 @@ from painting.LazyView import *
 export class Viewport extends SingleChildView
 	axis: ScrollAxis
 	controller: ScrollController
+	-- The colour of what stands over its ends (a bar, the window's
+	-- background): see `ScrollView.edgeColor`.
+	edgeColor: Color?
+
+	-- How deep the ramp at an edge is, and how far the content has to go
+	-- before it is all there: it comes in as the content starts to pass.
+	static const edgeDepth: float = 24.0
 
 	fn init(
 		child: View? = nil,
 		axis: ScrollAxis = ScrollAxis.Vertical,
 		controller: ScrollController? = nil,
+		edgeColor: Color? = nil,
 		key: string? = nil
 	)
 		self.super(child, key)
 
 		self.axis = axis
 		self.controller = controller ?? ScrollController()
+		self.edgeColor = edgeColor
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
@@ -113,8 +122,56 @@ export class Viewport extends SingleChildView
 		Graphics.intersectScissor(x, y, el.size.width, el.size.height)
 		PaintClip.narrow(x, y, el.size.width, el.size.height)
 		el.paintChildren(x, y)
+		self.paintEdges(x, y, el.size.width, el.size.height)
 		PaintClip.restore(active, left, top, right, bottom)
 		Graphics.setScissor(sx, sy, sw, sh)
+	end
+
+	-- Where content is hidden past an end, a ramp from the edge colour to
+	-- nothing, so text going under a bar fades out rather than running
+	-- into it; as deep as the content has gone past, up to `edgeDepth`.
+	local fn paintEdges(x: float, y: float, w: float, h: float) -> nil
+		local colour: Color? = self.edgeColor
+
+		if colour == nil then
+			return
+		end
+
+		local c: Color = colour!
+		local depth: float = Viewport.edgeDepth
+		local before: float = atMost(1.0, atLeastZero(self.controller.offset) / depth)
+		local after: float = atMost(1.0, atLeastZero(self.controller.maxOffset - self.controller.offset) / depth)
+		local vertical: boolean = self.axis == ScrollAxis.Vertical
+
+		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+
+		if before > 0.0 then
+			local stops: table<float> = {0.0, c.r, c.g, c.b, c.a * before, 1.0, c.r, c.g, c.b, 0.0}
+
+			if vertical then
+				Graphics.setLinearGradient(x, y, x, y + depth, stops)
+				Graphics.rectangle("fill", x, y, w, depth)
+			else
+				Graphics.setLinearGradient(x, y, x + depth, y, stops)
+				Graphics.rectangle("fill", x, y, depth, h)
+			end
+
+			Graphics.clearGradient()
+		end
+
+		if after > 0.0 then
+			local stops: table<float> = {0.0, c.r, c.g, c.b, 0.0, 1.0, c.r, c.g, c.b, c.a * after}
+
+			if vertical then
+				Graphics.setLinearGradient(x, y + h - depth, x, y + h, stops)
+				Graphics.rectangle("fill", x, y + h - depth, w, depth)
+			else
+				Graphics.setLinearGradient(x + w - depth, y, x + w, y, stops)
+				Graphics.rectangle("fill", x + w - depth, y, depth, h)
+			end
+
+			Graphics.clearGradient()
+		end
 	end
 end
 
@@ -157,6 +214,12 @@ export class ScrollView extends View
 	-- Keep the content as a picture.
 	lazy: boolean
 
+	-- The colour of what is over its ends (the bar the content goes under,
+	-- or the window's background): where there is content hidden past an
+	-- end, a ramp of it fades the content out there, so that text never
+	-- runs into a bar's text. Nil for none.
+	edgeColor: Color?
+
 	-- How far a finger goes before it scrolls rather than presses; and how
 	-- long it may rest before lifting and still fling.
 	static touchSlop: float = 10.0
@@ -171,11 +234,13 @@ export class ScrollView extends View
 		showBar: boolean = true,
 		barColor: Color? = nil,
 		lazy: boolean = true,
+		edgeColor: Color? = nil,
 		key: string? = nil,
 		content: Action? = nil
 	)
 		self.super(key)
 
+		self.edgeColor = edgeColor
 		self.child = childOf(child, content)
 		self.axis = axis
 		self.controller = controller
@@ -475,7 +540,7 @@ export class ScrollView extends View
 			content = LazyView(child: content)
 		end
 
-		local viewport: View = Viewport(child: content, axis: self.axis, controller: controller)
+		local viewport: View = Viewport(child: content, axis: self.axis, controller: controller, edgeColor: self.edgeColor)
 
 		if self.showBar then
 			viewport = ZStack(
