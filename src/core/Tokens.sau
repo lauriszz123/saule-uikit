@@ -119,25 +119,11 @@ export class Radius
 	end
 end
 
--- What a run of text is for, which gives its size and weight.
-export enum TextRole
-	Display,
-	Title1,
-	Title2,
-	Title3,
-	Headline,
-	Body,
-	Callout,
-	Subheadline,
-	Footnote,
-	Caption1,
-	Caption2
-end
-
--- Each role's size and weight. With a pointer they are a Mac's; on a
--- tablet, held in the hand, an iPad's (body 17), which `Touch.text`
--- makes of these by enlarging them all by the same share. Every size is
--- then enlarged again by the text size the system was asked for.
+-- What a run of text is for, which gives its size and weight. With a
+-- pointer the sizes are a Mac's; on a tablet, held in the hand, an
+-- iPad's (body 17), which `Touch.text` makes of these by enlarging them
+-- all by the same share. Every size is then enlarged again by the text
+-- size the system was asked for.
 --
 --   role         pointer  tablet  weight
 --   Display        26       34     700
@@ -151,13 +137,29 @@ end
 --   Footnote       10       13     400
 --   Caption1       10       12     400
 --   Caption2       10       11     500
-export class TextRoles
-	static fn size(role: TextRole) -> float
+--
+--     Text("Name").role(TextRole.Headline)
+export enum TextRole
+	Display,
+	Title1,
+	Title2,
+	Title3,
+	Headline,
+	Body,
+	Callout,
+	Subheadline,
+	Footnote,
+	Caption1,
+	Caption2
+
+	-- The size to lay it out at: with a pointer, a Mac's; on a tablet,
+	-- what `Touch.text` enlarges to an iPad's.
+	fn size() -> float
 		if Touch.on() then
-			return TextRoles.touchSize(role) / Touch.textScale
+			return self.touchSize() / Touch.textScale
 		end
 
-		match role
+		match self
 			case TextRole.Display then return 26.0
 			case TextRole.Title1 then return 22.0
 			case TextRole.Title2 then return 17.0
@@ -171,8 +173,8 @@ export class TextRoles
 	end
 
 	-- The size on a tablet, as drawn there.
-	static fn touchSize(role: TextRole) -> float
-		match role
+	fn touchSize() -> float
+		match self
 			case TextRole.Display then return 34.0
 			case TextRole.Title1 then return 28.0
 			case TextRole.Title2 then return 22.0
@@ -187,8 +189,9 @@ export class TextRoles
 		end
 	end
 
-	static fn weight(role: TextRole) -> integer
-		match role
+	-- How heavy: 400 regular, 500 medium, 600 semibold, 700 bold.
+	fn weight() -> integer
+		match self
 			case TextRole.Display then return 700
 			case TextRole.Title1 then return 700
 			case TextRole.Title2 then return 600
