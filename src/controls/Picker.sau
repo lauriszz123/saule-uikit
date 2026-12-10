@@ -112,7 +112,8 @@ export class Picker extends View
 			origin.dy + size.height + 4.0,
 			items: items,
 			width: size.width,
-			above: origin.dy
+			above: origin.dy,
+			anchorWidth: size.width
 		)
 	end
 

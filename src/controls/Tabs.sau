@@ -138,12 +138,8 @@ export class TabBar extends View
 			node: node,
 			autofocus: self.autofocus,
 			onKeyDown: fn(event: KeyEvent)
-				if event.key == "left" then
-					self.select(self.index - 1)
-
-					return true
-				elseif event.key == "right" then
-					self.select(self.index + 1)
+				if event.along() != 0 then
+					self.select(self.index + event.along())
 
 					return true
 				elseif event.key == "home" then

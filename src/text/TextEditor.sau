@@ -5,6 +5,7 @@ from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from framework.Framework import *
+from core.Locale import Locale
 from painting.Paint import *
 from gestures.Gesture import *
 from core.ThemeData import *
@@ -129,17 +130,17 @@ export class EditableParagraph extends View
 
 		-- Selection first, so the glyphs land on top of it.
 		if self.caret != self.anchor then
-			self.paintSelection(map, style, x, y, height, first, last)
+			self.paintSelection(map, style, x, y, el.size.width, height, first, last)
 		end
 
 		local i: integer = first
 		while i <= last do
-			style.draw(map.textOf(i), x, y + height * ((i - 1) as float))
+			style.draw(map.textOf(i), x + map.lineLeft(i, el.size.width), y + height * ((i - 1) as float))
 			i = i + 1
 		end
 
 		if self.caretVisible and self.caret == self.anchor then
-			local at: Offset = map.pointAt(self.caret)
+			local at: Offset = map.pointAt(self.caret, el.size.width)
 
 			if blinkOn(el, at.dx, at.dy, height) then
 				style.apply()
@@ -157,6 +158,7 @@ export class EditableParagraph extends View
 		style: TextStyle,
 		x: float,
 		y: float,
+		box: float,
 		height: float,
 		top: integer,
 		bottom: integer
@@ -189,8 +191,17 @@ export class EditableParagraph extends View
 				runEnd = last
 			end
 
-			local left: float = style.measure(String.sub(map.textOf(line), 1, runStart - start + 1)).width
-			local right: float = style.measure(String.sub(map.textOf(line), 1, runEnd - start + 1)).width
+			local text: string = map.textOf(line)
+			local indent: float = map.lineLeft(line, box)
+			local left: float = indent + style.caretX(text, runStart - start + 1)
+			local right: float = indent + style.caretX(text, runEnd - start + 1)
+
+			-- Written right to left, the run's start is the further right.
+			if right < left then
+				local swap: float = left
+				left = right
+				right = swap
+			end
 
 			wash.apply()
 			Graphics.rectangle("fill", x + left, y + height * ((line - 1) as float), right - left, height)
@@ -384,7 +395,7 @@ export class TextEditor extends View
 				self.softWrap
 			)
 
-			editor.placeCaret(map.indexAtPoint(x - padding.left, y - padding.top), extend)
+			editor.placeCaret(self.indexAtClick(map, style, x, y, padding, context), extend)
 		end
 
 		return Focus(
@@ -412,7 +423,7 @@ export class TextEditor extends View
 						self.softWrap
 					)
 
-					editor.selectWord(map.indexAtPoint(x - padding.left, y - padding.top))
+					editor.selectWord(self.indexAtClick(map, style, x, y, padding, context))
 				end,
 				onDragTo: fn(x: float, y: float)
 					seek(x, y, true)
@@ -440,6 +451,21 @@ export class TextEditor extends View
 		)
 	end
 
+	-- The caret index a click at (`x`, `y`) in the padded box lands on. The
+	-- text is as wide as its widest line, one padding in from the left, or,
+	-- mirrored in a language written right to left, from the right.
+	local fn indexAtClick(map: LineMap, style: TextStyle, x: float, y: float, padding: EdgeInsets, context: BuildContext) -> integer
+		local width: float = self.textWidth(context, padding)
+		local box: float = atMost(style.measure(map.content()).width, width)
+		local left: float = padding.left
+
+		if Locale.rightToLeft() then
+			left = GestureArea.current.width - padding.right - box
+		end
+
+		return map.indexAtPoint(x - left, y - padding.top, box)
+	end
+
 	-- Width available to the text itself, once the box's padding is removed.
 	local fn textWidth(context: BuildContext, padding: EdgeInsets) -> float
 		local outer: float = context.size().width
@@ -455,6 +481,19 @@ export class TextEditor extends View
 	-- shared behaviour, so the two stay consistent.
 	local fn edit(event: KeyEvent, editor: TextEngine, style: TextStyle, width: float) -> boolean
 		local key: string = event.key
+
+		-- On a line written right to left the arrows go the way they
+		-- point: the left one on, toward its end.
+		if key == "left" or key == "right" then
+			local lines: LineMap = LineMap(editor.text(), style, width)
+
+			if TextStyle.rightToLeft(lines.textOf(lines.lineAt(editor.caret()))) then
+				key = match key
+					case "left" then "right"
+					case _ then "left"
+				end
+			end
+		end
 
 		-- `command()`, not `ctrl`: on macOS the shortcut modifier is Command,
 		-- and the engine reports that separately from Control.

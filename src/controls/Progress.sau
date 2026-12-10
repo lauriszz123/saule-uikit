@@ -7,6 +7,7 @@ from core.TextStyle import *
 from core.ThemeData import *
 from core.Input import *
 from framework.Framework import *
+from core.Locale import Locale
 from Theme import *
 from animation.Animation import *
 from framework.Diagnostics import *
@@ -129,7 +130,14 @@ export class ProgressTrack extends View
 				atLeastZero(atMost(value!, 1.0))
 			)
 			local filled: float = el.size.width * tracked.current
-			Graphics.rectangle("fill", x, y, filled, el.size.height, radius, radius)
+			local start: float = x
+
+			-- Filled from the right, in a language written right to left.
+			if Locale.rightToLeft() then
+				start = x + el.size.width - filled
+			end
+
+			Graphics.rectangle("fill", start, y, filled, el.size.height, radius, radius)
 
 			return
 		end
@@ -152,15 +160,15 @@ export class ProgressTrack extends View
 		local sweep: float = el.size.width * 0.3
 		local travel: float = (el.size.width + sweep) * phase - sweep
 
-		Graphics.rectangle(
-			"fill",
-			atLeast(x, x + travel),
-			y,
-			atMost(sweep, el.size.width - atLeastZero(travel)),
-			el.size.height,
-			radius,
-			radius
-		)
+		local start: float = atLeast(x, x + travel)
+		local wide: float = atMost(sweep, el.size.width - atLeastZero(travel))
+
+		-- Sweeping from the right, in a language written right to left.
+		if Locale.rightToLeft() then
+			start = x + x + el.size.width - start - wide
+		end
+
+		Graphics.rectangle("fill", start, y, wide, el.size.height, radius, radius)
 	end
 end
 

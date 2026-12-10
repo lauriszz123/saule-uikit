@@ -1,6 +1,7 @@
 from shine import Graphics, Font
 from core.Color import *
 from core.Geometry import *
+from core.Locale import Locale
 
 -- Split on a single-character separator. `String.find` gives the next
 -- occurrence; everything between the cursors is one piece, including empty
@@ -530,11 +531,53 @@ export class TextStyle
 		return Graphics.getWrapStarts(text, limit, softWrap)
 	end
 
+	-- Whether `text` is written right to left: whether its first letter
+	-- with a direction (a Hebrew or Arabic one, against a Latin or Greek
+	-- one) is one written right to left. Text with none (digits, marks,
+	-- nothing) goes the language's way (`Locale.rightToLeft`). Shine draws
+	-- such text from the right (see its notes on shaping), so the caret
+	-- before its first character is at its right end.
+	static fn rightToLeft(text: string) -> boolean
+		local length: integer = String.len(text)
+
+		for i = 1, length do
+			local code: integer = String.byte(text, i) ?? 0
+
+			if (code >= 0x0590 and code <= 0x08FF) or (code >= 0xFB1D and code <= 0xFDFF) or (code >= 0xFE70 and code <= 0xFEFF) or (code >= 0x10800 and code <= 0x10FFF) or (code >= 0x1E800 and code <= 0x1EFFF) then
+				return true
+			end
+
+			if (code >= 0x41 and code <= 0x5A) or (code >= 0x61 and code <= 0x7A) or (code >= 0xC0 and code <= 0x058F and code != 0xD7 and code != 0xF7) or (code >= 0x0900 and code <= 0x1FFF) or (code >= 0x3040 and code <= 0xD7AF) then
+				return false
+			end
+		end
+
+		return Locale.rightToLeft()
+	end
+
+	-- How far across `text`, drawn from 0, the caret before its character
+	-- `index` + 1 is: after `index` characters from the left, or from the
+	-- right where it is written right to left.
+	fn caretX(text: string, index: integer) -> float
+		local before: float = self.measure(String.sub(text, 1, index)).width
+
+		if TextStyle.rightToLeft(text) then
+			return self.measure(text).width - before
+		end
+
+		return before
+	end
+
 	-- The caret index closest to `x` pixels into `text` — what a click on a text
 	-- field resolves to. Walks the prefixes and picks the nearest boundary, so
-	-- clicking the right half of a character lands after it.
+	-- clicking the right half of a character lands after it. Text written
+	-- right to left is walked from its right end.
 	fn indexAt(text: string, x: float) -> integer
 		local length: integer = String.len(text)
+
+		if length > 0 and TextStyle.rightToLeft(text) then
+			x = self.measure(text).width - x
+		end
 
 		if x <= 0.0 or length == 0 then
 			return 0

@@ -81,6 +81,11 @@ export class GestureArea extends SingleChildView
 	-- local to this view. Return true to claim it.
 	onZoom: (fn(float, float, float) -> boolean)?
 
+	-- The size of the area whose callback is running: what one that
+	-- measures from the right edge (a text field mirrored for a language
+	-- written right to left) measures from. Its points are local to it.
+	static current: Size = Size(0.0, 0.0)
+
 	fn init(
 		child: View? = nil,
 		onTap: Action? = nil,
@@ -272,6 +277,8 @@ export class GestureArea extends SingleChildView
 	end
 
 	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		GestureArea.current = el.size
+
 		if event.kind == PointerKind.Move then
 			local was: boolean = el.data.hovered == true
 

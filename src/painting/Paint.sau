@@ -6,6 +6,7 @@ from core.Tokens import *
 from core.Semantics import *
 from core.Callbacks import *
 from framework.Framework import *
+from core.Locale import Locale
 from layout.Boxes import *
 from painting.Backdrop import *
 
@@ -179,9 +180,34 @@ end
 -- ----------------------------------------------------------------------------
 
 export enum TextAlign
-	Left,
+	-- Where a line starts: the left, or the right in a language written
+	-- right to left (`Locale.rightToLeft`).
+	Leading,
 	Center,
+	-- Where a line ends: the right, or the left in a language written
+	-- right to left.
+	Trailing,
+	-- The left, in every language.
+	Left,
+	-- The right, in every language.
 	Right
+
+	-- The side it puts lines against here: Left, Center or Right.
+	fn side() -> TextAlign
+		if not Locale.rightToLeft() then
+			return match self
+				case TextAlign.Leading then TextAlign.Left
+				case TextAlign.Trailing then TextAlign.Right
+				case _ then self
+			end
+		end
+
+		return match self
+			case TextAlign.Leading then TextAlign.Right
+			case TextAlign.Trailing then TextAlign.Left
+			case _ then self
+		end
+	end
 end
 
 -- A run of text, wrapped to the width it is given.
@@ -209,7 +235,7 @@ export class Text extends View
 		style: TextStyle? = nil,
 		softWrap: boolean = true,
 		maxLines: integer? = nil,
-		align: TextAlign = TextAlign.Left,
+		align: TextAlign = TextAlign.Leading,
 		key: string? = nil
 	)
 		self.super(key)
@@ -415,16 +441,17 @@ export class Text extends View
 		local measured: table<float> = self.widths(el, laidOut)
 
 		local height: float = style.lineHeight()
+		local side: TextAlign = self.align.side()
 		local i: integer = 1
 
 		while i <= #rows do
 			local row: string = rows[i]
 			local offset: float = 0.0
 
-			if self.align != TextAlign.Left then
+			if side != TextAlign.Left then
 				local slack: float = el.size.width - (measured[i] ?? style.measure(row).width)
 
-				if self.align == TextAlign.Center then
+				if side == TextAlign.Center then
 					offset = slack / 2.0
 				else
 					offset = slack

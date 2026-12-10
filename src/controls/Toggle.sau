@@ -7,6 +7,7 @@ from core.TextStyle import *
 from core.ThemeData import *
 from core.Input import *
 from framework.Framework import *
+from core.Locale import Locale
 from Theme import *
 from animation.Animation import *
 from controls.Activatable import *
@@ -150,6 +151,12 @@ export class ToggleTrack extends View
 		local knobX: float = restX + (throwX - restX) * thrown
 		local left: float = knobX - knob - stretch * thrown
 		local wide: float = knob * 2.0 + stretch
+
+		-- Off on the right and on on the left, in a language written right
+		-- to left.
+		if Locale.rightToLeft() then
+			left = x + x + el.size.width - left - wide
+		end
 
 		-- White on the track whatever the theme: a knob in the text colour
 		-- was black, and lost, on a light one.

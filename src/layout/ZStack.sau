@@ -24,16 +24,28 @@ export class ZStack extends View
 	children: table<View>
 	alignment: Alignment
 
+	-- Whether its children are mirrored in a language written right to
+	-- left (`View.mirrors`): false for a layer whose children are placed
+	-- at points of the window (a menu, a tooltip), which are where they
+	-- are whatever the language.
+	mirrored: boolean
+
 	fn init(
 		children: table<View> = {},
 		alignment: Alignment? = nil,
+		mirrored: boolean = true,
 		key: string? = nil,
 		content: Action? = nil
 	)
 		self.super(key)
+		self.mirrored = mirrored
 
 		self.children = childrenOf(children, content)
 		self.alignment = alignment ?? Alignment.topLeft()
+	end
+
+	fn mirrors() -> boolean
+		return self.mirrored
 	end
 
 	fn childViews() -> table<View>

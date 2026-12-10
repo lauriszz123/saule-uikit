@@ -6,6 +6,7 @@ from core.ThemeData import *
 from core.Input import *
 from core.Callbacks import *
 from framework.Framework import *
+from core.Locale import Locale
 from framework.Diagnostics import *
 from Theme import *
 from gestures.Gesture import *
@@ -346,6 +347,12 @@ export class ScrollView extends View
 		if self.axis == ScrollAxis.Horizontal then
 			along = x
 			across = y
+
+			-- Mirrored, written right to left: measured from the right,
+			-- so the content follows the finger.
+			if Locale.rightToLeft() then
+				along = -x
+			end
 		end
 		local tracking: boolean = (scratch.touchTracking as boolean?) ?? false
 		local scrolling: boolean = (scratch.touchScrolling as boolean?) ?? false
@@ -573,6 +580,13 @@ export class ScrollView extends View
 
 				if not vertical then
 					delta = -dx
+
+					-- Written right to left, the view is mirrored (its start
+					-- on the right), and a sideways swipe moves it the way
+					-- the fingers go all the same.
+					if Locale.rightToLeft() then
+						delta = dx
+					end
 
 					-- A horizontal view is usually driven by a vertical wheel,
 					-- so fall back to it when there is no sideways movement.

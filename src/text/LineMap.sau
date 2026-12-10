@@ -40,6 +40,11 @@ export class LineMap
 		self.starts = style.wrapIndices(text, maxWidth, softWrap)
 	end
 
+	-- The text it maps.
+	fn content() -> string
+		return self.text
+	end
+
 	fn count() -> integer
 		return #self.starts
 	end
@@ -117,21 +122,37 @@ export class LineMap
 		return target
 	end
 
-	-- Caret index for a point in the text's own coordinate space.
-	fn indexAtPoint(x: float, y: float) -> integer
+	-- Where `line` starts across a box `box` wide: at its left, or, written
+	-- right to left (`TextStyle.rightToLeft`), as far in as puts its end
+	-- against the right.
+	fn lineLeft(line: integer, box: float) -> float
+		local text: string = self.textOf(line)
+
+		if box <= 0.0 or not TextStyle.rightToLeft(text) then
+			return 0.0
+		end
+
+		return box - self.style.measure(text).width
+	end
+
+	-- Caret index for a point in the text's own coordinate space, its
+	-- lines in a box `box` wide (see `lineLeft`).
+	fn indexAtPoint(x: float, y: float, box: float = 0.0) -> integer
 		local height: float = self.style.lineHeight()
 		local line: integer = self.clampLine(((y / height) as integer) + 1)
-		local within: integer = self.style.indexAt(self.textOf(line), x)
+		local within: integer = self.style.indexAt(self.textOf(line), x - self.lineLeft(line, box))
 
 		return self.startOf(line) + within - 1
 	end
 
-	-- Where the caret sits on screen, relative to the text's top-left.
-	fn pointAt(index: integer) -> Offset
+	-- Where the caret sits on screen, relative to the text's top-left, its
+	-- lines in a box `box` wide (see `lineLeft`).
+	fn pointAt(index: integer, box: float = 0.0) -> Offset
 		local line: integer = self.lineAt(index)
-		local prefix: string = String.sub(self.text, self.startOf(line), index)
+		local start: integer = self.startOf(line)
+		local x: float = self.lineLeft(line, box) + self.style.caretX(self.textOf(line), index - start + 1)
 
-		return Offset(self.style.measure(prefix).width, self.style.lineHeight() * ((line - 1) as float))
+		return Offset(x, self.style.lineHeight() * ((line - 1) as float))
 	end
 
 	local fn clampLine(line: integer) -> integer

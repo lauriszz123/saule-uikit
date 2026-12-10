@@ -1,3 +1,4 @@
+from core.Locale import Locale
 
 -- ============================================================================
 -- Input events
@@ -141,5 +142,24 @@ export class KeyEvent
 	-- worth fixing.
 	fn command() -> boolean
 		return self.ctrl or self.meta
+	end
+
+	-- Which way along a row an arrow key goes: -1 toward its start, 1
+	-- toward its end, 0 for any other key. The start is on the left, or
+	-- on the right in a language written right to left, where a row is
+	-- laid out from the right (`Locale.rightToLeft`); so Left goes on, to
+	-- the next tab or the next day, there.
+	fn along() -> integer
+		local step: integer = match self.key
+			case "left" then -1
+			case "right" then 1
+			case _ then 0
+		end
+
+		if Locale.rightToLeft() then
+			return -step
+		end
+
+		return step
 	end
 end

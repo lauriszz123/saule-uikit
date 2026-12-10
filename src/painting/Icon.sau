@@ -14,6 +14,7 @@ from core.Callbacks import *
 from layout.Boxes import *
 from animation.Animation import *
 from core.Tokens import *
+from core.Locale import Locale
 
 -- ============================================================================
 -- Icons
@@ -127,8 +128,10 @@ export class Icon extends View
 		-- No icon font (an app that ships none): the icons uikit's own
 		-- controls use are drawn as lines instead, so a menu still shows
 		-- its arrow and a date its chevrons.
+		local codepoint: integer = Icons.facing(self.codepoint)
+
 		if handle == nil then
-			IconShapes.draw(self.codepoint, x, y, el.size.width, el.size.height, self.size, self.color ?? Colors.text)
+			IconShapes.draw(codepoint, x, y, el.size.width, el.size.height, self.size, self.color ?? Colors.text)
 
 			return
 		end
@@ -143,7 +146,7 @@ export class Icon extends View
 		tint.apply()
 
 		local scale: float = Display.scale()
-		local glyph: string = String.char(self.codepoint)
+		local glyph: string = String.char(codepoint)
 		local width: float = Graphics.getTextWidth(glyph) / scale
 		local height: float = Graphics.getFontHeight() / scale
 
@@ -400,6 +403,40 @@ end
 -- Codepoints for the icons an app usually reaches for. The full set lives in
 -- `assets/MaterialIcons-Regular.codepoints`.
 export class Icons
+	-- Icons that point along a row, in pairs, each the other mirrored:
+	-- what a language written right to left draws in place of the other.
+	static local const twins: table<integer> = {
+		58820, 58824, -- arrow_back, arrow_forward
+		58827, 58828, -- chevron_left, chevron_right
+		58376, 58377, -- navigate_before, navigate_next
+		58132, 58133, -- keyboard_arrow_left, keyboard_arrow_right
+		58846, 58847, -- arrow_left, arrow_right
+		58844, 58845, -- first_page, last_page
+		58848, 58849, -- arrow_back_ios, arrow_forward_ios
+		57702, 57690 -- undo, redo
+	}
+
+	-- `codepoint` as it is drawn here: an icon that points along a row
+	-- (a back arrow, a chevron) the other way in a language written right
+	-- to left, as a row is laid out the other way; any other as it is.
+	static fn facing(codepoint: integer) -> integer
+		if not Locale.rightToLeft() then
+			return codepoint
+		end
+
+		for i = 1, #Icons.twins do
+			if Icons.twins[i] == codepoint then
+				if i % 2 == 1 then
+					return Icons.twins[i + 1]
+				end
+
+				return Icons.twins[i - 1]
+			end
+		end
+
+		return codepoint
+	end
+
 	-- --- Navigation --------------------------------------------------
 
 	static menu: integer = 58834

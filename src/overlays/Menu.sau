@@ -8,6 +8,7 @@ from core.ThemeData import *
 from core.Input import *
 from core.Callbacks import *
 from framework.Framework import *
+from core.Locale import Locale
 from Theme import *
 from animation.Animation import *
 from gestures.Gesture import *
@@ -39,7 +40,9 @@ from scrolling.ScrollView import *
 -- Return or Space chooses; the focus goes back to what opened it. Where
 -- there is no room below `y` and `above` is given (the top of what it
 -- opened from) it opens upward from there instead; it is kept inside the
--- window at its right edge, and taller than the window it scrolls. On a tablet (`Touch`) its rows are a finger's
+-- window, and taller than the window it scrolls. In a language written
+-- right to left it opens leftward: its right edge at `x` plus `anchorWidth`
+-- (the width of what it opened from, its edges lined up with that one's). On a tablet (`Touch`) its rows are a finger's
 -- height, as an iPad's pop-up menus are; an item `checked` has a tick
 -- before it, the others room for one.
 export fn showMenu(
@@ -48,7 +51,8 @@ export fn showMenu(
 	y: float,
 	items: table<MenuItem> = {},
 	width: float = 180.0,
-	above: float? = nil
+	above: float? = nil,
+	anchorWidth: float = 0.0
 ) -> OverlayHandle?
 	local owner: BuildOwner? = context.owner()
 
@@ -143,7 +147,13 @@ export fn showMenu(
 			list = ScrollView(child: list).frame(height: room - 12.0)
 		end
 
-		local left: float = atMost(x, windowWidth - width - 8.0)
+		local left: float = x
+
+		if Locale.rightToLeft() then
+			left = x + anchorWidth - width
+		end
+
+		left = atLeast(atMost(left, windowWidth - width - 8.0), 8.0)
 		local top: float = atMost(y, windowHeight - height - 8.0)
 
 		-- No room below and room above what it opened from: upward.
@@ -195,7 +205,9 @@ export fn showMenu(
 
 					return false
 				end,
+				-- Placed at points of the window, in every language.
 				child: ZStack(
+					mirrored: false,
 					children: {
 						Positioned(
 							left: atLeastZero(left),

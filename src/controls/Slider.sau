@@ -9,6 +9,7 @@ from core.ThemeData import *
 from core.Input import *
 from core.Callbacks import *
 from framework.Framework import *
+from core.Locale import Locale
 from Theme import *
 from animation.Animation import *
 from framework.Diagnostics import *
@@ -194,11 +195,21 @@ export class Slider extends View
 			node: node,
 			autofocus: self.autofocus,
 			onKeyDown: fn(event: KeyEvent)
-				if event.key == "left" or event.key == "down" then
+				-- The arrow toward the slider's start lowers it, whichever
+				-- side it starts on.
+				local back: string = "left"
+				local on: string = "right"
+
+				if Locale.rightToLeft() then
+					back = "right"
+					on = "left"
+				end
+
+				if event.key == back or event.key == "down" then
 					self.emit(self.value - nudge)
 
 					return true
-				elseif event.key == "right" or event.key == "up" then
+				elseif event.key == on or event.key == "up" then
 					self.emit(self.value + nudge)
 
 					return true
@@ -300,7 +311,9 @@ export class SliderTrack extends View
 		local callback: ValueChanged<float>? = self.onSeek
 
 		if callback != nil then
-			callback!(atLeastZero(atMost((x - SliderTrack.margin()) / usable, 1.0)))
+			-- From the right, in a language written right to left.
+			local along: float = Locale.leading(x, el.size.width)
+			callback!(atLeastZero(atMost((along - SliderTrack.margin()) / usable, 1.0)))
 		end
 	end
 
@@ -417,16 +430,25 @@ export class SliderTrack extends View
 		rail.apply()
 		Graphics.rectangle("fill", left, middle - 2.0, usable, 4.0, 2.0, 2.0)
 
+		-- Filled from the right, in a language written right to left.
+		local start: float = left
+		local at: float = left + filled
+
+		if Locale.rightToLeft() then
+			start = left + usable - filled
+			at = start
+		end
+
 		accent.apply()
-		Graphics.rectangle("fill", left, middle - 2.0, filled, 4.0, 2.0, 2.0)
+		Graphics.rectangle("fill", start, middle - 2.0, filled, 4.0, 2.0, 2.0)
 
 		-- Grabbed, the knob grows by a third, under the finger or pointer.
 		local knob: float = SliderTrack.knob() + swell + grabbed * SliderTrack.knob() / 3.0
 
 		accent.apply()
-		Graphics.circle("fill", left + filled, middle, knob)
+		Graphics.circle("fill", at, middle, knob)
 
-		FocusOutline.draw(left + filled - knob, middle - knob, knob * 2.0, knob * 2.0, knob, ringAt)
+		FocusOutline.draw(at - knob, middle - knob, knob * 2.0, knob * 2.0, knob, ringAt)
 
 		-- Moved, its value over the knob in a small bubble.
 		if grabbed > 0.0 and self.shown != "" then
@@ -434,7 +456,7 @@ export class SliderTrack extends View
 			local size: Size = style.measure(self.shown)
 			local w: float = size.width + Space.s2 * 2.0
 			local h: float = size.height + Space.s1 * 2.0
-			local bx: float = left + filled - w / 2.0
+			local bx: float = at - w / 2.0
 			local by: float = middle - knob - Space.s1 - h
 
 			Colors.surfaceLight.withAlpha(grabbed).apply()

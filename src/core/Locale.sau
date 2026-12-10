@@ -1,9 +1,16 @@
--- How dates are written and which day a week starts on, as the person
--- chose (Settings' Language & Region). The window manager tells every app
--- it starts, in `SAULE_DATE_FORMAT` ("dmy", "mdy" or "ymd") and
+-- The language, how dates are written and which day a week starts on, as
+-- the person chose (Settings' Language & Region). The window manager tells
+-- every app it starts, in `SAULE_LANGUAGE` (a language code: "en", "ar",
+-- "he", "fa", "ur"), `SAULE_DATE_FORMAT` ("dmy", "mdy" or "ymd") and
 -- `SAULE_FIRST_WEEKDAY` ("monday" or "sunday"); read here the first time
--- they are asked for. Without them, a week starts on Monday and a date is
--- day, month.
+-- they are asked for, so an app takes a new language the next time it
+-- starts. Without them, the language is English, a week starts on Monday
+-- and a date is day, month.
+--
+-- A language written right to left (`rightToLeft`) lays every view out
+-- mirrored: rows run from the right, what is leading is on the right, and
+-- what points along a row (a chevron, a back arrow, a slider's fill)
+-- points the other way. See `View.mirrors`.
 
 from core.Date import *
 
@@ -11,6 +18,11 @@ export class Locale
 	static local read: boolean = false
 	static local format: string = "dmy"
 	static local monday: boolean = true
+	static local spoken: string = "en"
+	static local rtl: boolean = false
+
+	-- The languages written right to left.
+	static local const rightToLeftLanguages: table<string> = {"ar", "he", "fa", "ur", "yi", "ps", "sd", "ug", "dv", "ku"}
 
 	static local fn take() -> nil
 		if Locale.read then
@@ -25,6 +37,60 @@ export class Locale
 		end
 
 		Locale.monday = (Os.getenv("SAULE_FIRST_WEEKDAY") ?? "monday") != "sunday"
+		Locale.use(Os.getenv("SAULE_LANGUAGE") ?? "en")
+	end
+
+	local static fn use(code: string) -> nil
+		-- "ar_EG.UTF-8" and "ar-EG" are Arabic as much as "ar" is.
+		local cut: integer?, _: integer? = String.find(code, "[^A-Za-z]")
+		local language: string = String.lower(code)
+
+		if cut != nil then
+			language = String.lower(String.sub(code, 1, cut! - 1))
+		end
+		Locale.spoken = language
+		Locale.rtl = false
+
+		for i = 1, #Locale.rightToLeftLanguages do
+			if Locale.rightToLeftLanguages[i] == language then
+				Locale.rtl = true
+			end
+		end
+	end
+
+	-- The language's code, as `SAULE_LANGUAGE` gave it: "en", "ar".
+	static fn languageCode() -> string
+		Locale.take()
+
+		return Locale.spoken
+	end
+
+	-- Whether the language is written right to left, and every view is
+	-- laid out mirrored.
+	static fn rightToLeft() -> boolean
+		Locale.take()
+
+		return Locale.rtl
+	end
+
+	-- Use `code`'s language from now on, for a program that changes it
+	-- while it runs (the window manager, as Settings chooses): what is
+	-- laid out next is laid out in its direction, so everything wants
+	-- building again.
+	static fn setLanguage(code: string) -> nil
+		Locale.take()
+		Locale.use(code)
+	end
+
+	-- `x` across a box `width` wide, from the leading edge: from the left,
+	-- or the right where the language is written right to left. For a view
+	-- that paints along a row itself (a slider's fill, a progress bar).
+	static fn leading(x: float, width: float) -> float
+		if Locale.rightToLeft() then
+			return width - x
+		end
+
+		return x
 	end
 
 	-- The day a week starts on, as `Date.weekday` counts: 0 for Sunday,

@@ -6,6 +6,7 @@ from core.TextStyle import *
 from core.ThemeData import *
 from core.Input import *
 from framework.Framework import *
+from core.Locale import Locale
 from Theme import *
 from animation.Animation import *
 from core.Tween import *
@@ -148,6 +149,13 @@ export class ScrollBar extends View
 	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
 		if self.controller.maxOffset <= 0.0 then
 			return false
+		end
+
+		-- In a language written right to left the bar is mirrored, along
+		-- the left edge and from the right (see `paint`): measured from the
+		-- right, the rest is as written.
+		if Locale.rightToLeft() then
+			x = el.size.width - x
 		end
 
 		if event.kind == PointerKind.Move then
@@ -309,8 +317,15 @@ export class ScrollBar extends View
 			rail = Colors.surface.withAlpha(active)
 		end
 
+		local rtl: boolean = Locale.rightToLeft()
+
 		if self.vertical() then
 			local left: float = x + el.size.width - thickness - 2.0
+
+			-- Along the left edge, in a language written right to left.
+			if rtl then
+				left = x + 2.0
+			end
 
 			if rail != nil then
 				rail!.apply()
@@ -325,6 +340,12 @@ export class ScrollBar extends View
 			if rail != nil then
 				rail!.apply()
 				Graphics.rectangle("fill", x, top, el.size.width, thickness, 2.0, 2.0)
+			end
+
+			-- Content written right to left starts at the right, and the
+			-- thumb does.
+			if rtl then
+				along = el.size.width - along - length
 			end
 
 			thumb.apply()

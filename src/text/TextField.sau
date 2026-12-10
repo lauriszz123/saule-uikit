@@ -5,6 +5,7 @@ from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from framework.Framework import *
+from core.Locale import Locale
 from painting.Paint import *
 from gestures.Gesture import *
 from core.Tween import *
@@ -135,8 +136,15 @@ export class EditableText extends View
 		if caret != anchor then
 			local first: integer = lower(caret, anchor)
 			local last: integer = higher(caret, anchor)
-			local left: float = style.measure(String.sub(self.text, 1, first)).width
-			local right: float = style.measure(String.sub(self.text, 1, last)).width
+			local left: float = style.caretX(self.text, first)
+			local right: float = style.caretX(self.text, last)
+
+			-- Written right to left, the first is the further right.
+			if right < left then
+				local swap: float = left
+				left = right
+				right = swap
+			end
 
 			local wash: Color = self.selectionColor ?? Colors.selection ?? Colors.primary.withAlpha(0.35)
 			wash.apply()
@@ -152,7 +160,7 @@ export class EditableText extends View
 
 		-- A visible selection replaces the caret, the way every editor does it.
 		if self.caretVisible and caret == anchor then
-			local prefix: float = style.measure(String.sub(self.text, 1, caret)).width
+			local prefix: float = style.caretX(self.text, caret)
 
 			if blinkOn(el, prefix, 0.0, el.size.height) then
 				-- Measuring rebinds the font, so re-apply the style before drawing.
@@ -439,8 +447,17 @@ export class TextField extends View
 		end
 
 		-- The click coordinate is local to the `GestureArea`, which wraps
-		-- the padded box, so the text starts one padding-left in.
+		-- the padded box, so the text starts one padding-left in; mirrored,
+		-- in a language written right to left, it ends one padding in from
+		-- the right.
 		local inset: float = (self.padding ?? TextField.inset()).left
+		local into = fn(x: float) -> float
+			if Locale.rightToLeft() then
+				return x - (GestureArea.current.width - inset - style.measure(shown).width)
+			end
+
+			return x - inset
+		end
 
 		local field: View = Focus(
 			child: GestureArea(
@@ -457,13 +474,13 @@ export class TextField extends View
 					node.requestFocus()
 				end,
 				onTapAt: fn(x: float, y: float)
-					editor.placeCaret(style.indexAt(shown, x - inset), false)
+					editor.placeCaret(style.indexAt(shown, into(x)), false)
 				end,
 				onDoubleTapAt: fn(x: float, y: float)
-					editor.selectWord(style.indexAt(shown, x - inset))
+					editor.selectWord(style.indexAt(shown, into(x)))
 				end,
 				onDragTo: fn(x: float, y: float)
-					editor.placeCaret(style.indexAt(shown, x - inset), true)
+					editor.placeCaret(style.indexAt(shown, into(x)), true)
 				end,
 				onHover: fn(inside: boolean)
 					data.hovered = inside
@@ -497,6 +514,15 @@ export class TextField extends View
 	-- everything else — Tab, shortcuts — keeps bubbling.
 	local fn edit(event: KeyEvent, editor: TextEngine) -> boolean
 		local key: string = event.key
+
+		-- In text written right to left the arrows go the way they point:
+		-- the left one on, toward its end.
+		if (key == "left" or key == "right") and TextStyle.rightToLeft(editor.text()) then
+			key = match key
+				case "left" then "right"
+				case _ then "left"
+			end
+		end
 
 		-- `command()`, not `ctrl`: on macOS the shortcut modifier is Command,
 		-- and the engine reports that separately from Control.

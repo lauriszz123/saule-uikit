@@ -222,7 +222,8 @@ export fn showColorPopover(
 					end
 					return false
 				end,
-				child: ZStack(children: {
+				-- Placed at points of the window, in every language.
+				child: ZStack(mirrored: false, children: {
 					Positioned(
 						left: left,
 						top: top,

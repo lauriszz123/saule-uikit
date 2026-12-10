@@ -7,6 +7,7 @@ from core.Input import *
 from core.ZStackData import *
 from core.Callbacks import *
 from core.Semantics import *
+from core.Locale import Locale
 from framework.Diagnostics import *
 
 -- ============================================================================
@@ -537,6 +538,16 @@ export class View
 
 	-- --- layout ------------------------------------------------------------
 	--
+	-- Whether its children are mirrored where the language is written right
+	-- to left (`Locale.rightToLeft`): laid out as written, then each put as
+	-- far from the right as `layout` put it from the left. So a row runs
+	-- from the right, and what is leading is on the right, with no view
+	-- knowing. False for what is the same in every language: a picture's
+	-- or a chart's own layout, a terminal's grid, a game's board.
+	fn mirrors() -> boolean
+		return true
+	end
+
 	-- Measure this view under `constraints`, lay out its children, give each
 	-- child an `offset` relative to this view's top-left corner, and return
 	-- the size chosen. A child's own size is whatever its `layout` returned.
@@ -2622,7 +2633,22 @@ export class Element
 			end
 		end
 
+		local before: table<Offset>? = nil
+
+		if Locale.rightToLeft() and #self.kids > 0 and self.view.mirrors() then
+			before = {}
+
+			for kid: Element in self.kids do
+				Table.insert(before!, kid.offset)
+			end
+		end
+
 		self.size = self.view.layout(self, constraints)
+
+		if before != nil then
+			self.mirror(before!)
+		end
+
 		self.lastConstraints = constraints
 		self.staleLayout = false
 
@@ -2635,6 +2661,23 @@ export class Element
 		end
 
 		return self.size
+	end
+
+	-- Each child layout placed, put as far from the right as it was put
+	-- from the left (see `View.mirrors`). Those it did not place this time
+	-- (their offset is the one they had, `before`) are where the last
+	-- layout put them, mirrored already.
+	local fn mirror(before: table<Offset>) -> nil
+		local width: float = self.size.width
+		local i: integer = 0
+
+		for kid: Element in self.kids do
+			i = i + 1
+
+			if i > #before or kid.offset != before[i] then
+				kid.offset = Offset(width - kid.offset.dx - kid.size.width, kid.offset.dy)
+			end
+		end
 	end
 
 	-- What layout did to the children, against where they were (`kids`,

@@ -6,6 +6,7 @@ from core.TextStyle import *
 from core.ThemeData import *
 from core.Input import *
 from framework.Framework import *
+from core.Locale import Locale
 from Theme import *
 from layout.Boxes import *
 from layout.ZStack import *
@@ -213,6 +214,7 @@ export class Tooltip extends SingleChildView
 				local half: float = Math.min(middle, windowWidth - middle) - 8.0
 				if half * 2.0 >= estimated then
 					return ZStack(
+						mirrored: false,
 						children: {
 							Positioned(
 								left: middle - half,
@@ -224,7 +226,7 @@ export class Tooltip extends SingleChildView
 					)
 				end
 				local left: float = Math.clamp(middle - estimated / 2.0, 8.0, Math.max(8.0, windowWidth - estimated - 8.0))
-				return ZStack(children: {Positioned(left: left, bottom: foot, child: label)})
+				return ZStack(mirrored: false, children: {Positioned(left: left, bottom: foot, child: label)})
 			end
 
 			-- Offset from the cursor, then nudged back on screen. The width is
@@ -233,7 +235,15 @@ export class Tooltip extends SingleChildView
 			local left: float = atMost(pointerX + 14.0, windowWidth - estimated - 8.0)
 			local top: float = atMost(pointerY + 20.0, windowHeight - 34.0)
 
+			-- To the left of the pointer, in a language written right to
+			-- left.
+			if Locale.rightToLeft() then
+				left = pointerX - 14.0 - estimated
+			end
+
+			-- Placed at points of the window, in every language.
 			return ZStack(
+				mirrored: false,
 				children: {
 					Positioned(left: atLeastZero(left), top: atLeastZero(top), child: label),
 				}
