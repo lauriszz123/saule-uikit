@@ -11,6 +11,7 @@ from layout.ZStack import *
 from overlays.Barrier import *
 from painting.Paint import *
 from overlays.Manager import *
+from painting.Backdrop import *
 
 -- ============================================================================
 -- Tooltips
@@ -40,6 +41,12 @@ export class Tooltip extends SingleChildView
 	-- where that sits inside something it should clear (a dock's icons,
 	-- inside the dock).
 	gap: float
+
+	-- Frosted glass: what is behind it blurred this far, in pixels, under
+	-- a dark tint, as a Mac's Dock names are. It fades in and out whole,
+	-- blur and all.
+	static blur: float = 18.0
+	static tint: Color = Color(0.08, 0.08, 0.1, 0.55)
 
 	fn init(
 		child: View? = nil,
@@ -172,11 +179,13 @@ export class Tooltip extends SingleChildView
 			local label: View = OverlayMotion(
 				handle: handle,
 				rise: 5.0,
-				child: Box(
-					color: Colors.black.withAlpha(0.85),
-					radius: 4.0,
-					padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+				child: Backdrop(
+					blur: Tooltip.blur,
+					tint: Tooltip.tint,
+					radius: 6.0,
+					saturation: 1.4,
 					child: Text(message, style: TextStyle(color: Colors.white, size: 12.0))
+						.padding(insets: EdgeInsets.symmetric(horizontal: 9.0, vertical: 4.0))
 				)
 			)
 
