@@ -1,5 +1,6 @@
 from shine import Window
 from core.Geometry import *
+from painting.Backdrop import *
 from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
@@ -47,7 +48,8 @@ export fn showDatePicker(
 	x: float,
 	y: float,
 	selected: Date? = nil,
-	onPicked: ValueChanged<Date>? = nil
+	onPicked: ValueChanged<Date>? = nil,
+	above: float? = nil
 ) -> OverlayHandle?
 	local owner: BuildOwner? = context.owner()
 
@@ -61,6 +63,7 @@ export fn showDatePicker(
 	end)
 
 	local handle: OverlayHandle = OverlayHandle(overlay, entry)
+	handle.returnsFocus(owner!.focus())
 	local chosen: Date = selected ?? Date.today()
 	local state: table = {cursor: chosen, month: chosen.startOfMonth()}
 
@@ -90,10 +93,17 @@ export fn showDatePicker(
 		local pixelsWide: integer, pixelsHigh: integer = Window.getSize()
 		local windowWidth: float = Display.toLogical(pixelsWide as float)
 		local windowHeight: float = Display.toLogical(pixelsHigh as float)
-		local width: float = 232.0
-		local height: float = 260.0
+		-- Seven days a row, six rows, a finger's size each by touch.
+		local cell: float = Touch.pick(32.0, 44.0)
+		local width: float = cell * 7.0 + Space.s3 * 2.0
+		local height: float = cell * 7.0 + 20.0 + Space.s2 * 2.0 + Space.s3 * 2.0
 		local left: float = atMost(x, windowWidth - width - 8.0)
 		local top: float = atMost(y, windowHeight - height - 8.0)
+
+		-- No room below and room above what it opened from: upward.
+		if y + height > windowHeight - 8.0 and above != nil and above! - height - 4.0 >= 8.0 then
+			top = above! - height - 4.0
+		end
 
 		return ModalBarrier(
 			onDismiss: fn()
@@ -197,17 +207,15 @@ export class CalendarCard extends View
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
 
-		return Box(
-			color: theme.surfaceLight,
-			border: theme.border,
-			radius: Colors.corner(8.0),
-			padding: EdgeInsets.all(10.0),
-			child: VStack(
+		-- A popover: on the transient glass, extra-large corners.
+		return Glass.surface(
+			VStack(
 				alignment: StackAlignment.Fill,
 				sizing: StackSize.Fit,
-				spacing: 6.0,
+				spacing: Space.s2,
 				children: {self.header(theme), self.weekdays(theme), self.grid(theme)}
-			)
+			).padding(Space.s3),
+			Radius.xl()
 		)
 	end
 
@@ -325,11 +333,12 @@ export class CalendarStep extends View
 
 		return GestureArea(
 			child: Box(
-				color: self.theme.surface.withAlpha(lit),
-				radius: Colors.corner(4.0),
-				padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+				color: Colors.fill(Colors.text).withAlpha(0.12 * lit),
+				radius: Radius.sm(),
+				padding: EdgeInsets.symmetric(horizontal: Space.s2, vertical: Space.s1),
+				alignment: Alignment.center(),
 				child: Icon(self.icon, 18.0, self.theme.text)
-			),
+			).frame(minWidth: Touch.pick(28.0, 44.0), minHeight: Touch.pick(28.0, 44.0)),
 			onTap: self.onTap,
 			onHover: fn(inside: boolean)
 				scratch.hovered = inside
@@ -396,34 +405,38 @@ export class CalendarDay extends View
 		local lit: float = motionOn(bag, "hover", hovered, Durations.hover).value
 		local held: float = motionOn(bag, "picked", self.selected, Durations.fast, Easings.enter).value
 
+		local accent: Color = Colors.labelFill(self.theme.primary)
 		local ink: Color = self.theme.text
 		local edge: Color? = nil
 
 		if self.muted then
-			ink = self.theme.textMuted.withAlpha(0.6)
+			ink = Colors.textTertiary()
 		end
+
+		-- White on the accent, chosen.
+		ink = ink.lerp(Colors.onFill(accent), held)
 
 		-- Hover washes in first, then the selection washes over it — so moving
 		-- across the grid and landing on a day is one continuous change rather
 		-- than two swaps.
-		local fill: Color = self.theme.surface.withAlpha(lit)
-		fill = fill.lerp(self.theme.primary, held)
+		local fill: Color = Colors.fill(Colors.text).withAlpha(0.12 * lit)
+		fill = fill.lerp(accent, held)
 
 		-- The keyboard cursor is an outline, so it reads as separate from the
 		-- selection it is moving over.
 		if self.cursor and not self.selected then
-			edge = self.theme.primary
+			edge = Colors.focusRing()
 		end
 
 		return GestureArea(
 			child: Box(
 				color: fill,
 				border: edge,
-				radius: Colors.corner(4.0),
-				padding: EdgeInsets.symmetric(horizontal: 2.0, vertical: 5.0),
+				radius: Radius.sm(),
+				padding: EdgeInsets.symmetric(horizontal: Space.hair, vertical: Space.s1),
 				alignment: Alignment.center(),
-				child: Text(self.date.day .. "", style: TextStyle(color: ink))
-			),
+				child: Text(self.date.day .. "", style: TextStyle(color: ink, size: TextRole.Body.size()))
+			).frame(minHeight: Touch.pick(28.0, 44.0)),
 			onTap: self.onTap,
 			onHover: fn(inside: boolean)
 				scratch.hovered = inside
@@ -498,7 +511,8 @@ export class DateField extends View
 				if changed != nil then
 					changed(picked)
 				end
-			end
+			end,
+			above: origin.dy
 		)
 	end
 
@@ -519,11 +533,18 @@ export class DateField extends View
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		if not self.enabled then
-			return
+		local bag: table = el.data.scratch
+		local moved: boolean = motionOn(bag, "focus", self.enabled and el.data.focused, Durations.focus).step(dt)
+
+		if motionOn(bag, "hover", self.enabled and el.data.hovered == true, Durations.hover).step(dt) then
+			moved = true
 		end
 
-		if motionOn(el.data.scratch, "focus", el.data.focused, Durations.focus).step(dt) then
+		if motionOn(bag, "usable", self.enabled, Durations.fast).step(dt) then
+			moved = true
+		end
+
+		if moved then
 			el.markNeedsBuild()
 		end
 	end
@@ -534,31 +555,41 @@ export class DateField extends View
 		local node: FocusNode = nodeFor(scratch)
 		local focused: boolean = scratch.focused == true
 
+		local bag: table = scratch.scratch
+		local hoverAt: float = motionOn(bag, "hover", self.enabled and scratch.hovered == true, Durations.hover).value
+		local usableAt: float = motionOn(bag, "usable", self.enabled, Durations.fast).value
+
 		local label: string = self.placeholder
-		local style: TextStyle = theme.caption
+		local style: TextStyle = TextStyle(color: Colors.textTertiary(), size: TextRole.Body.size())
 		local value: Date? = self.value
 
 		if value != nil then
 			label = Locale.shortDate(value!)
-			style = theme.body
+			style = style.withColor(theme.text)
 		end
 
+		style = style.withColor(style.color.lerp(Colors.textDisabled(), 1.0 - usableAt))
+
+		-- As a pop-up button's: lit under the pointer, the focus colour at
+		-- its edge with the keyboard, dimmed when it cannot be used.
+		local fill: Color = theme.surface.lerp(Colors.toward(theme.surface, 0.06), hoverAt)
 		local edge: Color = theme.border.lerp(
-			theme.primary,
-			motionOn(scratch.scratch, "focus", focused, Durations.focus).value
+			Colors.focusRing(),
+			motionOn(bag, "focus", self.enabled and focused, Durations.focus).value
 		)
+		edge = edge.lerp(theme.border.withAlpha(0.5), 1.0 - usableAt)
 
 		local box: View = Box(
 			width: self.width,
-			color: theme.surface,
+			color: fill,
 			border: edge,
-			radius: Colors.corner(theme.radius),
-			padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-			child: HStack() do
+			radius: Radius.md(),
+			padding: EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s2),
+			child: HStack(spacing: Space.s2) do
 				Text(label, style: style, softWrap: false, maxLines: 1).expanded()
-				Icon(Icons.calendarToday, 18.0, theme.textMuted)
+				Icon(Icons.calendarToday, 18.0, theme.textMuted.lerp(Colors.textDisabled(), 1.0 - usableAt))
 			end
-		)
+		).frame(minHeight: Touch.pick(28.0, 44.0))
 
 		if not self.enabled then
 			return box
@@ -572,6 +603,10 @@ export class DateField extends View
 				end,
 				onTapDown: fn()
 					node.requestFocus()
+				end,
+				onHover: fn(inside: boolean)
+					scratch.hovered = inside
+					context.markNeedsBuild()
 				end
 			),
 			node: node,
