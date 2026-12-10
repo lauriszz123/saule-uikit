@@ -229,7 +229,8 @@ export class TextEditor extends View
 	focusBorder: Color?
 	selectionColor: Color?
 	padding: EdgeInsets?
-	radius: float
+	-- Its corners; the control radius (`Radius.md`) where nil.
+	radius: float?
 	width: float?
 
 	-- Height floor, in lines. The box never shrinks below this.
@@ -250,7 +251,7 @@ export class TextEditor extends View
 		focusBorder: Color? = nil,
 		selectionColor: Color? = nil,
 		padding: EdgeInsets? = nil,
-		radius: float = 6.0,
+		radius: float? = nil,
 		width: float? = nil,
 		minLines: integer = 3,
 		enabled: boolean = true,
@@ -293,7 +294,11 @@ export class TextEditor extends View
 			return
 		end
 
-		if motionOn(el.data.scratch, "focus", el.data.focused, Durations.focus).step(dt) then
+		local bag: table = el.data.scratch
+		local hover: boolean = motionOn(bag, "hover", self.enabled and el.data.hovered == true, Durations.hover).step(dt)
+		local usable: boolean = motionOn(bag, "usable", self.enabled, Durations.fast).step(dt)
+
+		if motionOn(bag, "focus", self.enabled and el.data.focused, Durations.focus).step(dt) or hover or usable then
 			el.markNeedsBuild()
 		end
 	end
@@ -324,9 +329,11 @@ export class TextEditor extends View
 
 		local node: FocusNode = nodeFor(data)
 		local focused: boolean = data.focused
-		local style: TextStyle = self.style ?? theme.body
+		local usableAt: float = motionOn(scratch, "usable", self.enabled, Durations.fast).value
+		local hoverAt: float = motionOn(scratch, "hover", self.enabled and data.hovered == true, Durations.hover).value
+		local style: TextStyle = self.style ?? TextStyle(color: theme.text.lerp(Colors.textDisabled(), 1.0 - usableAt), size: TextRole.Body.size())
 		local editor: TextEngine = TextEngine(scratch, context, self.onChanged)
-		local padding: EdgeInsets = self.padding ?? EdgeInsets.all(10.0)
+		local padding: EdgeInsets = self.padding ?? EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s2)
 
 		local paragraph: EditableParagraph = EditableParagraph(
 			text: editor.text(),
@@ -335,14 +342,20 @@ export class TextEditor extends View
 			caretVisible: focused,
 			style: style,
 			placeholder: self.placeholder,
-			placeholderStyle: self.placeholderStyle ?? theme.caption,
+			placeholderStyle: self.placeholderStyle ?? TextStyle(color: Colors.textTertiary(), size: TextRole.Body.size()),
 			selectionColor: self.selectionColor ?? theme.selection,
 			softWrap: self.softWrap
 		)
 
-		local edge: Color = (self.border ?? theme.border).lerp(
-			self.focusBorder ?? theme.primary,
-			motionOn(scratch, "focus", focused, Durations.focus).value
+		-- As a text field's: stronger under the pointer, the focus colour
+		-- with the keyboard, faint when it cannot be used.
+		local rest: Color = self.border ?? theme.border
+		rest = rest.lerp(Colors.toward(rest, 0.25), hoverAt * 0.6)
+		rest = rest.lerp(rest.withAlpha(rest.a * 0.5), 1.0 - usableAt)
+
+		local edge: Color = rest.lerp(
+			self.focusBorder ?? Colors.focusRing(),
+			motionOn(scratch, "focus", self.enabled and focused, Durations.focus).value
 		)
 
 		local inner: View = Box(
@@ -351,7 +364,7 @@ export class TextEditor extends View
 			),
 			width: self.width,
 			color: self.background ?? theme.surface,
-			radius: Colors.corner(self.radius),
+			radius: self.radius ?? Radius.md(),
 			border: edge,
 			padding: padding,
 			clip: true
@@ -403,6 +416,10 @@ export class TextEditor extends View
 				end,
 				onDragTo: fn(x: float, y: float)
 					seek(x, y, true)
+				end,
+				onHover: fn(inside: boolean)
+					data.hovered = inside
+					context.markNeedsBuild()
 				end
 			).cursor("ibeam"),
 			node: node,
