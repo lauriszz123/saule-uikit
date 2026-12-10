@@ -11,6 +11,9 @@ from core.ThemeData import *
 from Theme import *
 from core.Input import *
 from core.Callbacks import *
+from layout.Boxes import *
+from animation.Animation import *
+from core.Tokens import *
 
 -- ============================================================================
 -- Icons
@@ -289,36 +292,60 @@ export class IconButton extends View
 		return Semantics(role: AccessRole.Button, label: self.tooltip, disabled: not self.enabled)
 	end
 
+	-- It has a tick to run: see `View.ticks`.
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local bag: table = el.data.scratch
+		local moved: boolean = motionOn(bag, "hover", self.enabled and el.data.hovered == true, Durations.hover).step(dt)
+
+		if motionOn(bag, "press", self.enabled and el.data.pressed == true, Durations.press).step(dt) then
+			moved = true
+		end
+
+		if motionOn(bag, "focus", self.enabled and el.data.focused == true, Durations.focus).step(dt) then
+			moved = true
+		end
+
+		if motionOn(bag, "usable", self.enabled, Durations.fast).step(dt) then
+			moved = true
+		end
+
+		if moved then
+			el.markNeedsBuild()
+		end
+	end
+
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
 		local scratch: ElementData = context.data()
 		local node: FocusNode = nodeFor(scratch)
-		local hovered: boolean = scratch.hovered == true
-		local focused: boolean = scratch.focused == true
+		local bag: table = scratch.scratch
+		local hoverAt: float = motionOn(bag, "hover", self.enabled and scratch.hovered == true, Durations.hover).value
+		local pressAt: float = motionOn(bag, "press", self.enabled and scratch.pressed == true, Durations.press).value
+		local focusAt: float = motionOn(bag, "focus", self.enabled and scratch.focused == true, Durations.focus).value
+		local usableAt: float = motionOn(bag, "usable", self.enabled, Durations.fast).value
 
-		local ink: Color = self.color ?? theme.textMuted
-		local fill: Color? = nil
+		-- Muted at rest, full under the pointer on a faint fill that
+		-- deepens pressed; dimmed when it cannot be used.
+		local rest: Color = self.color ?? theme.textMuted
+		local ink: Color = rest.lerp(self.color ?? theme.text, hoverAt)
+		ink = ink.lerp(Colors.textDisabled(), 1.0 - usableAt)
 
-		if not self.enabled then
-			ink = theme.textMuted.withAlpha(0.4)
-		elseif hovered then
-			ink = self.color ?? theme.text
-			fill = theme.surfaceLight
-		end
-
-		local edge: Color? = nil
-
-		if focused then
-			edge = theme.primary
-		end
+		local fill: Color = Colors.fill(Colors.text).withAlpha(0.08 * hoverAt + 0.08 * pressAt)
+		local edge: Color = Colors.focusRing().withAlpha(focusAt)
+		local target: float = Touch.pick(28.0, 44.0)
 
 		local inner: View = Box(
 			color: fill,
 			border: edge,
-			radius: theme.radius,
-			padding: EdgeInsets.all(6.0),
+			radius: Radius.sm(),
+			padding: EdgeInsets.all(Space.s1),
+			alignment: Alignment.center(),
 			child: Icon(self.icon, self.size, ink)
-		)
+		).frame(minWidth: target, minHeight: target)
 
 		if not self.enabled then
 			return inner
@@ -329,7 +356,13 @@ export class IconButton extends View
 				child: inner,
 				onTap: self.onPressed,
 				onTapDown: fn()
+					scratch.pressed = true
 					node.requestFocus()
+					context.markNeedsBuild()
+				end,
+				onTapUp: fn()
+					scratch.pressed = false
+					context.markNeedsBuild()
 				end,
 				onHover: fn(inside: boolean)
 					scratch.hovered = inside
