@@ -208,6 +208,33 @@ export class ScrollView extends View
 		if moved and not controller.shift() then
 			el.markNeedsBuild()
 		end
+
+		-- A finger on its empty part, held still for a long press: a
+		-- right-click where it is, from the top of the tree. A scroll view
+		-- takes no right-click, so what is round it has it, as with a mouse:
+		-- the folder's menu round a list of files, say. Moved first, or
+		-- let go of, it is not a hold.
+		local scratch: table = el.data.scratch
+		local since: float? = scratch.holdSince as float?
+		if since != nil then
+			if scratch.touchTracking != true or scratch.touchScrolling == true or TouchScroll.taken then
+				scratch.holdSince = nil
+			elseif Timer.getTime() - since! >= GestureArea.holdTime then
+				scratch.holdSince = nil
+				ScrollView.held(el, (scratch.holdX as float?) ?? 0.0, (scratch.holdY as float?) ?? 0.0)
+			end
+		end
+	end
+
+	-- A long press at `x`, `y` (the window's points) said as the
+	-- right-click it stands for.
+	static fn held(el: Element, x: float, y: float) -> nil
+		local root: Element = el
+		while root.parent != nil do
+			root = root.parent!
+		end
+		root.dispatch(PointerEvent(PointerKind.Down, x, y, 0.0, 0.0, 2), 0.0, 0.0)
+		root.dispatch(PointerEvent(PointerKind.Up, x, y, 0.0, 0.0, 2), 0.0, 0.0)
 	end
 
 	fn scrollsByFinger(el: Element) -> boolean
@@ -247,6 +274,11 @@ export class ScrollView extends View
 			if inside and event.isPrimary() and Mouse.isTouch() then
 				controller.halt()
 				ScrollView.follow(el, along, across)
+				-- Held still on its empty part, it is a right-click there
+				-- (see `tick`), as on anything else a finger is held on.
+				scratch.holdSince = Timer.getTime()
+				scratch.holdX = event.x
+				scratch.holdY = event.y
 
 				return true
 			end
@@ -366,8 +398,45 @@ export class ScrollView extends View
 		el.data.dragging = true
 	end
 
+	-- `el` scrolled to where it can be seen, with `margin` points to
+	-- spare, in the nearest scroll view up and down that holds it: a
+	-- field the on-screen keyboard came up over, or one Tab moved to. A
+	-- glide, and only as far as it takes; nothing when it is in sight.
+	static fn reveal(el: Element, margin: float = 16.0) -> nil
+		local top: float = 0.0
+		local node: Element = el
+
+		while node.parent != nil do
+			local parent: Element = node.parent!
+			top = top + node.offset.dy + parent.shiftY
+
+			local viewport: View = parent.view
+
+			if viewport is Viewport then
+				if viewport.axis == ScrollAxis.Vertical then
+					local room: float = parent.size.height
+					local bottom: float = top + el.size.height
+					local spare: float = Math.min(margin, Math.max((room - el.size.height) / 2.0, 0.0))
+
+					if bottom > room - spare then
+						viewport.controller.glideBy(bottom - (room - spare))
+						parent.markNeedsLayout()
+					elseif top < spare then
+						viewport.controller.glideBy(top - spare)
+						parent.markNeedsLayout()
+					end
+
+					return
+				end
+			end
+
+			node = parent
+		end
+	end
+
 	static fn letGo(el: Element) -> nil
 		local scratch: table = el.data.scratch
+		scratch.holdSince = nil
 		scratch.touchTracking = false
 		scratch.touchScrolling = false
 		el.data.dragging = false

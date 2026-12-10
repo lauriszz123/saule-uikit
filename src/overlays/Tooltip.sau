@@ -138,14 +138,18 @@ export class Tooltip extends SingleChildView
 		local handle: OverlayHandle = OverlayHandle(overlay, entry)
 
 		entry.builder = fn()
-			local windowWidth: integer, windowHeight: integer = Window.getSize()
+			-- The window in points, as everything here is placed: its size in
+			-- pixels let a menu run off the screen where there are more of them.
+			local pixelsWide: integer, pixelsHigh: integer = Window.getSize()
+			local windowWidth: float = Display.toLogical(pixelsWide as float)
+			local windowHeight: float = Display.toLogical(pixelsHigh as float)
 
 			-- Offset from the cursor, then nudged back on screen. The width is
 			-- estimated from the message rather than measured — a tooltip is
 			-- never load-bearing enough to justify a layout pass to place it.
 			local estimated: float = ((#message) as float) * 7.0 + 20.0
-			local left: float = atMost(pointerX + 14.0, (windowWidth as float) - estimated - 8.0)
-			local top: float = atMost(pointerY + 20.0, (windowHeight as float) - 34.0)
+			local left: float = atMost(pointerX + 14.0, windowWidth - estimated - 8.0)
+			local top: float = atMost(pointerY + 20.0, windowHeight - 34.0)
 
 			return ZStack(
 				children: {

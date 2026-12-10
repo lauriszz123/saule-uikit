@@ -9,6 +9,8 @@
 -- being declared, so `static center: Alignment = Alignment(...)` cannot see
 -- `Alignment` yet.
 
+from shine import Window
+
 -- `Math.max` is declared as `number`, which won't bind to a `float` slot, so
 -- the layout code uses these instead.
 export fn atLeast(value: float, floor: float) -> float
@@ -411,6 +413,12 @@ end
 export class Display
 	static local factor: float = 1.0
 
+	-- Whether the window has the keyboard: the front one. A window behind
+	-- shows no caret and does not blink one, as on a Mac, so an app left
+	-- open behind another draws nothing while nothing in it changes. Kept
+	-- by `runApp` from the window's focus.
+	static active: boolean = true
+
 	static fn scale() -> float
 		return Display.factor
 	end
@@ -430,6 +438,14 @@ export class Display
 
 	static fn toPhysical(value: float) -> float
 		return value * Display.factor
+	end
+
+	-- The window's width in points, as it is now: there from the first
+	-- build, before anything is laid out, for a layout chosen by how wide
+	-- the window is to be right the first time it is drawn.
+	static fn width() -> float
+		local wide: integer, _high: integer = Window.getSize()
+		return (wide as float) / Display.factor
 	end
 end
 

@@ -1,4 +1,4 @@
-from shine import Graphics, Timer
+from shine import Graphics, Keyboard, Mouse, Timer
 from core.Geometry import *
 from core.Color import *
 from core.TextStyle import *
@@ -21,6 +21,11 @@ from text.TextEngine import *
 -- is drawn in, at (`x`, `y`) of it and `height` tall: only that line is
 -- drawn again at the flip, wherever the view is kept in a picture.
 export fn blinkOn(el: Element, x: float, y: float, height: float) -> boolean
+	-- A window behind another: no caret, and nothing asked back for it.
+	if not Display.active then
+		return false
+	end
+
 	local now: float = Timer.getTime()
 	local second: float = (now as integer) as float
 	local phase: float = now - second
@@ -387,6 +392,14 @@ export class TextField extends View
 			child: GestureArea(
 				child: inner,
 				onTapDown: fn()
+					-- A finger on it while it already has the focus (given as
+					-- the app opened, or kept with the keyboard put away):
+					-- the want of text said again, so the system's on-screen
+					-- keyboard comes up for it, as it does for a field tapped.
+					if node.hasFocus() and Mouse.isTouch() then
+						Keyboard.setTextInput(false)
+						Keyboard.setTextInput(true)
+					end
 					node.requestFocus()
 				end,
 				onTapAt: fn(x: float, y: float)

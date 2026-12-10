@@ -70,8 +70,12 @@ export fn showMenu(
 
 		-- Rough height: enough to keep the menu on screen without measuring
 		-- it; at most the window's, less a margin each end, scrolling.
-		local windowWidth: integer, windowHeight: integer = Window.getSize()
-		local room: float = (windowHeight as float) - 16.0
+		-- The window in points, as everything here is placed: its size in
+		-- pixels let a menu run off the screen where there are more of them.
+		local pixelsWide: integer, pixelsHigh: integer = Window.getSize()
+		local windowWidth: float = Display.toLogical(pixelsWide as float)
+		local windowHeight: float = Display.toLogical(pixelsHigh as float)
+		local room: float = windowHeight - 16.0
 		local height: float = ((#rows) as float) * MenuRow.height() + 12.0
 		local list: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, children: rows)
 
@@ -80,8 +84,8 @@ export fn showMenu(
 			list = ScrollView(child: list).frame(height: room - 12.0)
 		end
 
-		local left: float = atMost(x, (windowWidth as float) - width - 8.0)
-		local top: float = atMost(y, (windowHeight as float) - height - 8.0)
+		local left: float = atMost(x, windowWidth - width - 8.0)
+		local top: float = atMost(y, windowHeight - height - 8.0)
 
 		return ModalBarrier(
 			onDismiss: fn()
@@ -135,12 +139,16 @@ export class MenuItem
 	enabled: boolean
 	-- The one chosen now, in a list to choose one from (`Picker`).
 	checked: boolean
+	-- What cannot be taken back, or loses something (Delete, Move to
+	-- Trash): in the danger colour, as a destructive action is.
+	destructive: boolean
 
-	fn init(label: string = "", onSelected: fn() -> nil = () => nil, enabled: boolean = true, checked: boolean = false)
+	fn init(label: string = "", onSelected: fn() -> nil = () => nil, enabled: boolean = true, checked: boolean = false, destructive: boolean = false)
 		self.label = label
 		self.onSelected = onSelected
 		self.enabled = enabled
 		self.checked = checked
+		self.destructive = destructive
 	end
 end
 
@@ -192,6 +200,8 @@ export class MenuRow extends View
 
 		if not self.item.enabled then
 			label = Colors.textMuted
+		elseif self.item.destructive then
+			label = Colors.danger
 		end
 
 		-- Always a colour, never nil: a row whose highlight came and went by

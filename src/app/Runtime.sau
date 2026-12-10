@@ -8,6 +8,7 @@ from framework.Diagnostics import *
 from painting.Paint import *
 from overlays.Manager import *
 from painting.LazyView import *
+from scrolling.ScrollView import *
 
 -- ============================================================================
 -- The frame loop
@@ -109,6 +110,12 @@ local fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 				else
 					focus.focusNext()
 				end
+
+				-- Moved to something scrolled out of sight: brought into it.
+				local moved: Element? = focus.focusedElement()
+				if moved != nil then
+					ScrollView.reveal(moved!)
+				end
 			end
 
 		case Event.KeyReleased(key, shift, ctrl, alt) then focus.dispatchKey(
@@ -136,6 +143,14 @@ local fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 
 		-- Asked to close, with the app deciding (`App.onCloseRequest`).
 		case Event.CloseRequested then AppLoop.closeRequested()
+
+		-- The window come to the front or gone behind another: carets shown
+		-- or taken away (`Display.active`), so drawn again.
+		case Event.FocusChanged(focused) then
+			if focused != Display.active then
+				Display.active = focused
+				Repaint.changedEverywhere()
+			end
 
 		case _ then nil
 	end
@@ -262,10 +277,12 @@ export fn runApp(
 
 		-- A resize hands back a fresh, blank framebuffer, so there is nothing
 		-- left to keep and the frame has to be redrawn.
+		local resized: boolean = false
 		for event: Event in events do
 			match event
 				case Event.Resized(_, _) then
 					needsPaint = true
+					resized = true
 					Repaint.changedEverywhere()
 
 				case _ then nil
@@ -297,6 +314,17 @@ export fn runApp(
 
 		rootElement.offset = Offset(Display.toLogical(insetLeft), Display.toLogical(insetTop))
 		rootElement.layout(Constraints.tight(inside))
+
+		-- Made smaller round what has the keyboard (the on-screen keyboard
+		-- come up under it, most often): what is typed into is kept in
+		-- sight, as on an iPad.
+		if resized then
+			local typing: Element? = focus.focusedElement()
+			if typing != nil then
+				ScrollView.reveal(typing!)
+			end
+		end
+
 		if timing then
 			times.built = Timer.getTime()
 		end

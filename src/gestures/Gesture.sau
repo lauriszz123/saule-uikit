@@ -201,6 +201,72 @@ export class GestureArea extends SingleChildView
 		return el.data.pressed == true
 	end
 
+	-- A finger held still on something with a right-click (`onSecondaryTap`)
+	-- for `holdTime` is that right-click, as a long press is on a phone or
+	-- tablet: its menu opens where the finger is, and lifting it then taps
+	-- nothing. Moving it further than `holdSlop` first is a drag or a
+	-- scroll, not a hold.
+	static holdTime: float = 0.5
+	static holdSlop: float = 10.0
+
+	local fn hasSecondary() -> boolean
+		return self.onSecondaryTap != nil or self.onSecondaryTapAt != nil
+	end
+
+	-- Only something with a right-click waits on a held finger.
+	fn ticks() -> boolean
+		return self.hasSecondary()
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local scratch = el.data.scratch
+		local since = scratch.holdSince as float?
+		if since == nil then
+			return
+		end
+		if TouchScroll.taken then
+			scratch.holdSince = nil
+			return
+		end
+		if Timer.getTime() - since! < GestureArea.holdTime then
+			return
+		end
+		scratch.holdSince = nil
+		scratch.holdFired = true
+		-- Held: no longer a press that taps.
+		if el.data.pressed == true then
+			el.data.pressed = false
+			local up: Action? = self.onTapUp
+			if up != nil then
+				up()
+			end
+		end
+		local x = (scratch.holdX as float?) ?? 0.0
+		local y = (scratch.holdY as float?) ?? 0.0
+		local secondary: Action? = self.onSecondaryTap
+		if secondary != nil then
+			secondary()
+		end
+		local secondaryAt: PointAction? = self.onSecondaryTapAt
+		if secondaryAt != nil then
+			secondaryAt!(x, y)
+		end
+		el.markNeedsPaint()
+	end
+
+	-- A finger's press landed at (x, y): a hold starts being timed.
+	local fn startHold(el: Element, x: float, y: float) -> nil
+		local scratch = el.data.scratch
+		scratch.holdFired = false
+		if not Mouse.isTouch() or not self.hasSecondary() then
+			scratch.holdSince = nil
+			return
+		end
+		scratch.holdSince = Timer.getTime()
+		scratch.holdX = x
+		scratch.holdY = y
+	end
+
 	fn isHovered(el: Element) -> boolean
 		return el.data.hovered == true
 	end
@@ -215,6 +281,16 @@ export class GestureArea extends SingleChildView
 				local callback: ValueChanged<boolean>? = self.onHover
 				if callback != nil then
 					callback(inside)
+				end
+			end
+
+			-- A held finger that moves is not held still.
+			local since = el.data.scratch.holdSince as float?
+			if since != nil then
+				local dx: float = x - ((el.data.scratch.holdX as float?) ?? x)
+				local dy: float = y - ((el.data.scratch.holdY as float?) ?? y)
+				if dx * dx + dy * dy > GestureArea.holdSlop * GestureArea.holdSlop or TouchScroll.taken then
+					el.data.scratch.holdSince = nil
 				end
 			end
 
@@ -292,6 +368,8 @@ export class GestureArea extends SingleChildView
 				return false
 			end
 
+			self.startHold(el, x, y)
+
 			if not self.wantsPress() then
 				return false
 			end
@@ -315,6 +393,15 @@ export class GestureArea extends SingleChildView
 		-- still inside; either way the pressed flag clears.
 		if not event.isPrimary() then
 			return false
+		end
+
+		-- A hold that opened the menu: lifting the finger is not a tap.
+		el.data.scratch.holdSince = nil
+		if el.data.scratch.holdFired == true then
+			el.data.scratch.holdFired = false
+			el.data.scratch.pressWaits = false
+			el.data.scratch.pressCaught = false
+			return inside
 		end
 
 		local pressed: boolean = el.data.pressed == true

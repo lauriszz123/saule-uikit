@@ -1,4 +1,4 @@
-from shine import Graphics
+from shine import Graphics, Keyboard, Mouse
 from core.Geometry import *
 from core.Color import *
 from core.TextStyle import *
@@ -371,6 +371,14 @@ export class TextEditor extends View
 			child: GestureArea(
 				child: inner,
 				onTapDown: fn()
+					-- A finger on it while it already has the focus (given as
+					-- the app opened, or kept with the keyboard put away):
+					-- the want of text said again, so the system's on-screen
+					-- keyboard comes up for it, as it does for a field tapped.
+					if node.hasFocus() and Mouse.isTouch() then
+						Keyboard.setTextInput(false)
+						Keyboard.setTextInput(true)
+					end
 					node.requestFocus()
 				end,
 				onTapAt: fn(x: float, y: float)

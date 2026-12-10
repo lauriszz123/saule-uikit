@@ -83,11 +83,15 @@ export fn showDatePicker(
 	end
 
 	entry.builder = fn()
-		local windowWidth: integer, windowHeight: integer = Window.getSize()
+		-- The window in points, as everything here is placed: its size in
+		-- pixels let a menu run off the screen where there are more of them.
+		local pixelsWide: integer, pixelsHigh: integer = Window.getSize()
+		local windowWidth: float = Display.toLogical(pixelsWide as float)
+		local windowHeight: float = Display.toLogical(pixelsHigh as float)
 		local width: float = 232.0
 		local height: float = 260.0
-		local left: float = atMost(x, (windowWidth as float) - width - 8.0)
-		local top: float = atMost(y, (windowHeight as float) - height - 8.0)
+		local left: float = atMost(x, windowWidth - width - 8.0)
+		local top: float = atMost(y, windowHeight - height - 8.0)
 
 		return ModalBarrier(
 			onDismiss: fn()
