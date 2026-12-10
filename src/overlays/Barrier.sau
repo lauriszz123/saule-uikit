@@ -183,13 +183,19 @@ export class OverlayMotion extends View
 	handle: OverlayHandle
 	child: View?
 	rise: float
+	-- Faded where it is drawn (`Fade`) rather than through a picture of it
+	-- (`Opacity`): for something small that is one piece, glass and a line
+	-- of text, which a picture would cut at its edges and show its glass
+	-- apart from.
+	direct: boolean
 
-	fn init(handle: OverlayHandle, child: View? = nil, rise: float = 10.0, key: string? = nil)
+	fn init(handle: OverlayHandle, child: View? = nil, rise: float = 10.0, direct: boolean = false, key: string? = nil)
 		self.super(key)
 
 		self.handle = handle
 		self.child = claimed(child)
 		self.rise = rise
+		self.direct = direct
 	end
 
 	-- It has a tick to run: see `View.ticks`.
@@ -207,8 +213,15 @@ export class OverlayMotion extends View
 
 	fn body(context: BuildContext) -> View
 		local shown: float = self.handle.progress()
+		local child: View = self.child ?? Frame()
 
-		return (self.child ?? Frame()).opacity(shown).padding(
+		if self.direct then
+			return child.fade(shown).padding(
+				insets: EdgeInsets.only(top: self.rise * (1.0 - shown))
+			)
+		end
+
+		return child.opacity(shown).padding(
 			insets: EdgeInsets.only(top: self.rise * (1.0 - shown))
 		)
 	end

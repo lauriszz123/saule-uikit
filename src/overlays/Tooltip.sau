@@ -186,9 +186,12 @@ export class Tooltip extends SingleChildView
 
 			-- Its width, guessed from the message: what keeps it on screen.
 			local estimated: float = ((#message) as float) * 7.0 + 20.0
+			-- Faded as it is drawn: through a picture of it, its glass was
+			-- cut at the picture's edges and came apart from its text.
 			local label: View = OverlayMotion(
 				handle: handle,
 				rise: 5.0,
+				direct: true,
 				child: Backdrop(
 					blur: Tooltip.blur,
 					tint: Tooltip.tint,
