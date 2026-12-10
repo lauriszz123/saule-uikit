@@ -146,6 +146,20 @@ export class LazyView extends SingleChildView
 			return
 		end
 
+		-- More of it in sight than a picture holds (a bar across a wide
+		-- screen of many pixels to a point): drawn as it is, not kept. A
+		-- picture of the middle `largest` pixels left its ends undrawn.
+		local most: float = LazyView.largest as float
+		if seenRight - seenLeft > most or seenBottom - seenTop > most then
+			el.data.scratch.lazyCanvas = nil
+			el.data.scratch.lazySpare = nil
+			el.data.scratch.lazySize = nil
+			el.takeNeedsPaint()
+			el.paintChildren(x, y)
+
+			return
+		end
+
 		-- The part out of date, if only a part is, in the picture's pixels.
 		local damaged: boolean = el.damaged
 		local damageLeft: float = Math.floor((x + el.damageLeft) * density - left) as float
