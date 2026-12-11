@@ -34,8 +34,8 @@ export class NavigationStack extends View
 	fn init(root: View, top: View? = nil, key: string? = nil)
 		self.super(key)
 
-		self.root = root
-		self.top = top
+		self.root = claimed(root) ?? root
+		self.top = claimed(top)
 	end
 
 	fn ticks() -> boolean
@@ -100,7 +100,7 @@ class StackScreen extends View
 	fn init(child: View, key: string? = nil)
 		self.super(key)
 
-		self.child = child
+		self.child = claimed(child) ?? child
 	end
 
 	fn body(context: BuildContext) -> View

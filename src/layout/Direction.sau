@@ -9,7 +9,7 @@ export class LeftToRight extends View
 	fn init(child: View, key: string? = nil)
 		self.super(key)
 
-		self.child = child
+		self.child = claimed(child) ?? child
 	end
 
 	fn keepsDirection() -> boolean

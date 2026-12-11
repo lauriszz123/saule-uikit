@@ -31,7 +31,7 @@ export class WindowGlass extends View
 	fn init(child: View, color: Color, cover: float? = nil, key: string? = nil)
 		self.super(key)
 
-		self.child = child
+		self.child = claimed(child) ?? child
 		self.color = color
 		self.cover = cover
 	end
