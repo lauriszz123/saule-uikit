@@ -218,6 +218,9 @@ export fn runApp(
 	-- whole window is drawn again, as after a resize.
 	local insetsWere: string = ""
 
+	-- The scale the last frame was laid out and drawn at.
+	local scaleWas: float = Display.scale()
+
 	-- How many frames in a row had no event, rebuilt nothing and painted
 	-- nothing. After a few of them the loop waits for input instead of
 	-- going round at the screen's rate: see the end of the frame.
@@ -270,6 +273,17 @@ export fn runApp(
 		-- Both of these can change while running: the window is resizable, and
 		-- moving it to another monitor can change the density.
 		Display.setScale(Window.getScale())
+		-- Changed, everything is laid out and drawn again at it. The
+		-- window's pixels can stay as many (a display server says how
+		-- large to draw after the app's first frame, at the size it
+		-- opened at), so no resize says so, and a quiet app would keep
+		-- a frame drawn at the old scale.
+		if Display.scale() != scaleWas then
+			scaleWas = Display.scale()
+			rootElement.markNeedsBuild()
+			Repaint.request()
+			needsPaint = true
+		end
 
 		rootElement.tick(Timer.getDelta())
 		if timing then
