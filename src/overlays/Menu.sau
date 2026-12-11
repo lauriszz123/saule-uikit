@@ -234,6 +234,11 @@ export fn showMenu(
 							child: OverlayMotion(
 								handle: handle,
 								rise: 8.0,
+								-- Faded as it is drawn: its glass blurs
+								-- what is behind from the first frame, as
+								-- it does once open, not through a picture
+								-- that came in black on some graphics chips.
+								direct: true,
 								child: Glass.surface(list.padding(MenuRow.inset), Radius.md())
 							)
 						),
