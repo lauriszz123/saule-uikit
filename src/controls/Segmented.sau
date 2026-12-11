@@ -192,7 +192,13 @@ class SegmentLabel extends View
 		local label = Text(self.title).font(self.size).foregroundStyle(ink).lineLimit(
 			1
 		)
-		local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0)
+		-- The room either side of the words gives way as the text chosen
+		-- grows, to half at the most, so that the choices still fit a
+		-- phone's width.
+		local inset = EdgeInsets.symmetric(horizontal: 12.0 / Sizes.grown(), vertical: 4.0)
+		if inset.left < 6.0 then
+			inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0)
+		end
 		return GestureArea(
 			child: label.padding(insets: inset),
 			onTap: self.onTap,
