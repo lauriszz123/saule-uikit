@@ -71,11 +71,13 @@ end
 
 local fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 	match event
-		case Event.MousePressed(x, y, button) then root.dispatch(
-			PointerEvent(PointerKind.Down, Display.toLogical(x), Display.toLogical(y), 0.0, 0.0, button),
-			0.0,
-			0.0
-		)
+		case Event.MousePressed(x, y, button) then
+			local before: Element? = focus.focusedElement()
+			local at: float = Display.toLogical(x)
+			local down: float = Display.toLogical(y)
+
+			root.dispatch(PointerEvent(PointerKind.Down, at, down, 0.0, 0.0, button), 0.0, 0.0)
+			focus.pressedAt(at, down, before)
 
 		case Event.MouseReleased(x, y, button) then root.dispatch(
 			PointerEvent(PointerKind.Up, Display.toLogical(x), Display.toLogical(y), 0.0, 0.0, button),

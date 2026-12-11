@@ -143,13 +143,19 @@ export class FocusData
 	-- Tab can't walk into the screen behind it.
 	modal: boolean
 
+	-- Keep the keyboard through a press elsewhere in the window. A
+	-- control lets it go then (a field, a row); a view that is the
+	-- keyboard's home (another program's window shown inside) keeps it.
+	keepsKeyboard: boolean
+
 	fn init(
 		node: FocusNode? = nil,
 		autofocus: boolean = false,
 		wantsText: boolean = false,
 		global: boolean = false,
 		tabStop: boolean = true,
-		modal: boolean = false
+		modal: boolean = false,
+		keepsKeyboard: boolean = false
 	)
 		self.node = node
 		self.autofocus = autofocus
@@ -157,6 +163,7 @@ export class FocusData
 		self.global = global
 		self.tabStop = tabStop
 		self.modal = modal
+		self.keepsKeyboard = keepsKeyboard
 	end
 end
 
@@ -363,6 +370,39 @@ export class FocusManager
 
 	fn unfocus() -> nil
 		self.setFocus(nil)
+	end
+
+	-- A press at `x`, `y` (window coordinates) has been routed; `before`
+	-- had the keyboard when it came. Still having it, with the press
+	-- outside it, a control (a field, a row) lets the keyboard go, as a
+	-- click elsewhere in a Mac's window takes it off a field.
+	fn pressedAt(x: float, y: float, before: Element?) -> nil
+		if before == nil or self.focused != before then
+			return
+		end
+
+		local data: FocusData? = before!.view.focusData()
+
+		if data == nil or not data!.tabStop or data!.keepsKeyboard then
+			return
+		end
+
+		local left: float = 0.0
+		local top: float = 0.0
+		local up: Element? = before
+
+		while up != nil do
+			left = left + up!.offset.dx
+			top = top + up!.offset.dy
+			up = up!.parent
+		end
+
+		local size: Size = before!.size
+		local inside = x >= left and y >= top and x <= left + size.width and y <= top + size.height
+
+		if not inside then
+			self.setFocus(nil)
+		end
 	end
 
 	-- Tab / shift-Tab traversal, wrapping at both ends.

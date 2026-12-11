@@ -569,6 +569,9 @@ export class Focus extends SingleChildView
 	-- shortcuts can't reach the screen behind it.
 	modal: boolean
 
+	-- Keep the keyboard through a press elsewhere (`FocusData`).
+	keepsKeyboard: boolean
+
 	onKeyDown: KeyHandler?
 	onKeyUp: KeyHandler?
 	onText: (fn(string) -> boolean)?
@@ -587,9 +590,11 @@ export class Focus extends SingleChildView
 		onKeyUp: KeyHandler? = nil,
 		onText: (fn(string) -> boolean)? = nil,
 		onFocusChange: ValueChanged<boolean>? = nil,
-		key: string? = nil
+		key: string? = nil,
+		keepsKeyboard: boolean = false
 	)
 		self.super(child, key)
+		self.keepsKeyboard = keepsKeyboard
 
 		self.node = node
 		self.autofocus = autofocus
@@ -611,7 +616,7 @@ export class Focus extends SingleChildView
 			return nil
 		end
 
-		return FocusData(self.node, self.autofocus, self.wantsText, self.global, self.tabStop, self.modal)
+		return FocusData(self.node, self.autofocus, self.wantsText, self.global, self.tabStop, self.modal, self.keepsKeyboard)
 	end
 
 	fn handleKey(el: Element, event: KeyEvent) -> boolean
