@@ -374,7 +374,7 @@ export class Blur
 		while #Blur.wanted > Blur.most do
 			local oldest: string = Blur.wanted[1]
 			Table.remove(Blur.wanted, 1)
-			Blur.kept[oldest] = nil
+			Table.removeKey(Blur.kept, oldest)
 		end
 		return images
 	end

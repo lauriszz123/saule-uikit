@@ -76,8 +76,9 @@ export class WindowGlass extends View
 		else
 			self.color.apply()
 			Graphics.rectangle("fill", x, y, w, h)
-			if bag.glassPart != nil then
-				WindowGlass.parts[bag.glassPart as integer] = nil
+			local part = bag.glassPart as integer?
+			if part != nil then
+				Table.removeKey(WindowGlass.parts, part!)
 			end
 		end
 
@@ -85,8 +86,9 @@ export class WindowGlass extends View
 	end
 
 	fn unmounted(el: Element) -> nil
-		if el.data.scratch.glassPart != nil then
-			WindowGlass.parts[el.data.scratch.glassPart as integer] = nil
+		local part = el.data.scratch.glassPart as integer?
+		if part != nil then
+			Table.removeKey(WindowGlass.parts, part!)
 		end
 	end
 
