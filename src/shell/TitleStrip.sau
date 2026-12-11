@@ -10,18 +10,20 @@
 -- Pressed where none of its controls is and dragged, the strip moves the
 -- window; double-clicked there, it does what a title bar's double-click
 -- does (`StripGrip`).
-from shine import Mouse, Timer, Window
+from shine import Display, Mouse, Timer, Window
 from core.Geometry import *
 from core.Tokens import *
 from core.Input import *
+from core.Locale import *
 from framework.Framework import *
 
 export class TitleStrip
 	-- Whether the display server took the strip, and how far its window
-	-- buttons reach in from the strip's leading and trailing ends.
+	-- buttons reach in from the window's left and right edges: from the
+	-- right where the desktop's language is written right to left.
 	static on: boolean = false
-	static leading: float = 0.0
-	static trailing: float = 0.0
+	static left: float = 0.0
+	static right: float = 0.0
 
 	-- The window's title, shown in the strip.
 	static title: string = ""
@@ -90,21 +92,37 @@ export class TitleStrip
 			Window.setTitleBar(wanted)
 		end
 
-		local on: boolean, leading: float, trailing: float = Window.getTitleBar()
+		local on: boolean, left: float, right: float = Window.getTitleBar()
 		local claimsNow: integer = TitleStrip.claims
 		local any: boolean = on != TitleStrip.on
-			or leading != TitleStrip.leading
-			or trailing != TitleStrip.trailing
+			or left != TitleStrip.left
+			or right != TitleStrip.right
 			or (claimsNow > 0) != (TitleStrip.claimsSeen > 0)
 			or (on and TitleStrip.title != TitleStrip.titleSeen)
 
 		TitleStrip.on = on
-		TitleStrip.leading = leading
-		TitleStrip.trailing = trailing
+		TitleStrip.left = left
+		TitleStrip.right = right
 		TitleStrip.claimsSeen = claimsNow
 		TitleStrip.titleSeen = TitleStrip.title
 
 		return any
+	end
+
+	-- How far the window's buttons reach over a strip `fromLeft` in from
+	-- the window's left edge and `fromRight` in from its right: at the
+	-- strip's leading end, then its trailing end, as this app reads (the
+	-- right first where its language is written right to left). None
+	-- where the strip stands clear of them, past a sidebar.
+	static fn reach(fromLeft: float, fromRight: float) -> (float, float)
+		local onLeft: float = atLeastZero(TitleStrip.left - fromLeft)
+		local onRight: float = atLeastZero(TitleStrip.right - fromRight)
+
+		if Locale.rightToLeft() then
+			return onRight, onLeft
+		end
+
+		return onLeft, onRight
 	end
 end
 
@@ -212,18 +230,19 @@ export class StripClaim extends View
 	end
 end
 
--- What tells where it is drawn across the window (`onX`, as it is
--- painted): a toolbar beside a sidebar leaves room only for as much of
--- the window's buttons as reaches over it.
+-- What tells where it is drawn across the window (`onPlace`, as it is
+-- painted: how far in from the window's left edge, and from its right):
+-- a toolbar beside a sidebar leaves room only for as much of the
+-- window's buttons as reaches over it.
 export class StripPlace extends View
 	child: View
-	onX: fn(float) -> nil
+	onPlace: fn(float, float) -> nil
 
-	fn init(child: View, onX: fn(float) -> nil, key: string? = nil)
+	fn init(child: View, onPlace: fn(float, float) -> nil, key: string? = nil)
 		self.super(key)
 
 		self.child = claimed(child) ?? child
-		self.onX = onX
+		self.onPlace = onPlace
 	end
 
 	fn body(context: BuildContext) -> View
@@ -233,8 +252,10 @@ export class StripPlace extends View
 	fn paint(el: Element, x: float, y: float) -> nil
 		el.paintChildren(x, y)
 
-		local told: fn(float) -> nil = self.onX
+		local told: fn(float, float) -> nil = self.onPlace
+		local wide: integer, _ = Window.getSize()
+		local right: float = (wide as float) / Display.scale() - x - el.size.width
 
-		told(x)
+		told(x, right)
 	end
 end

@@ -243,12 +243,15 @@ export class Toolbar extends View
 		if unified then
 			-- Only as much room as the window's buttons reach over it: none
 			-- where it stands past a sidebar they are over.
-			local at: float = bag.atX as float ?? 0.0
-			local room: float = atLeastZero(TitleStrip.leading - at)
+			-- (Laid out as written, the leading inset is mirrored to the
+			-- right with the rest where the language runs right to left.)
+			local fromLeft: float = bag.atX as float ?? 0.0
+			local fromRight: float = bag.atRight as float ?? 0.0
+			local first: float, last: float = TitleStrip.reach(fromLeft, fromRight)
 
 			insets = EdgeInsets.only(
-				left: atLeast(room, self.inset),
-				right: self.inset + TitleStrip.trailing
+				left: atLeast(first, self.inset),
+				right: atLeast(last, self.inset)
 			)
 		end
 
@@ -285,9 +288,10 @@ export class Toolbar extends View
 		if unified then
 			local element: Element = context.element()
 
-			whole = StripPlace(whole, fn(x: float)
-				if bag.atX as float? != x then
+			whole = StripPlace(whole, fn(x: float, right: float)
+				if bag.atX as float? != x or bag.atRight as float? != right then
 					bag.atX = x
+					bag.atRight = right
 					element.markNeedsBuild()
 					Repaint.request()
 				end
