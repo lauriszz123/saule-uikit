@@ -33,6 +33,7 @@ export from framework.Accessibility import *
 export from layout.Boxes import *
 export from layout.Stacks import *
 export from layout.ZStack import *
+export from layout.Direction import *
 
 -- The ambient theme, read by every control below.
 export from Theme import *

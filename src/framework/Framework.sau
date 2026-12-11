@@ -548,6 +548,13 @@ export class View
 		return true
 	end
 
+	-- Whether everything in it is laid out left to right whatever the
+	-- language, this view and all its descendants (`LeftToRight`): what
+	-- stands where the screen says, as a desktop's windows do.
+	fn keepsDirection() -> boolean
+		return false
+	end
+
 	-- Measure this view under `constraints`, lay out its children, give each
 	-- child an `offset` relative to this view's top-left corner, and return
 	-- the size chosen. A child's own size is whatever its `layout` returned.
@@ -1789,6 +1796,10 @@ export class Element
 	parent: Element?
 	owner: BuildOwner?
 
+	-- Inside a view that keeps its direction (`View.keepsDirection`):
+	-- laid out left to right in every language.
+	unmirrored: boolean = false
+
 	-- Written by the parent during layout. `offset` is relative to the
 	-- parent's top-left corner.
 	size: Size
@@ -1898,6 +1909,8 @@ export class Element
 			else
 				self.enclosing = parent!.enclosing
 			end
+
+			self.unmirrored = parent!.unmirrored or parent!.view.keepsDirection()
 		end
 
 		local created: State? = self.view.createState()
@@ -2635,7 +2648,7 @@ export class Element
 
 		local before: table<Offset>? = nil
 
-		if Locale.rightToLeft() and #self.kids > 0 and self.view.mirrors() then
+		if Locale.rightToLeft() and #self.kids > 0 and self.view.mirrors() and not self.unmirrored and not self.view.keepsDirection() then
 			before = {}
 
 			for kid: Element in self.kids do

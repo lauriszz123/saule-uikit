@@ -1,0 +1,22 @@
+-- `child` and all in it laid out left to right, whatever the language:
+-- what stands where the screen says rather than where reading starts (a
+-- desktop's windows, a map, a keyboard's keys). See `View.keepsDirection`.
+from framework.Framework import *
+
+export class LeftToRight extends View
+	child: View
+
+	fn init(child: View, key: string? = nil)
+		self.super(key)
+
+		self.child = child
+	end
+
+	fn keepsDirection() -> boolean
+		return true
+	end
+
+	fn body(context: BuildContext) -> View
+		return self.child
+	end
+end
