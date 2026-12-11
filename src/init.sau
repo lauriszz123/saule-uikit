@@ -48,6 +48,7 @@ export from painting.Blur import *
 export from painting.Backdrop import *
 export from painting.LazyView import *
 export from painting.Motion import *
+export from animation.Appear import *
 
 -- Input and motion.
 export from gestures.Gesture import *
