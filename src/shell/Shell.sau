@@ -4,6 +4,7 @@ from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from framework.Framework import *
+from framework.Diagnostics import Repaint
 from painting.Paint import *
 from gestures.Gesture import *
 from core.ThemeData import *
@@ -151,6 +152,10 @@ export class Toolbar extends View
 	-- one, never claiming it.
 	standIn: boolean
 
+	-- Whether the window's title stands first in it as the window's strip:
+	-- not where its own row names what is shown (a folder, a month).
+	windowTitle: boolean
+
 	fn init(
 		title: string = "",
 		leading: View? = nil,
@@ -162,6 +167,7 @@ export class Toolbar extends View
 		rule: boolean = true,
 		strip: boolean = true,
 		standIn: boolean = false,
+		windowTitle: boolean = true,
 		key: string? = nil,
 		content: Action? = nil
 	)
@@ -178,6 +184,7 @@ export class Toolbar extends View
 		self.rule = rule
 		self.strip = strip
 		self.standIn = standIn
+		self.windowTitle = windowTitle
 	end
 
 	-- What it is to a screen reader.
@@ -199,7 +206,7 @@ export class Toolbar extends View
 		end
 
 		if #self.children > 0 then
-			if unified and named != "" then
+			if unified and self.windowTitle and named != "" then
 				row[#row + 1] = Text(named, softWrap: false, maxLines: 1).role(TextRole.Headline).foregroundStyle(Colors.text)
 			end
 
@@ -231,10 +238,16 @@ export class Toolbar extends View
 
 		local high: float = self.height ?? Sizes.bar()
 		local insets: EdgeInsets = EdgeInsets.symmetric(horizontal: self.inset)
+		local bag: table = context.data().scratch
 
 		if unified then
+			-- Only as much room as the window's buttons reach over it: none
+			-- where it stands past a sidebar they are over.
+			local at: float = bag.atX as float ?? 0.0
+			local room: float = atLeastZero(TitleStrip.leading - at)
+
 			insets = EdgeInsets.only(
-				left: atLeast(TitleStrip.leading, self.inset),
+				left: atLeast(room, self.inset),
 				right: self.inset + TitleStrip.trailing
 			)
 		end
@@ -267,6 +280,18 @@ export class Toolbar extends View
 				show(strip)
 				Divider()
 			end
+		end
+
+		if unified then
+			local element: Element = context.element()
+
+			whole = StripPlace(whole, fn(x: float)
+				if bag.atX as float? != x then
+					bag.atX = x
+					element.markNeedsBuild()
+					Repaint.request()
+				end
+			end)
 		end
 
 		if self.strip and not self.standIn then

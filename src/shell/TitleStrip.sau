@@ -36,6 +36,21 @@ export class TitleStrip
 	-- How high the strip asked for was last (`Window.setTitleBar`).
 	static local asked: float = -1.0
 
+	-- How far down from the window's top what stands beside the strip
+	-- starts, a sidebar running up to the window's top under the window's
+	-- buttons: as high as the strip where the system takes it, else 0.
+	static fn clearance() -> float
+		if not TitleStrip.on then
+			return 0.0
+		end
+
+		if TitleStrip.claims > 0 then
+			return TitleStrip.claimedHeight
+		end
+
+		return Sizes.bar()
+	end
+
 	-- Whether a toolbar is the window's strip now.
 	static fn claimed() -> boolean
 		return TitleStrip.claims > 0
@@ -194,5 +209,32 @@ export class StripClaim extends View
 			el.data.scratch.claiming = false
 			TitleStrip.release()
 		end
+	end
+end
+
+-- What tells where it is drawn across the window (`onX`, as it is
+-- painted): a toolbar beside a sidebar leaves room only for as much of
+-- the window's buttons as reaches over it.
+export class StripPlace extends View
+	child: View
+	onX: fn(float) -> nil
+
+	fn init(child: View, onX: fn(float) -> nil, key: string? = nil)
+		self.super(key)
+
+		self.child = claimed(child) ?? child
+		self.onX = onX
+	end
+
+	fn body(context: BuildContext) -> View
+		return self.child
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		el.paintChildren(x, y)
+
+		local told: fn(float) -> nil = self.onX
+
+		told(x)
 	end
 end
