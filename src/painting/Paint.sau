@@ -70,22 +70,26 @@ export class Surface extends SingleChildView
 		local fill: Color? = self.color
 		local inside: boolean = Behind.inside
 		local solid: Color? = Behind.solid
+		local shadow: float = TextStyle.shadow
 
 		if fill != nil then
 			fill.apply()
 			Graphics.rectangle("fill", x, y, el.size.width, el.size.height, self.radius, self.radius)
 
 			-- What is in it lies on it: an edge of what scrolls in it
-			-- fades into it (`Behind`).
+			-- fades into it (`Behind`), and text on it needs no shadow
+			-- (`Legible`).
 			if fill!.a >= 0.99 then
 				Behind.inside = true
 				Behind.solid = fill
+				TextStyle.shadow = 0.0
 			end
 		end
 
 		el.paintChildren(x, y)
 		Behind.inside = inside
 		Behind.solid = solid
+		TextStyle.shadow = shadow
 
 		local outline: Color? = self.border
 

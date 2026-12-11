@@ -11,6 +11,7 @@
 from shine import Graphics, Window
 from core.Geometry import *
 from core.Color import *
+from core.TextStyle import *
 from framework.Framework import *
 from painting.Backdrop import *
 from painting.Edges import *
@@ -60,6 +61,8 @@ export class WindowGlass extends View
 		local solid: Color? = Behind.solid
 		local tint: Color = Behind.tint
 		local glassShare: float = Behind.share
+		-- Text on it as on any glass (`Backdrop.legibility`).
+		local shadow: float = TextStyle.shadow
 
 		if WindowGlass.shows() then
 			-- Cleared to nothing, then the tint: the server's blur shows
@@ -86,6 +89,7 @@ export class WindowGlass extends View
 			Behind.solid = nil
 			Behind.tint = self.color
 			Behind.share = share
+			TextStyle.shadow = Backdrop.legibility(share)
 		else
 			self.color.apply()
 			Graphics.rectangle("fill", x, y, w, h)
@@ -94,6 +98,7 @@ export class WindowGlass extends View
 				Table.removeKey(WindowGlass.parts, part!)
 			end
 			Behind.solid = self.color
+			TextStyle.shadow = 0.0
 		end
 
 		Behind.inside = true
@@ -102,6 +107,7 @@ export class WindowGlass extends View
 		Behind.solid = solid
 		Behind.tint = tint
 		Behind.share = glassShare
+		TextStyle.shadow = shadow
 	end
 
 	fn unmounted(el: Element) -> nil

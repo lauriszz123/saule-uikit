@@ -148,9 +148,9 @@ export class Backdrop extends SingleChildView
 			cover = laid.a
 		end
 
-		-- Text on glass clear enough to show a bright or busy wallpaper
-		-- through it is drawn with a soft shadow (`Legible`), the more the
-		-- clearer the glass: none from nine tenths covered.
+		-- Text on glass that shows what is behind it is drawn with a soft
+		-- shadow (`Legible`), the same on every glass: none only where the
+		-- glass is as good as solid.
 		local was: float = TextStyle.shadow
 		TextStyle.shadow = Backdrop.legibility(cover)
 		el.paintChildren(x, y)
@@ -158,9 +158,13 @@ export class Backdrop extends SingleChildView
 	end
 
 	-- How strong a shadow text has on glass whose tint covers `cover` of
-	-- what it blurs: 1 up to two fifths covered, none from nine tenths.
+	-- what it blurs: one strength on all glass, so that text reads the
+	-- same on the bar, a menu and a sidebar; none from nine tenths.
 	static fn legibility(cover: float) -> float
-		return Math.max(0.0, Math.min(1.0, (0.9 - cover) / 0.5))
+		if cover >= 0.9 then
+			return 0.0
+		end
+		return 1.0
 	end
 
 	-- The tint as it is laid on: as given over a blur; nearly solid where

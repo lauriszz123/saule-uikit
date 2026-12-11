@@ -420,11 +420,11 @@ export class TextStyle
 			much = 0.6
 		end
 
-		self.color = Color(shade, shade, shade, 0.22 * much * strength * ink.a)
-		self.plain(text, x - 0.5, y + 1.0)
-		self.plain(text, x + 0.5, y + 1.0)
-		self.color = Color(shade, shade, shade, 0.3 * much * strength * ink.a)
-		self.plain(text, x, y + 0.75)
+		self.color = Color(shade, shade, shade, 0.12 * much * strength * ink.a)
+		self.plain(text, x - 0.5, y + 0.5)
+		self.plain(text, x + 0.5, y + 0.5)
+		self.color = Color(shade, shade, shade, 0.16 * much * strength * ink.a)
+		self.plain(text, x, y + 0.5)
 		self.color = ink
 	end
 

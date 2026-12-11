@@ -138,9 +138,15 @@ export class Colors
 	-- Text on a fill of `fill`: white wherever it reads (4.5:1), black
 	-- where it does not and black reads better.
 	static fn onFill(fill: Color) -> Color
-		local white: float = Colors.ratio(Colors.white, fill)
+		-- A see-through fill as it is seen: over the surface it is on (a
+		-- faint white on a dark window is a grey, which white reads on).
+		local seen: Color = fill
+		if fill.a < 1.0 then
+			seen = Colors.surface.withAlpha(1.0).lerp(fill.withAlpha(1.0), fill.a)
+		end
+		local white: float = Colors.ratio(Colors.white, seen)
 
-		if white >= 4.5 or white >= Colors.ratio(Colors.black, fill) then
+		if white >= 4.5 or white >= Colors.ratio(Colors.black, seen) then
 			return Colors.white
 		end
 
