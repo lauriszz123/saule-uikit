@@ -181,6 +181,7 @@ export class Blur
 			end
 			Graphics.setColor(1.0, 1.0, 1.0, 1.0)
 			Blur.problem = e.message
+			println("Blur: turned off after it failed, glass is drawn solid from now on — " .. e.message)
 			Blur.soften = nil
 			Blur.paste = nil
 			return false
