@@ -18,6 +18,7 @@ from shell.TitleStrip import *
 export class WindowGlass extends View
 	child: View
 	color: Color
+	cover: float?
 
 	-- Where each part shown was last painted, in points, by its own
 	-- number; and the list last told, to tell only a change.
@@ -25,11 +26,14 @@ export class WindowGlass extends View
 	static local told: string = ""
 	static local made: integer = 0
 
-	fn init(child: View, color: Color, key: string? = nil)
+	-- `cover`: how much of the colour covers the glass, 0 to 1, where
+	-- not the glass's own share (a terminal's background opacity, say).
+	fn init(child: View, color: Color, cover: float? = nil, key: string? = nil)
 		self.super(key)
 
 		self.child = child
 		self.color = color
+		self.cover = cover
 	end
 
 	-- Whether the parts are glass: the server took the window's strip,
@@ -54,7 +58,14 @@ export class WindowGlass extends View
 			Graphics.intersectScissor(x, y, w, h)
 			Graphics.clear(0.0, 0.0, 0.0, 0.0)
 			Graphics.pop()
-			self.color.withAlpha(Glass.covering()).apply()
+			local share: float = Glass.covering()
+			if self.cover != nil then
+				share = self.cover!
+				if Colors.highContrast then
+					share = atLeast(share, 0.88)
+				end
+			end
+			self.color.withAlpha(share).apply()
 			Graphics.rectangle("fill", x, y, w, h)
 
 			if bag.glassPart == nil then
