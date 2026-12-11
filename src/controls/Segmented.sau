@@ -45,20 +45,36 @@ export class Segmented extends View
 	-- How big the words are.
 	size: float
 
+	-- What the choice is of, for a screen reader ("View").
+	label: string
+
 	fn init(
 		values: table<string>,
 		titles: table<string>,
 		chosen: string,
 		onChosen: ValueChanged<string>,
 		size: float = 12.0,
+		label: string = "",
 		key: string? = nil
 	)
 		self.super(key)
+		self.label = label
 		self.values = values
 		self.titles = titles
 		self.chosen = chosen
 		self.onChosen = onChosen
 		self.size = size
+	end
+
+	-- Read as a group of radio buttons, as a Mac's segmented control is.
+	fn semantics(el: Element) -> Semantics?
+		local named: string? = nil
+
+		if self.label != "" then
+			named = self.label
+		end
+
+		return Semantics(role: AccessRole.RadioGroup, label: named)
 	end
 
 	fn body(context: BuildContext) -> View
@@ -139,6 +155,10 @@ class SegmentLabel extends View
 		self.chosen = chosen
 		self.onTap = onTap
 		self.size = size
+	end
+
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Radio, label: self.title, checked: self.chosen)
 	end
 
 	fn ticks() -> boolean

@@ -107,6 +107,18 @@ export class BarButton extends View
 		return {hover, press, lit}
 	end
 
+	-- Read as a button by its word, symbol or not; lit, as the one of its
+	-- group in force.
+	fn semantics(el: Element) -> Semantics?
+		local lit: boolean? = nil
+
+		if self.on then
+			lit = true
+		end
+
+		return Semantics(role: AccessRole.Button, label: self.label, selected: lit, disabled: not self.enabled)
+	end
+
 	fn body(context: BuildContext) -> View
 		local data: ElementData = context.data()
 		local motions = BarButton.motions(

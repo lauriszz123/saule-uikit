@@ -78,6 +78,12 @@ export class SourceRow extends View
 		self.pad = pad
 	end
 
+	-- Read as an item of the sidebar's list by its name, and whether it is
+	-- the one shown.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.ListItem, label: self.title, selected: self.selected)
+	end
+
 	fn ticks() -> boolean
 		return true
 	end

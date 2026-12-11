@@ -84,7 +84,7 @@ export class Group extends View
 		end
 		return VStack(alignment: fill, spacing: gap) do
 			if heading != "" then
-				title.padding(insets: EdgeInsets.only(left: 4.0))
+				title.padding(insets: EdgeInsets.only(left: 4.0)).accessibility(role: AccessRole.Heading, label: heading, level: 2)
 			end
 			card.background(Colors.card, Radius.lg())
 			if note != "" then

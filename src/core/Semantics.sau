@@ -72,6 +72,8 @@ export enum AccessRole
 			case AccessRole.ProgressBar then return true
 			case AccessRole.MenuItem then return true
 			case AccessRole.Tab then return true
+			case AccessRole.ListItem then return true
+			case AccessRole.ColumnHeader then return true
 			case AccessRole.Image then return true
 			case AccessRole.Text then return true
 			case AccessRole.Heading then return true
