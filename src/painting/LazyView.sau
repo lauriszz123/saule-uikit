@@ -2,6 +2,8 @@ from shine import Graphics, Timer
 from core.Geometry import *
 from framework.Framework import *
 from framework.Diagnostics import *
+from core.TextStyle import *
+from painting.Edges import *
 
 -- ============================================================================
 -- LazyView
@@ -171,6 +173,7 @@ export class LazyView extends SingleChildView
 		local scratch: table = el.data.scratch
 		local canvas: Canvas? = scratch.lazyCanvas as Canvas
 		local size: string = pictureWidth .. "x" .. pictureHeight
+		local under: string = LazyView.under()
 		local originX: float = scratch.lazyOriginX as float ?? 0.0
 		local originY: float = scratch.lazyOriginY as float ?? 0.0
 
@@ -182,6 +185,7 @@ export class LazyView extends SingleChildView
 			and scratch.lazyFx == fx
 			and scratch.lazyFy == fy
 			and scratch.lazyEverything == Repaint.everything
+			and scratch.lazyUnder == under
 			and scratch.lazyAgain != true
 		local keptLeft: float = scratch.lazyLeft as float ?? 0.0
 		local keptTop: float = scratch.lazyTop as float ?? 0.0
@@ -242,6 +246,7 @@ export class LazyView extends SingleChildView
 			scratch.lazyFx = fx
 			scratch.lazyFy = fy
 			scratch.lazyEverything = Repaint.everything
+			scratch.lazyUnder = under
 			scratch.lazyLeft = l
 			scratch.lazyTop = t
 			scratch.lazyRight = r
@@ -475,6 +480,23 @@ export class LazyView extends SingleChildView
 	-- pixels, `left` and `top` where the picture's corner is on the screen.
 	-- `fresh`: the rest of the picture is cleared too; otherwise what is
 	-- there stays, and `at` is when what it shows asked to be drawn again.
+	-- What the views in it are painted on, as far as it changes how they
+	-- paint: text's shadow on glass (`Legible`), what edges fade into
+	-- (`Behind`). A picture drawn on other ground is drawn again: kept
+	-- from while a window's glass was off, its text had no shadow when
+	-- the rest of the window's had.
+	static fn under() -> string
+		local solid: string = "none"
+		if Behind.solid != nil then
+			solid = LazyView.colour(Behind.solid!)
+		end
+		return TextStyle.shadow .. " " .. Behind.inside .. " " .. solid .. " " .. LazyView.colour(Behind.tint) .. " " .. Behind.share
+	end
+
+	local static fn colour(c: Color) -> string
+		return c.r .. "," .. c.g .. "," .. c.b .. "," .. c.a
+	end
+
 	local fn draw(
 		el: Element,
 		canvas: Canvas,
