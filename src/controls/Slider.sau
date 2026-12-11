@@ -50,6 +50,9 @@ export class Slider extends View
 	enabled: boolean
 	autofocus: boolean
 	width: float?
+	-- Upright: lowest at the bottom, changed with Up and Down (Left and
+	-- Right go on to the control beside it); `width` is then its height.
+	vertical: boolean
 	-- How the value is written over the knob while it is moved; a share
 	-- of the range ("40%") where nil.
 	format: (fn(float) -> string)?
@@ -64,10 +67,12 @@ export class Slider extends View
 		autofocus: boolean = false,
 		width: float? = nil,
 		format: (fn(float) -> string)? = nil,
+		vertical: boolean = false,
 		key: string? = nil
 	)
 		self.super(key)
 
+		self.vertical = vertical
 		self.value = value
 		self.min = min
 		self.max = max
@@ -160,6 +165,7 @@ export class Slider extends View
 			focused: scratch.focused == true,
 			hovered: scratch.hovered == true,
 			theme: theme,
+			vertical: self.vertical,
 			onSeek: fn(at: float)
 				-- The track reports where it was grabbed, in its own 0..1 space; the
 				-- view owns the arithmetic that turns that into a value.
@@ -176,7 +182,9 @@ export class Slider extends View
 			context.markNeedsBuild()
 		end)
 
-		if self.width != nil then
+		if self.width != nil and self.vertical then
+			sized = Frame(height: self.width, child: sized)
+		elseif self.width != nil then
 			sized = Frame(width: self.width, child: sized)
 		end
 
@@ -197,11 +205,15 @@ export class Slider extends View
 			onKeyDown: fn(event: KeyEvent)
 				-- The arrow toward the slider's start lowers it, whichever
 				-- side it starts on. Up and Down are not its: they move
-				-- to the control above or below, as everywhere.
+				-- to the control above or below, as everywhere. Upright,
+				-- the other way round: Up raises it, Left and Right move on.
 				local back: string = "left"
 				local on: string = "right"
 
-				if Locale.rightToLeft() then
+				if self.vertical then
+					back = "down"
+					on = "up"
+				elseif Locale.rightToLeft() then
 					back = "right"
 					on = "left"
 				end
@@ -253,6 +265,7 @@ export class SliderTrack extends View
 	focused: boolean
 	hovered: boolean
 	theme: ThemeData
+	vertical: boolean
 	onSeek: ValueChanged<float>?
 
 	-- The track consumes the press itself, so focusing on click has to happen
@@ -266,12 +279,14 @@ export class SliderTrack extends View
 		focused: boolean = false,
 		hovered: boolean = false,
 		theme: ThemeData? = nil,
+		vertical: boolean = false,
 		onSeek: ValueChanged<float>? = nil,
 		onPress: Action? = nil,
 		key: string? = nil
 	)
 		self.super(key)
 
+		self.vertical = vertical
 		self.fraction = fraction
 		self.shown = shown
 		self.enabled = enabled
@@ -293,17 +308,35 @@ export class SliderTrack extends View
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
-		local width: float = 160.0
+		local length: float = 160.0
+		local thick: float = Touch.pick(22.0, 34.0)
 
-		if constraints.hasBoundedWidth() then
-			width = constraints.maxWidth
+		if self.vertical then
+			if constraints.hasBoundedHeight() then
+				length = constraints.maxHeight
+			end
+
+			return constraints.constrain(Size(thick, length))
 		end
 
-		return constraints.constrain(Size(width, Touch.pick(22.0, 34.0)))
+		if constraints.hasBoundedWidth() then
+			length = constraints.maxWidth
+		end
+
+		return constraints.constrain(Size(length, thick))
 	end
 
-	local fn seek(el: Element, x: float) -> nil
-		local usable: float = el.size.width - 2.0 * SliderTrack.margin()
+	-- How long the track is, end to end.
+	local fn length(el: Element) -> float
+		if self.vertical then
+			return el.size.height
+		end
+
+		return el.size.width
+	end
+
+	local fn seek(el: Element, x: float, y: float) -> nil
+		local usable: float = self.length(el) - 2.0 * SliderTrack.margin()
 
 		if usable <= 0.0 then
 			return
@@ -312,8 +345,12 @@ export class SliderTrack extends View
 		local callback: ValueChanged<float>? = self.onSeek
 
 		if callback != nil then
-			-- From the right, in a language written right to left.
+			-- From the right, in a language written right to left; from
+			-- the bottom, upright.
 			local along: float = Locale.leading(x, el.size.width)
+			if self.vertical then
+				along = el.size.height - y
+			end
 			callback!(atLeastZero(atMost((along - SliderTrack.margin()) / usable, 1.0)))
 		end
 	end
@@ -335,7 +372,7 @@ export class SliderTrack extends View
 				press()
 			end
 
-			self.seek(el, x)
+			self.seek(el, x, y)
 
 			return true
 		end
@@ -344,7 +381,7 @@ export class SliderTrack extends View
 			-- Keep tracking after the pointer leaves: releasing a slider only
 			-- because the cursor drifted off it is maddening.
 			if el.data.dragging == true then
-				self.seek(el, x)
+				self.seek(el, x, y)
 			end
 
 			return false
@@ -410,7 +447,7 @@ export class SliderTrack extends View
 		if grab.value > 0.0 or el.data.scratch.bubbled == true then
 			local room: float = SliderTrack.knob() * 2.0 + 40.0
 
-			el.markMovedWithin(-room, -room, el.size.width + room, el.size.height, false)
+			el.markMovedWithin(-room, -room, el.size.width + room * 2.0, el.size.height + room, false)
 		end
 		el.data.scratch.bubbled = grab.value > 0.0
 	end
@@ -432,7 +469,7 @@ export class SliderTrack extends View
 		local height: float = el.size.height
 		local middle: float = y + height / 2.0
 		local left: float = x + SliderTrack.margin()
-		local usable: float = el.size.width - 2.0 * SliderTrack.margin()
+		local usable: float = self.length(el) - 2.0 * SliderTrack.margin()
 		local bag: table = el.data.scratch
 
 		local filled: float = usable * self.fill(el).current
@@ -444,6 +481,12 @@ export class SliderTrack extends View
 
 		local rail: Color = self.theme.border.withAlpha(self.theme.border.a * (0.5 + 0.5 * usableAt))
 		local accent: Color = self.theme.primary.lerp(Colors.textDisabled(), 1.0 - usableAt)
+
+		if self.vertical then
+			self.upright(el, x, y, usable, rail, accent, swell, ringAt, grabbed)
+
+			return
+		end
 
 		rail.apply()
 		Graphics.rectangle("fill", left, middle - 2.0, usable, 4.0, 2.0, 2.0)
@@ -476,6 +519,42 @@ export class SliderTrack extends View
 			local h: float = size.height + Space.s1 * 2.0
 			local bx: float = at - w / 2.0
 			local by: float = middle - knob - Space.s1 - h
+
+			Colors.surfaceLight.withAlpha(grabbed).apply()
+			Graphics.rectangle("fill", bx, by, w, h, Radius.xs(), Radius.xs())
+			Colors.separator().withAlpha(grabbed).apply()
+			Graphics.rectangle("line", bx, by, w, h, Radius.xs(), Radius.xs())
+			style.draw(self.shown, bx + Space.s2, by + Space.s1)
+		end
+	end
+
+	-- Upright: the rail down the middle, filled from the bottom, the
+	-- value's bubble beside the knob.
+	local fn upright(el: Element, x: float, y: float, usable: float, rail: Color, accent: Color, swell: float, ringAt: float, grabbed: float) -> nil
+		local centre: float = x + el.size.width / 2.0
+		local top: float = y + SliderTrack.margin()
+		local filled: float = usable * self.fill(el).current
+		local at: float = top + usable - filled
+
+		rail.apply()
+		Graphics.rectangle("fill", centre - 2.0, top, 4.0, usable, 2.0, 2.0)
+		accent.apply()
+		Graphics.rectangle("fill", centre - 2.0, at, 4.0, filled, 2.0, 2.0)
+
+		local knob: float = SliderTrack.knob() + swell + grabbed * SliderTrack.knob() / 3.0
+
+		accent.apply()
+		Graphics.circle("fill", centre, at, knob)
+
+		FocusOutline.draw(centre - knob, at - knob, knob * 2.0, knob * 2.0, knob, ringAt)
+
+		if grabbed > 0.0 and self.shown != "" then
+			local style: TextStyle = TextStyle(color: Colors.text.withAlpha(grabbed), size: TextRole.Footnote.size())
+			local size: Size = style.measure(self.shown)
+			local w: float = size.width + Space.s2 * 2.0
+			local h: float = size.height + Space.s1 * 2.0
+			local bx: float = centre + knob + Space.s1
+			local by: float = at - h / 2.0
 
 			Colors.surfaceLight.withAlpha(grabbed).apply()
 			Graphics.rectangle("fill", bx, by, w, h, Radius.xs(), Radius.xs())
