@@ -155,6 +155,27 @@ export class Colors
 		return Colors.border.withAlpha(Colors.border.a * 0.6)
 	end
 
+	-- The lines a system's look draws: between a bar and what is under
+	-- it (`barLine`), and between rows (`rowLine`). Nil where it has none,
+	-- for `separator`.
+	static barLine: Color? = nil
+	static rowLine: Color? = nil
+
+	-- A line between parts of a window, or (`faint`) between rows: the
+	-- system's where it sets them, else `separator`; the edge colour with
+	-- Increase contrast.
+	static fn line(faint: boolean = false) -> Color
+		if Colors.highContrast then
+			return Colors.border
+		end
+
+		if faint then
+			return Colors.rowLine ?? Colors.separator()
+		end
+
+		return Colors.barLine ?? Colors.separator()
+	end
+
 	static fn separatorOpaque() -> Color
 		return Colors.border
 	end

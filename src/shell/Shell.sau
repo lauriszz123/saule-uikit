@@ -31,11 +31,16 @@ export class Divider extends View
 	indent: float
 	endIndent: float
 
+	-- The fainter line between rows, rather than between parts of a
+	-- window (`Colors.line`).
+	faint: boolean
+
 	fn init(
 		thickness: float = 1.0,
 		color: Color? = nil,
 		indent: float = 0.0,
 		endIndent: float = 0.0,
+		faint: boolean = false,
 		key: string? = nil
 	)
 		self.super(key)
@@ -44,6 +49,7 @@ export class Divider extends View
 		self.color = color
 		self.indent = indent
 		self.endIndent = endIndent
+		self.faint = faint
 	end
 
 	-- What it is to a screen reader.
@@ -54,7 +60,7 @@ export class Divider extends View
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
 
-		return Box(height: self.thickness, color: self.color ?? Colors.separator()).padding(
+		return Box(height: self.thickness, color: self.color ?? Colors.line(self.faint)).padding(
 			insets: EdgeInsets.only(left: self.indent, right: self.endIndent)
 		)
 	end
@@ -67,11 +73,16 @@ export class VerticalDivider extends View
 	indent: float
 	endIndent: float
 
+	-- The fainter line between rows, rather than between parts of a
+	-- window (`Colors.line`).
+	faint: boolean
+
 	fn init(
 		thickness: float = 1.0,
 		color: Color? = nil,
 		indent: float = 0.0,
 		endIndent: float = 0.0,
+		faint: boolean = false,
 		key: string? = nil
 	)
 		self.super(key)
@@ -80,6 +91,7 @@ export class VerticalDivider extends View
 		self.color = color
 		self.indent = indent
 		self.endIndent = endIndent
+		self.faint = faint
 	end
 
 	-- What it is to a screen reader.
@@ -90,7 +102,7 @@ export class VerticalDivider extends View
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
 
-		return Box(width: self.thickness, color: self.color ?? Colors.separator()).padding(
+		return Box(width: self.thickness, color: self.color ?? Colors.line(self.faint)).padding(
 			insets: EdgeInsets.only(top: self.indent, bottom: self.endIndent)
 		)
 	end
