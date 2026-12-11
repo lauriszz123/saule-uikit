@@ -1,4 +1,4 @@
-from shine import Graphics, Window
+from shine import Graphics, Timer, Window
 from core.Geometry import *
 from core.Tokens import *
 from core.Semantics import *
@@ -72,8 +72,10 @@ export fn showMenu(
 	-- kept across the layer's rebuilds; the pointer moves it as well.
 	-- And, as a Mac's menus: opened by a press still held (`held`, its
 	-- button), letting go over an item (`over`) chooses it; let go
-	-- anywhere else, the menu stays open to be clicked in.
-	local cursor: table = {at: 0, over: 0, held: PointerEvent.heldButton}
+	-- anywhere else, the menu stays open to be clicked in. A press let go
+	-- of at once (a click, a tap on a touchpad) only opened it: the item
+	-- that opened under the pointer is not chosen by it (`opened`).
+	local cursor: table = {at: 0, over: 0, held: PointerEvent.heldButton, opened: Timer.getTime()}
 	local usable: table<integer> = {}
 
 	for i = 1, #items do
@@ -165,7 +167,10 @@ export fn showMenu(
 		end
 
 		local release = fn()
-			local at: integer = cursor.over
+			if Timer.getTime() - (cursor.opened as float) < MenuRelease.quick then
+				return
+			end
+			local at: integer = (cursor.over as integer?) ?? 0
 			local chosen: MenuItem? = items[at]
 
 			if at > 0 and chosen != nil and chosen!.enabled and not chosen!.separator then
@@ -249,6 +254,10 @@ end
 export class MenuRelease extends SingleChildView
 	cursor: table
 	onRelease: Action
+
+	-- A release this soon after the press, in seconds, was a click: the
+	-- menu stays open.
+	static quick: float = 0.3
 
 	fn init(cursor: table, onRelease: Action, child: View? = nil, key: string? = nil)
 		self.super(child, key)
