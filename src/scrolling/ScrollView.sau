@@ -17,6 +17,7 @@ from scrolling.Controller import *
 from scrolling.ScrollBar import *
 from painting.LazyView import *
 from painting.Edges import *
+from shell.TitleStrip import TitleStrip
 
 -- ============================================================================
 -- Scroll views
@@ -541,6 +542,8 @@ export class ScrollView extends View
 	-- spare, in the nearest scroll view up and down that holds it: a
 	-- field the on-screen keyboard came up over, or one Tab moved to. A
 	-- glide, and only as far as it takes; nothing when it is in sight.
+	-- A scroll view that runs up under the window's strip (a sidebar's,
+	-- under the window's buttons) keeps it clear of the strip too.
 	static fn reveal(el: Element, margin: float = 16.0) -> nil
 		local top: float = 0.0
 		local node: Element = el
@@ -553,15 +556,17 @@ export class ScrollView extends View
 
 			if viewport is Viewport then
 				if viewport.axis == ScrollAxis.Vertical then
-					local room: float = parent.size.height
-					local bottom: float = top + el.size.height
+					local covered: float = Math.max(0.0, TitleStrip.clearance() - ScrollView.windowTop(parent))
+					local room: float = parent.size.height - covered
+					local at: float = top - covered
+					local bottom: float = at + el.size.height
 					local spare: float = Math.min(margin, Math.max((room - el.size.height) / 2.0, 0.0))
 
 					if bottom > room - spare then
 						viewport.controller.glideBy(bottom - (room - spare))
 						parent.markNeedsLayout()
-					elseif top < spare then
-						viewport.controller.glideBy(top - spare)
+					elseif at < spare then
+						viewport.controller.glideBy(at - spare)
 						parent.markNeedsLayout()
 					end
 
@@ -571,6 +576,20 @@ export class ScrollView extends View
 
 			node = parent
 		end
+	end
+
+	-- How far down the window `el` is, in points.
+	static local fn windowTop(el: Element) -> float
+		local y: float = 0.0
+		local node: Element = el
+
+		while node.parent != nil do
+			local parent: Element = node.parent!
+			y = y + node.offset.dy + parent.shiftY
+			node = parent
+		end
+
+		return y
 	end
 
 	static fn letGo(el: Element) -> nil
