@@ -367,6 +367,13 @@ export class SliderTrack extends View
 	-- keeps moving: an arrow key pressed twice retargets mid-run, and easing
 	-- from wherever it got to is what keeps that smooth.
 	fn tick(el: Element, dt: float) -> nil
+		-- Let go of where its release did not come to it (taken by a view
+		-- in front, a touchpad's tap): no button is down any more, and the
+		-- value's bubble goes.
+		if el.data.dragging == true and not PointerEvent.primaryHeld and PointerEvent.heldButton == 0 then
+			el.data.dragging = false
+		end
+
 		local bag: table = el.data.scratch
 		local swell: AnimationController = motionOn(bag, "swell", self.hovered or self.focused, Durations.focus)
 		local ring: AnimationController = motionOn(bag, "ring", self.focused, Durations.focus)
