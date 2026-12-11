@@ -79,7 +79,7 @@ export fn showMenu(
 	-- (`places`) finds the row let go over before the row heard the
 	-- pointer come onto it.
 	local pressX: float, pressY: float = Mouse.getPos()
-	local places: table<MenuPlace> = {}
+	local places: table<MenuRowPlace> = {}
 	local cursor: table = {
 		at: 0,
 		over: 0,
@@ -194,7 +194,7 @@ export fn showMenu(
 			local at: integer = (cursor.over as integer?) ?? 0
 
 			if at == 0 then
-				for place: MenuPlace in places do
+				for place: MenuRowPlace in places do
 					if place.holds(upX, upY) then
 						at = place.index
 					end
@@ -462,7 +462,7 @@ export class MenuRow extends View
 			return row
 		end
 
-		local places: table<MenuPlace>? = self.cursor.places as table<MenuPlace>?
+		local places: table<MenuRowPlace>? = self.cursor.places as table<MenuRowPlace>?
 
 		if places != nil then
 			row = MenuSpot(places!, self.index, row)
@@ -526,7 +526,7 @@ export class MenuTick extends View
 end
 
 -- Where a row that can be chosen was drawn, in the window's points.
-export class MenuPlace
+class MenuRowPlace
 	index: integer
 	x: float
 	y: float
@@ -546,12 +546,12 @@ export class MenuPlace
 	end
 end
 
--- Notes where its row is drawn (`MenuPlace`), each time it is.
+-- Notes where its row is drawn (`MenuRowPlace`), each time it is.
 class MenuSpot extends SingleChildView
-	places: table<MenuPlace>
+	places: table<MenuRowPlace>
 	index: integer
 
-	fn init(places: table<MenuPlace>, index: integer, child: View)
+	fn init(places: table<MenuRowPlace>, index: integer, child: View)
 		self.super(child, nil)
 
 		self.places = places
@@ -559,7 +559,7 @@ class MenuSpot extends SingleChildView
 	end
 
 	fn paint(el: Element, x: float, y: float) -> nil
-		local place: MenuPlace = MenuPlace(self.index, x, y, el.size.width, el.size.height)
+		local place: MenuRowPlace = MenuRowPlace(self.index, x, y, el.size.width, el.size.height)
 		local found: boolean = false
 
 		for i: integer = 1, #self.places do
