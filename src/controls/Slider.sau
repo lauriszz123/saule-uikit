@@ -196,7 +196,8 @@ export class Slider extends View
 			autofocus: self.autofocus,
 			onKeyDown: fn(event: KeyEvent)
 				-- The arrow toward the slider's start lowers it, whichever
-				-- side it starts on.
+				-- side it starts on. Up and Down are not its: they move
+				-- to the control above or below, as everywhere.
 				local back: string = "left"
 				local on: string = "right"
 
@@ -205,11 +206,11 @@ export class Slider extends View
 					on = "left"
 				end
 
-				if event.key == back or event.key == "down" then
+				if event.key == back then
 					self.emit(self.value - nudge)
 
 					return true
-				elseif event.key == on or event.key == "up" then
+				elseif event.key == on then
 					self.emit(self.value + nudge)
 
 					return true

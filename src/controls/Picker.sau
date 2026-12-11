@@ -230,7 +230,9 @@ export class Picker extends View
 			node: node,
 			autofocus: self.autofocus,
 			onKeyDown: fn(event: KeyEvent)
-				if not isActivator(event) and event.key != "down" and event.key != "up" then
+				-- Space or Return opens it; Up and Down go on to the
+				-- control above or below, as everywhere.
+				if not isActivator(event) then
 					return false
 				end
 

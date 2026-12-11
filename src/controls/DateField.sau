@@ -620,7 +620,8 @@ export class DateField extends View
 			node: node,
 			autofocus: self.autofocus,
 			onKeyDown: fn(event: KeyEvent)
-				if event.key != "return" and event.key != "space" and event.key != "down" then
+				-- Up and Down go on to the control above or below.
+				if event.key != "return" and event.key != "space" then
 					return false
 				end
 
