@@ -5,6 +5,11 @@
 --
 --   Row("Show Previews", Segmented(…))
 --   Row.value("Processor", "Intel Atom Z3735G")
+--   Row.link("Sound", "Default", openSound)
+--
+-- A screen reader hears the control named by the row's words ("Show
+-- Previews, radio group"), a value as the fact's ("Processor, Intel
+-- Atom"), and a link as a button that says where it stands.
 
 from shine import Graphics
 from core.Geometry import *
@@ -26,9 +31,16 @@ from layout.Stacks import *
 from layout.ZStack import *
 from painting.Paint import *
 from painting.Backdrop import *
+from painting.Icon import *
+from gestures.Pressable import *
+from controls.FocusRing import *
 
 export class Row extends View
 	children: table<View>
+
+	-- Kept beside the words however little room is left, cut short
+	-- rather than going under them: a link's value.
+	beside: boolean = false
 
 	-- How far in from the card's sides it starts and ends, and the least
 	-- room between its words and its control.
@@ -38,7 +50,7 @@ export class Row extends View
 	fn init(label: string, control: View, key: string? = nil)
 		self.super(key)
 		local text = Text(label).font(TextRole.Body.size()).foregroundStyle(Colors.text)
-		self.children = claimedAll({text, control})
+		self.children = claimedAll({text.accessibilityHidden(), control.accessibilityLabel(label)})
 	end
 
 	-- A fact and its value, the value dim at the right, on two lines at
@@ -53,7 +65,34 @@ export class Row extends View
 			.foregroundStyle(Colors.textMuted)
 			.lineLimit(2)
 			.multilineTextAlignment(TextAlign.Right)
-		return Row(label, words, key: key)
+		return Row(label, words.accessibility(value: said), key: key)
+	end
+
+	-- A row that leads to more of what it is about: its name, how it
+	-- stands now dim at the right, and a chevron pointing the way reading
+	-- goes. Pressed, or Return or Space with the keyboard on it, it opens.
+	static fn link(label: string, value: string, onOpen: Action, key: string? = nil) -> View
+		local words = Text(value)
+			.font(TextRole.Body.size())
+			.foregroundStyle(Colors.textMuted)
+			.lineLimit(1)
+		local trailing = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: Space.s2) do
+			if value != "" then
+				show(words)
+			end
+			Icon(Icons.chevronRight, size: TextRole.Body.size(), color: Colors.textTertiary())
+		end
+		local row: Row = Row(label, trailing)
+		row.beside = true
+		local held = Pressable(row, onTap: onOpen, shrink: 1.0, radius: Radius.md())
+		local said: string? = nil
+
+		if value != "" then
+			said = value
+		end
+
+		return FocusRing(held, onActivate: onOpen, radius: Radius.md(), key: key)
+			.accessibility(role: AccessRole.Button, label: label, value: said)
 	end
 
 	fn childViews() -> table<View>
@@ -69,6 +108,24 @@ export class Row extends View
 
 		local loose = Constraints.loose(Size(room, Constraints.infinity()))
 		label.layout(loose)
+
+		-- Beside it always: the words take up to three fifths, the rest
+		-- what is left.
+		if self.beside then
+			if label.size.width > room * 0.6 then
+				label.layout(Constraints.loose(Size(room * 0.6, Constraints.infinity())))
+			end
+
+			local left = atLeastZero(room - label.size.width - Row.gap)
+			control.layout(Constraints.loose(Size(left, Constraints.infinity())))
+			local lh2 = label.size.height
+			local ch2 = control.size.height
+			local high = Math.max(Sizes.formRow(), Math.max(lh2, ch2) + 8.0)
+			label.offset = Offset(inset, (high - lh2) / 2.0)
+			control.offset = Offset(width - inset - control.size.width, (high - ch2) / 2.0)
+			return Size(width, high)
+		end
+
 		control.layout(loose)
 		local lw = label.size.width
 		local lh = label.size.height

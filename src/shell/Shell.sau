@@ -227,9 +227,15 @@ export class Toolbar extends View
 				style = TextStyle(color: Colors.text, size: TextRole.Headline.size(), weight: TextRole.Headline.weight())
 			end
 
-			row[#row + 1] = Text(named, style: style, softWrap: false, maxLines: 1).aligned(
-				Alignment.centerLeft()
-			).expanded()
+			-- Its own title is the toolbar's name to a screen reader: not
+			-- read again.
+			local shown: View = Text(named, style: style, softWrap: false, maxLines: 1)
+
+			if self.title != "" then
+				shown = shown.accessibilityHidden()
+			end
+
+			row[#row + 1] = shown.aligned(Alignment.centerLeft()).expanded()
 
 			for action: View in self.actions do
 				row[#row + 1] = action
