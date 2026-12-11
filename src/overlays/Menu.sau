@@ -1,4 +1,4 @@
-from shine import Graphics, Timer, Window
+from shine import Graphics, Mouse, Timer, Window
 from core.Geometry import *
 from core.Tokens import *
 from core.Semantics import *
@@ -73,9 +73,24 @@ export fn showMenu(
 	-- And, as a Mac's menus: opened by a press still held (`held`, its
 	-- button), letting go over an item (`over`) chooses it; let go
 	-- anywhere else, the menu stays open to be clicked in. A press let go
-	-- of at once (a click, a tap on a touchpad) only opened it: the item
-	-- that opened under the pointer is not chosen by it (`opened`).
-	local cursor: table = {at: 0, over: 0, held: PointerEvent.heldButton, opened: Timer.getTime()}
+	-- of at once where it was pressed (a click, a tap on a touchpad) only
+	-- opened it (`opened`, `fromX`, `fromY`); let go at once somewhere
+	-- else, a quick drag, it chooses. Where each row was drawn
+	-- (`places`) finds the row let go over before the row heard the
+	-- pointer come onto it.
+	local pressX: float, pressY: float = Mouse.getPos()
+	local places: table<MenuPlace> = {}
+	local cursor: table = {
+		at: 0,
+		over: 0,
+		held: PointerEvent.heldButton,
+		opened: Timer.getTime(),
+		fromX: Display.toLogical(pressX),
+		fromY: Display.toLogical(pressY),
+		upX: 0.0,
+		upY: 0.0,
+		places: places,
+	}
 	local usable: table<integer> = {}
 
 	for i = 1, #items do
@@ -167,10 +182,24 @@ export fn showMenu(
 		end
 
 		local release = fn()
-			if Timer.getTime() - (cursor.opened as float) < MenuRelease.quick then
+			local upX: float = (cursor.upX as float?) ?? 0.0
+			local upY: float = (cursor.upY as float?) ?? 0.0
+			local dx: float = upX - ((cursor.fromX as float?) ?? 0.0)
+			local dy: float = upY - ((cursor.fromY as float?) ?? 0.0)
+			local still: boolean = dx * dx + dy * dy < MenuRelease.slop * MenuRelease.slop
+
+			if still and Timer.getTime() - (cursor.opened as float) < MenuRelease.quick then
 				return
 			end
 			local at: integer = (cursor.over as integer?) ?? 0
+
+			if at == 0 then
+				for place: MenuPlace in places do
+					if place.holds(upX, upY) then
+						at = place.index
+					end
+				end
+			end
 			local chosen: MenuItem? = items[at]
 
 			if at > 0 and chosen != nil and chosen!.enabled and not chosen!.separator then
@@ -260,9 +289,10 @@ export class MenuRelease extends SingleChildView
 	cursor: table
 	onRelease: Action
 
-	-- A release this soon after the press, in seconds, was a click: the
-	-- menu stays open.
+	-- A release this soon after the press, in seconds, and within `slop`
+	-- points of it, was a click: the menu stays open.
 	static quick: float = 0.3
+	static slop: float = 6.0
 
 	fn init(cursor: table, onRelease: Action, child: View? = nil, key: string? = nil)
 		self.super(child, key)
@@ -279,6 +309,8 @@ export class MenuRelease extends SingleChildView
 		end
 
 		self.cursor.held = 0
+		self.cursor.upX = event.x
+		self.cursor.upY = event.y
 		self.onRelease()
 
 		return true
@@ -430,6 +462,12 @@ export class MenuRow extends View
 			return row
 		end
 
+		local places: table<MenuPlace>? = self.cursor.places as table<MenuPlace>?
+
+		if places != nil then
+			row = MenuSpot(places!, self.index, row)
+		end
+
 		return GestureArea(
 			child: row,
 			onTap: fn()
@@ -484,5 +522,57 @@ export class MenuTick extends View
 		Graphics.setLineWidth(atLeast(w * 0.14, 1.5))
 		Graphics.line(x + w * 0.12, y + h * 0.52, x + w * 0.40, y + h * 0.80)
 		Graphics.line(x + w * 0.40, y + h * 0.80, x + w * 0.90, y + h * 0.20)
+	end
+end
+
+-- Where a row that can be chosen was drawn, in the window's points.
+export class MenuPlace
+	index: integer
+	x: float
+	y: float
+	w: float
+	h: float
+
+	fn init(index: integer, x: float, y: float, w: float, h: float)
+		self.index = index
+		self.x = x
+		self.y = y
+		self.w = w
+		self.h = h
+	end
+
+	fn holds(px: float, py: float) -> boolean
+		return px >= self.x and py >= self.y and px < self.x + self.w and py < self.y + self.h
+	end
+end
+
+-- Notes where its row is drawn (`MenuPlace`), each time it is.
+class MenuSpot extends SingleChildView
+	places: table<MenuPlace>
+	index: integer
+
+	fn init(places: table<MenuPlace>, index: integer, child: View)
+		self.super(child, nil)
+
+		self.places = places
+		self.index = index
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local place: MenuPlace = MenuPlace(self.index, x, y, el.size.width, el.size.height)
+		local found: boolean = false
+
+		for i: integer = 1, #self.places do
+			if self.places[i].index == self.index then
+				self.places[i] = place
+				found = true
+			end
+		end
+
+		if not found then
+			self.places[#self.places + 1] = place
+		end
+
+		el.paintChildren(x, y)
 	end
 end

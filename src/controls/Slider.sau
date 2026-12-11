@@ -402,6 +402,16 @@ export class SliderTrack extends View
 		if moved then
 			el.markNeedsPaint()
 		end
+
+		-- The value's bubble stands above the slider's box: while it is
+		-- shown, and as it goes, the room it takes is drawn again too, or
+		-- what of it is outside the box stays on the screen.
+		if grab.value > 0.0 or el.data.scratch.bubbled == true then
+			local room: float = SliderTrack.knob() * 2.0 + 40.0
+
+			el.markMovedWithin(-room, -room, el.size.width + room, el.size.height, false)
+		end
+		el.data.scratch.bubbled = grab.value > 0.0
 	end
 
 	-- Dragging is the one case that must not ease. The pointer sets the value
