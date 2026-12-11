@@ -264,4 +264,60 @@ export class Easings
 	static const move: EasingTypes = EasingTypes.InOutCubic
 	-- Fills and tints fading in and out.
 	static const fade: EasingTypes = EasingTypes.OutQuad
+
+	-- `share` (0 to 1 of the time gone) slowed into place along `enter`'s
+	-- curve, for a motion worked out by hand rather than by a controller.
+	static fn settle(share: float) -> float
+		local left: float = 1.0 - Math.clamp(share, 0.0, 1.0)
+
+		return 1.0 - left * left * left
+	end
+end
+
+-- The spring what is let go of settles on: how stiff, and how much each
+-- swing is damped. It overshoots a little, once, as Apple's do: for a
+-- drag let go, a panel flung, a window thrown to its tile.
+export class Springs
+	static const stiffness: float = 520.0
+	static const damping: float = 26.0
+end
+
+-- The heights a window is made of, with a pointer and (`Touch.pick`) by
+-- touch: what every app's bar and rows are, so that one app's are
+-- another's.
+export class Sizes
+	-- The bar across a window's top.
+	static fn bar() -> float
+		return Touch.pick(40.0, 52.0)
+	end
+
+	-- The line of what is shown along a window's foot.
+	static fn foot() -> float
+		return Touch.pick(24.0, 30.0)
+	end
+
+	-- A row of a list or a table.
+	static fn row() -> float
+		return Touch.pick(28.0, 44.0)
+	end
+
+	-- A row of a sidebar.
+	static fn sidebarRow() -> float
+		return Touch.pick(28.0, 44.0)
+	end
+
+	-- A row of a form: a setting and its control, a fact and its value.
+	static fn formRow() -> float
+		return Touch.pick(40.0, 48.0)
+	end
+
+	-- A control: a bar's button, a field, a segment.
+	static fn control() -> float
+		return Touch.pick(28.0, 44.0)
+	end
+
+	-- How far in from a window's edges its content starts.
+	static fn margin() -> float
+		return Touch.pick(Space.s4, Space.s5)
+	end
 end
