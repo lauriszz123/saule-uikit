@@ -59,6 +59,7 @@ export from overlays.Manager import *
 export from overlays.Barrier import *
 export from overlays.Dialog import *
 export from overlays.Menu import *
+export from overlays.ContextMenu import *
 export from overlays.Tooltip import *
 export from overlays.Toast import *
 
