@@ -52,6 +52,7 @@ export from animation.Appear import *
 
 -- Input and motion.
 export from gestures.Gesture import *
+export from gestures.Pressable import *
 export from animation.Animation import *
 
 -- Overlays. `Manager` installs the implementation the kernel calls through,
