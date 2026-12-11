@@ -108,6 +108,7 @@ export from data.Table import *
 export from shell.Shell import *
 export from shell.TitleStrip import *
 export from shell.WindowGlass import *
+export from shell.Navigation import *
 
 -- Last before the entry point: it names every view above to implement
 -- `View`'s modifiers, and installs itself as it loads.

@@ -286,34 +286,42 @@ end
 -- touch: what every app's bar and rows are, so that one app's are
 -- another's.
 export class Sizes
+	-- As the text chosen in Accessibility's Text size grows past the
+	-- usual, so do the bars, rows and controls it stands in, so that it
+	-- still fits them; smaller text keeps them their size, which is the
+	-- least a pointer or a finger is given.
+	static fn grown() -> float
+		return atLeast(Touch.chosenText, 1.0)
+	end
+
 	-- The bar across a window's top.
 	static fn bar() -> float
-		return Touch.pick(40.0, 52.0)
+		return Touch.pick(40.0, 52.0) * Sizes.grown()
 	end
 
 	-- The line of what is shown along a window's foot.
 	static fn foot() -> float
-		return Touch.pick(24.0, 30.0)
+		return Touch.pick(24.0, 30.0) * Sizes.grown()
 	end
 
 	-- A row of a list or a table.
 	static fn row() -> float
-		return Touch.pick(28.0, 44.0)
+		return Touch.pick(28.0, 44.0) * Sizes.grown()
 	end
 
 	-- A row of a sidebar.
 	static fn sidebarRow() -> float
-		return Touch.pick(28.0, 44.0)
+		return Touch.pick(28.0, 44.0) * Sizes.grown()
 	end
 
 	-- A row of a form: a setting and its control, a fact and its value.
 	static fn formRow() -> float
-		return Touch.pick(40.0, 48.0)
+		return Touch.pick(40.0, 48.0) * Sizes.grown()
 	end
 
 	-- A control: a bar's button, a field, a segment.
 	static fn control() -> float
-		return Touch.pick(28.0, 44.0)
+		return Touch.pick(28.0, 44.0) * Sizes.grown()
 	end
 
 	-- How far in from a window's edges its content starts.

@@ -1,0 +1,154 @@
+-- A navigation stack, as an iPhone's: one screen at a time, the next
+-- pushed in over the one before from the side reading goes towards, and
+-- taken back off the same way.
+--
+--     local folder: View? = nil
+--     if not browsing then
+--         folder = FolderView(browser)
+--     end
+--     NavigationStack(root: PlaceList(browser), top: folder, key: "stack")
+--
+-- Declarative: the app says what is on top (`top`, nil for the root
+-- alone) and keeps it in its own state; the stack only moves between
+-- them. The way back (a toolbar's Back, a key) is the app's, setting
+-- `top` to nil. What comes in slides across (`Durations.slow`), the
+-- screen under it going a third of the way the other way; with Reduce
+-- motion it fades in place instead. Where the language is written right
+-- to left it comes from the left (the layout is mirrored).
+--
+-- Settled, only the screen in front is there: the one under it is not
+-- drawn, read by a screen reader or reached with Tab (it is built again
+-- as it comes back).
+
+from core.Geometry import *
+from core.Tokens import *
+from core.Tween import *
+from framework.Framework import *
+from animation.Animation import *
+from layout.Boxes import *
+
+export class NavigationStack extends View
+	root: View
+	top: View?
+
+	fn init(root: View, top: View? = nil, key: string? = nil)
+		self.super(key)
+
+		self.root = root
+		self.top = top
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	-- How far the top screen has come in, 0 to 1.
+	static local fn motion(scratch: table, on: boolean) -> AnimationController
+		return motionOn(scratch, "pushed", on, Durations.slow, EasingTypes.InOutCubic)
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if NavigationStack.motion(el.data.scratch, self.top != nil).step(dt) then
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		local scratch: table = context.data().scratch
+		local on: boolean = self.top != nil
+		local at: float = NavigationStack.motion(scratch, on).value
+
+		-- Going back, the screen that was on top is drawn until it is
+		-- off; a new one replaces it.
+		if on then
+			scratch.shownTop = self.top
+		end
+
+		local leaving: View? = scratch.shownTop as View
+
+		if not on and at <= 0.0 then
+			scratch.shownTop = nil
+			leaving = nil
+		end
+
+		-- Each in a slot of its own, so that each keeps its place, its
+		-- scrolling and its fields as the other comes and goes.
+		local under: View = StackScreen(self.root, key: "root")
+
+		if leaving == nil or at <= 0.0 then
+			return StackSlide({under}, 0.0, false)
+		end
+
+		if at >= 1.0 then
+			return StackSlide({StackScreen(leaving!, key: "top")}, 0.0, false)
+		end
+
+		local over: View = leaving!
+
+		if MotionPrefs.reduced then
+			over = over.opacity(at)
+		end
+
+		return StackSlide({under, StackScreen(over, key: "top")}, at, not MotionPrefs.reduced)
+	end
+end
+
+-- One screen of the stack, under its own key.
+class StackScreen extends View
+	child: View
+
+	fn init(child: View, key: string? = nil)
+		self.super(key)
+
+		self.child = child
+	end
+
+	fn body(context: BuildContext) -> View
+		return self.child
+	end
+end
+
+-- The two screens, the top one `at` of the way in.
+class StackSlide extends View
+	screens: table<View>
+	at: float
+	moves: boolean
+
+	fn init(screens: table<View>, at: float, moves: boolean, key: string? = nil)
+		self.super(key)
+
+		self.screens = claimedAll(screens)
+		self.at = at
+		self.moves = moves
+	end
+
+	fn childViews() -> table<View>
+		return self.screens
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local size: Size = constraints.biggest()
+		local tight: Constraints = Constraints.tight(size)
+		local count: integer = el.childCount()
+		local i: integer = 1
+
+		while i <= count do
+			local child: Element? = el.childAt(i)
+
+			if child != nil then
+				child!.layout(tight)
+				child!.offset = Offset(0.0, 0.0)
+			end
+
+			i = i + 1
+		end
+
+		if count == 2 and self.moves then
+			local w: float = size.width
+			el.childAt(1)!.offset = Offset(-w * self.at / 3.0, 0.0)
+			el.childAt(2)!.offset = Offset(w * (1.0 - self.at), 0.0)
+		end
+
+		return size
+	end
+end
