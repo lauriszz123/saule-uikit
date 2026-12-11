@@ -149,7 +149,8 @@ export class BarButton extends View
 		local face: View? = nil
 		local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)
 		if self.icon != nil then
-			face = Icon(self.icon!, size: self.size + 4.0, color: ink)
+			-- As large as the text chosen makes the words beside it.
+			face = Icon(self.icon!, size: (self.size + 4.0) * Sizes.grown(), color: ink)
 			inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0)
 		else
 			face = Text(self.label).font(self.size).foregroundStyle(ink).lineLimit(1)
