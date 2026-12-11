@@ -381,6 +381,55 @@ export class TextStyle
 	-- transform reset — `transformPoint` rather than a multiply, so it stays
 	-- correct inside a translated or nested transform too.
 	fn draw(text: string, x: float, y: float) -> nil
+		if TextStyle.shadow > 0.0 then
+			self.shadowed(text, x, y)
+		end
+
+		self.apply()
+
+		if self.fontScale() == 1.0 then
+			Graphics.print(text, x, y)
+
+			return
+		end
+
+		local px: float, py: float = Graphics.transformPoint(x, y)
+
+		Graphics.push()
+		Graphics.origin()
+		Graphics.print(text, px, py)
+		Graphics.pop()
+	end
+
+	-- How strong a shadow text is drawn with, 0 for none: set round what
+	-- is painted over a wallpaper or clear glass (`Legible`).
+	static shadow: float = 0.0
+
+	-- A soft shadow under `text`, as text has over a wallpaper on a Mac
+	-- (desktop labels, a clear menu bar): drawn three times, a point
+	-- down and spread half a point either way, in black faint enough that
+	-- only bright and busy places under it are darkened.
+	local fn shadowed(text: string, x: float, y: float) -> nil
+		local strength: float = Math.min(TextStyle.shadow, 1.0)
+		local ink: Color = self.color
+		-- Dark text (a light theme's) has a faint light glow instead.
+		local shade: float = 0.0
+		local much: float = 1.0
+		if ink.r * 0.3 + ink.g * 0.59 + ink.b * 0.11 < 0.5 then
+			shade = 1.0
+			much = 0.6
+		end
+
+		self.color = Color(shade, shade, shade, 0.22 * much * strength * ink.a)
+		self.plain(text, x - 0.5, y + 1.0)
+		self.plain(text, x + 0.5, y + 1.0)
+		self.color = Color(shade, shade, shade, 0.3 * much * strength * ink.a)
+		self.plain(text, x, y + 0.75)
+		self.color = ink
+	end
+
+	-- `draw` without a shadow.
+	local fn plain(text: string, x: float, y: float) -> nil
 		self.apply()
 
 		if self.fontScale() == 1.0 then

@@ -535,6 +535,35 @@ export class Fade extends SingleChildView
 end
 
 -- ----------------------------------------------------------------------------
+-- Legible
+-- ----------------------------------------------------------------------------
+
+-- Text in it drawn with a soft shadow, `strength` 0 (none) to 1: for
+-- text over a wallpaper or over glass clear enough to show it, which a
+-- bright or busy place under it would make hard to read (a Mac's desktop
+-- labels and clear menu bar). Glass should give it less as its tint
+-- grows solid. Nests, the inner strength winning.
+--
+--     Legible(strength: 1.0 - tint, child: bar)
+export class Legible extends SingleChildView
+	strength: float
+
+	fn init(strength: float = 1.0, child: View? = nil, key: string? = nil)
+		self.super(child, key)
+
+		self.strength = strength
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local was: float = TextStyle.shadow
+
+		TextStyle.shadow = Math.max(0.0, self.strength)
+		el.paintChildren(x, y)
+		TextStyle.shadow = was
+	end
+end
+
+-- ----------------------------------------------------------------------------
 -- Opacity
 -- ----------------------------------------------------------------------------
 

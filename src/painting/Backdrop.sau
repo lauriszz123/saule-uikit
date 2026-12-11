@@ -1,6 +1,7 @@
 from shine import Graphics
 from core.Geometry import *
 from core.Color import *
+from core.TextStyle import *
 from framework.Framework import *
 from framework.Diagnostics import *
 from painting.Blur import *
@@ -92,7 +93,10 @@ export class Backdrop extends SingleChildView
 
 		if Backdrop.reduced then
 			Backdrop.tintOver(Backdrop.opaque(self.tint), x, y, w, h, self.radius, self.fade)
+			local solid: float = TextStyle.shadow
+			TextStyle.shadow = 0.0
 			el.paintChildren(x, y)
+			TextStyle.shadow = solid
 
 			return
 		end
@@ -137,11 +141,26 @@ export class Backdrop extends SingleChildView
 		end
 
 		local tint: Color? = self.tint
+		local cover: float = 0.0
 		if tint != nil then
-			Backdrop.tintOver(Backdrop.thick(tint!), x, y, w, h, self.radius, self.fade)
+			local laid: Color = Backdrop.thick(tint!)
+			Backdrop.tintOver(laid, x, y, w, h, self.radius, self.fade)
+			cover = laid.a
 		end
 
+		-- Text on glass clear enough to show a bright or busy wallpaper
+		-- through it is drawn with a soft shadow (`Legible`), the more the
+		-- clearer the glass: none from nine tenths covered.
+		local was: float = TextStyle.shadow
+		TextStyle.shadow = Backdrop.legibility(cover)
 		el.paintChildren(x, y)
+		TextStyle.shadow = was
+	end
+
+	-- How strong a shadow text has on glass whose tint covers `cover` of
+	-- what it blurs: 1 up to two fifths covered, none from nine tenths.
+	static fn legibility(cover: float) -> float
+		return Math.max(0.0, Math.min(1.0, (0.9 - cover) / 0.5))
 	end
 
 	-- The tint as it is laid on: as given over a blur; nearly solid where
