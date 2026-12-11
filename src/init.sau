@@ -80,6 +80,13 @@ export from text.TextEditor import *
 -- Controls.
 export from controls.Support import *
 export from controls.FocusRing import *
+export from controls.BarButton import *
+export from controls.Segmented import *
+export from controls.SearchField import *
+export from controls.SourceRow import *
+export from controls.Group import *
+export from controls.Row import *
+export from controls.EmptyState import *
 export from controls.Activatable import *
 export from controls.Button import *
 export from controls.Checkbox import *

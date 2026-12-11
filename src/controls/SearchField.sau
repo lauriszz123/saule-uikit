@@ -1,0 +1,71 @@
+-- The search field of an app's bar: what is typed narrows what the
+-- window shows. The same in every app: its size, its well, its outline
+-- in the accent while it has the keyboard.
+--
+--   SearchField(listing.query, fn(text: string) listing.query = text end,
+--     node: TaskBar.node)
+
+from shine import Graphics
+from core.Geometry import *
+from core.Tokens import *
+from core.Semantics import *
+from core.Color import *
+from core.TextStyle import *
+from core.ThemeData import *
+from core.Input import *
+from core.Callbacks import *
+from core.Locale import Locale
+from framework.Framework import *
+from framework.Diagnostics import Repaint
+from Theme import *
+from animation.Animation import *
+from gestures.Gesture import *
+from layout.Boxes import *
+from layout.Stacks import *
+from layout.ZStack import *
+from painting.Paint import *
+from painting.Backdrop import *
+from text.TextField import *
+
+export class SearchField extends View
+	value: string
+	onChanged: ValueChanged<string>
+	node: FocusNode?
+	width: float
+	placeholder: string
+
+	fn init(
+		value: string,
+		onChanged: ValueChanged<string>,
+		node: FocusNode? = nil,
+		width: float = 160.0,
+		placeholder: string = "Search",
+		key: string? = nil
+	)
+		self.super(key)
+		self.value = value
+		self.onChanged = onChanged
+		self.node = node
+		self.width = width
+		self.placeholder = placeholder
+	end
+
+	fn body(context: BuildContext) -> View
+		-- As high as a bar's buttons, whatever room it is given.
+		local field = TextField(
+			value: self.value,
+			placeholder: self.placeholder,
+			style: TextStyle(Colors.text, TextRole.Callout.size()),
+			placeholderStyle: TextStyle(Colors.textMuted, TextRole.Callout.size()),
+			background: Colors.field,
+			border: Colors.border,
+			focusBorder: Colors.primary,
+			padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+			radius: Radius.md(),
+			width: self.width,
+			node: self.node,
+			onChanged: self.onChanged
+		)
+		return field.frame(width: self.width, height: Sizes.control() + 2.0)
+	end
+end

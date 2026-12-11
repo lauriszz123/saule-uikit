@@ -86,6 +86,25 @@ export class Colors
 	static danger: Color = Color.rgb(212, 92, 92)
 	static info: Color = Color.rgb(80, 150, 230)
 
+	-- The fills of a window's parts, as a system's look sets them: a card
+	-- of rows (a grouped list's section), a control's face at rest and
+	-- chosen (a button of a bar, a segment), the well of a field, the
+	-- page under a light look's cards, and a row picked in a list or a
+	-- sidebar.
+	static card: Color = Color(1.0, 1.0, 1.0, 0.06)
+	static control: Color = Color(1.0, 1.0, 1.0, 0.10)
+	static controlOn: Color = Color(1.0, 1.0, 1.0, 0.26)
+	static field: Color = Color(0.0, 0.0, 0.0, 0.25)
+	static page: Color = Color.rgb(20, 22, 26)
+	static chosen: Color = Color.rgb(96, 132, 220)
+
+	-- Text that matters least, where the look sets its own (else worked
+	-- out, `textTertiary`).
+	static tertiary: Color? = nil
+
+	-- Whether the look is light: dark text on pale fills.
+	static light: boolean = false
+
 	-- Settings' "Increase contrast": lines, borders and secondary text
 	-- drawn stronger (`raiseContrast`). Glass stays glass.
 	static highContrast: boolean = false
@@ -97,6 +116,10 @@ export class Colors
 
 	-- Text that matters least (a placeholder, a hint under a hint).
 	static fn textTertiary() -> Color
+		if Colors.tertiary != nil and not Colors.highContrast then
+			return Colors.tertiary!
+		end
+
 		return Colors.textMuted.lerp(Colors.surface, 0.3)
 	end
 
