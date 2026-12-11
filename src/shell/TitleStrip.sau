@@ -10,7 +10,7 @@
 -- Pressed where none of its controls is and dragged, the strip moves the
 -- window; double-clicked there, it does what a title bar's double-click
 -- does (`StripGrip`).
-from shine import Display, Mouse, Timer, Window
+from shine import Mouse, Timer, Window
 from core.Geometry import *
 from core.Tokens import *
 from core.Input import *
