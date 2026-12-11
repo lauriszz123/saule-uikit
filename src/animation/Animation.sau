@@ -39,6 +39,14 @@ export class MotionPrefs
 		return seconds * MotionPrefs.pace
 	end
 
+	-- For a motion worked out by hand that closes a share of the way to
+	-- where it is going each frame (`at += (to - at) * rate * dt`): the
+	-- rate that has it nearly all the way there (95%) after `seconds` of
+	-- one kind (`Durations`), as `time` makes that now.
+	static fn rate(seconds: float) -> float
+		return 3.0 / atLeast(MotionPrefs.time(seconds), 0.01)
+	end
+
 	-- How far something moves on its way: `distance`, or nothing where
 	-- motion is reduced (it fades instead).
 	static fn travel(distance: float) -> float
