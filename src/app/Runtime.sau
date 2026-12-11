@@ -108,8 +108,27 @@ local fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 				KeyEvent(KeyEventKind.Down, key, "", shift, ctrl, alt, metaDown())
 			)
 
+			-- Tab moves to the next control and Shift+Tab back; an arrow
+			-- nothing took (a list, a field, a slider) does the same, so
+			-- the arrows walk a sidebar or a column of controls. Either
+			-- shows the focus rings (`KeyboardMode`).
+			local towards: integer = 0
 			if not handled and key == "tab" then
+				towards = 1
 				if shift then
+					towards = -1
+				end
+			elseif not handled and not ctrl and not alt and (key == "down" or key == "right") then
+				towards = 1
+			elseif not handled and not ctrl and not alt and (key == "up" or key == "left") then
+				towards = -1
+			end
+			if towards != 0 then
+				if not KeyboardMode.on then
+					KeyboardMode.on = true
+					Repaint.request()
+				end
+				if towards < 0 then
 					focus.focusPrevious()
 				else
 					focus.focusNext()

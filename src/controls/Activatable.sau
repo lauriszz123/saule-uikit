@@ -41,7 +41,8 @@ export class FocusOutline
 	static const width: float = 2.0
 
 	static fn draw(x: float, y: float, w: float, h: float, radius: float, at: float) -> nil
-		if at <= 0.0 then
+		-- Only while the keyboard is moving about (`KeyboardMode`).
+		if at <= 0.0 or not KeyboardMode.on then
 			return
 		end
 

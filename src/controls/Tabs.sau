@@ -538,7 +538,7 @@ export class TabTrack extends View
 
 		local colour: Color = Colors.primary
 
-		if self.focused then
+		if self.focused and KeyboardMode.on then
 			colour = Colors.focusRing()
 		end
 

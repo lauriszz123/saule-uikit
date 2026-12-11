@@ -137,6 +137,13 @@ export class Viewport extends SingleChildView
 	-- How much a ramp at an edge takes away, from the edge in.
 	static const edgeRamp: table<table<float>> = {{0.0, 1.0}, {0.35, 0.7}, {1.0, 0.0}}
 
+	-- The same under a bar (`Bars`), whose own glass already takes some
+	-- away: gentler, as a Mac's is, so a row a few points under is still
+	-- read. It begins as strong as a window's strip ends
+	-- (`StripEdge.ramp`): never weaker above the bar's foot than below,
+	-- or a sliver of a row shows whole over its faded rest.
+	static const barRamp: table<table<float>> = {{0.0, 0.25}, {1.0, 0.0}}
+
 	-- Where content is hidden past an end, a ramp from the edge colour to
 	-- nothing, so text going under a bar fades out rather than running
 	-- into it; as deep as the content has gone past, up to `edgeDepth`.
@@ -201,7 +208,7 @@ export class Viewport extends SingleChildView
 			local foot: float? = Bars.footAbove(x, y, w, h)
 
 			if foot != nil then
-				Behind.fade(x, atLeast(y, foot!), w, depth, Viewport.edgeRamp, before, behind)
+				Behind.fade(x, atLeast(y, foot!), w, depth, Viewport.barRamp, before, behind)
 			end
 		end
 
@@ -211,7 +218,7 @@ export class Viewport extends SingleChildView
 			if top != nil then
 				local edge: float = atMost(y + h, top!)
 
-				Behind.fade(x, edge - depth, w, depth, Viewport.edgeRamp, after, behind, upward: true)
+				Behind.fade(x, edge - depth, w, depth, Viewport.barRamp, after, behind, upward: true)
 			end
 		end
 	end

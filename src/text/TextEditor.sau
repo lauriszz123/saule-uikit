@@ -398,6 +398,11 @@ export class TextEditor extends View
 			editor.placeCaret(self.indexAtClick(map, style, x, y, padding, context), extend)
 		end
 
+		-- The text cursor over it, as anywhere text is typed.
+		if self.enabled then
+			inner = inner.cursor("ibeam")
+		end
+
 		return Focus(
 			child: GestureArea(
 				child: inner,

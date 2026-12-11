@@ -11,6 +11,12 @@
 -- (`Durations.hover`, `Durations.fast`). With `icon` it shows that symbol (one
 -- of uikit's `Icons`) in place of its word, and says the word when the
 -- pointer rests on it.
+--
+-- With `menu` it is a pull-down, as a Mac toolbar's: a press opens the
+-- items under it (letting go over one chooses it, see `showMenu`), and
+-- a small chevron after its word says so.
+--
+--   BarButton("New", nil, menu: fn() -> table<MenuItem> return items end)
 
 from shine import Graphics
 from core.Geometry import *
@@ -35,6 +41,8 @@ from painting.Backdrop import *
 from painting.Icon import *
 from gestures.Pressable import *
 from controls.FocusRing import *
+from overlays.Menu import *
+from controls.Support import absoluteOf
 
 export class BarButton extends View
 	label: string
@@ -50,6 +58,9 @@ export class BarButton extends View
 	-- A symbol shown in place of the word: an `Icons` codepoint.
 	icon: integer?
 
+	-- The items of a pull-down, opened by the press in place of an action.
+	menu: (fn() -> table<MenuItem>)?
+
 	fn init(
 		label: string,
 		onPressed: Action,
@@ -58,6 +69,7 @@ export class BarButton extends View
 		fill: Color? = nil,
 		size: float = 12.0,
 		icon: integer? = nil,
+		menu: (fn() -> table<MenuItem>)? = nil,
 		key: string? = nil
 	)
 		self.super(key ?? label)
@@ -68,6 +80,26 @@ export class BarButton extends View
 		self.fill = fill
 		self.size = size
 		self.icon = icon
+		self.menu = menu
+	end
+
+	-- The pull-down's items, under the button and as wide as it at least.
+	local fn pullDown(context: BuildContext) -> nil
+		local items = self.menu
+		if items == nil then
+			return
+		end
+		local size: Size = context.size()
+		local origin: Offset = absoluteOf(context.element())
+		showMenu(
+			context,
+			origin.dx,
+			origin.dy + size.height + 4.0,
+			items: items!(),
+			width: Math.max(size.width, 170.0),
+			above: origin.dy,
+			anchorWidth: size.width
+		)
 	end
 
 	fn ticks() -> boolean
@@ -155,6 +187,10 @@ export class BarButton extends View
 		else
 			face = Text(self.label).font(self.size).foregroundStyle(ink).lineLimit(1)
 		end
+		if self.menu != nil then
+			local chevron = Icon(Icons.expandMore, size: self.size * Sizes.grown(), color: ink)
+			face = HStack(alignment: StackAlignment.Center, spacing: 3.0, children: {face!, chevron})
+		end
 		local pill = face!.padding(insets: inset).background(
 			fill,
 			Radius.sm()
@@ -165,12 +201,23 @@ export class BarButton extends View
 		-- Held, it sinks a little, and springs back as it is let go: a
 		-- finger hides the colour change, not the movement.
 		local sinking = PressFace(pill, data.scratch, Touch.pick(0.94, 0.9), nil, flag: "sunk")
+		local tapped: Action? = self.onPressed
+		local activated: Action = self.onPressed
+		if self.menu != nil then
+			tapped = nil
+			activated = fn()
+				self.pullDown(context)
+			end
+		end
 		local pressed: View = GestureArea(
 			child: sinking,
-			onTap: self.onPressed,
+			onTap: tapped,
 			onTapDown: fn()
 				data.pressed = true
 				data.scratch.sunk = true
+				if self.menu != nil then
+					self.pullDown(context)
+				end
 				context.markNeedsBuild()
 			end,
 			onTapUp: fn()
@@ -184,7 +231,7 @@ export class BarButton extends View
 			end
 		)
 		-- Reached with Tab too, and pressed with Return or Space.
-		local reached = FocusRing(pressed, onActivate: self.onPressed, radius: Radius.sm())
+		local reached = FocusRing(pressed, onActivate: activated, radius: Radius.sm())
 		if self.icon != nil and self.label != "" then
 			return reached.help(self.label)
 		end

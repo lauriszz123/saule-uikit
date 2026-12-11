@@ -129,7 +129,12 @@ export class KeyEvent
 		meta: boolean = false
 	)
 		self.kind = kind
+		-- The keypad's Enter does what Return does: a field submits, a
+		-- button presses, a dialog answers, whichever of the two is used.
 		self.key = key
+		if key == "kpenter" then
+			self.key = "return"
+		end
 		self.text = text
 		self.shift = shift
 		self.ctrl = ctrl
@@ -167,4 +172,12 @@ export class KeyEvent
 
 		return step
 	end
+end
+
+-- Whether the keyboard is being used to move about the window: on with
+-- Tab or an arrow key that moves the focus, off with any click or touch.
+-- Focus rings show only while it is on, as a Mac's do, so a ring left by
+-- the keyboard does not stay once the pointer is used again.
+export class KeyboardMode
+	static on: boolean = false
 end

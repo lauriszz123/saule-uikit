@@ -184,7 +184,11 @@ export class Picker extends View
 		fill = fill.lerp(Colors.toward(theme.surface, 0.14), pressAt)
 		fill = fill.lerp(theme.surface, 1.0 - usableAt)
 
-		local edge: Color = theme.border.lerp(Colors.focusRing(), focusAt)
+		local ringAt: float = focusAt
+		if not KeyboardMode.on then
+			ringAt = 0.0
+		end
+		local edge: Color = theme.border.lerp(Colors.focusRing(), ringAt)
 		edge = edge.lerp(theme.border.withAlpha(0.5), 1.0 - usableAt)
 
 		local box: View = Box(

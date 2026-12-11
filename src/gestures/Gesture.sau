@@ -460,14 +460,14 @@ end
 --
 --     CursorArea(cursor: "ibeam", child: myField)
 --
--- Cursor names are the engine's: "arrow", "ibeam", "crosshair", "hand", "grab",
--- "resizeleftright", "resizeupdown", "resizeall".
+-- Cursor names are the engine's: "arrow", "ibeam", "crosshair", "pointer",
+-- "hand", "grab", "resizeleftright", "resizeupdown", "resizeall",
+-- "resizenwse", "resizenesw", and "none" to hide it (a video full screen).
 --
--- There is no pointing-finger cursor. The window backend's macOS set has only
--- `openHandCursor` and `closedHandCursor`, so `"hand"` is the *drag* hand —
--- right for something you can pick up, wrong for a button. Nothing clickable in
--- this kit asks for one; macOS shows the plain arrow over a button, and so do
--- we.
+-- "pointer" is the pointing finger, for a link: text that goes somewhere.
+-- "hand" is the open hand, for something that can be picked up. A button
+-- asks for neither: macOS shows the plain arrow over a button, and so does
+-- this kit.
 --
 -- Nesting works the way you would expect — the innermost region under the
 -- pointer wins, even though several are hit at once.
@@ -674,5 +674,36 @@ export class KeyboardListener extends Focus
 		--   modal, onKeyDown, onKeyUp, onText, onFocusChange, key
 		self.super(child, node, false, true, false, true, false, false, onKeyDown, onKeyUp, nil, nil, key)
 		-- global, and never a tab stop; never modal either.
+	end
+end
+
+-- Back by the keyboard: while it is shown, Escape or Backspace that
+-- nothing else took (a text field keeps Backspace, to delete) runs
+-- `onBack`, as the back control beside it would. Escape goes back from
+-- inside a text field too.
+--
+--     BackKey(BackLink("Settings", back), back)
+export class BackKey extends View
+	child: View
+	onBack: Action
+
+	fn init(child: View, onBack: Action, key: string? = nil)
+		self.super(key)
+		self.child = claimed(child) ?? child
+		self.onBack = onBack
+	end
+
+	fn body(context: BuildContext) -> View
+		local back: Action = self.onBack
+		return KeyboardListener(child: self.child, onKeyDown: fn(e: KeyEvent) -> boolean
+			if e.shift or e.ctrl or e.alt or e.meta then
+				return false
+			end
+			if e.key == "escape" or e.key == "backspace" then
+				back()
+				return true
+			end
+			return false
+		end)
 	end
 end

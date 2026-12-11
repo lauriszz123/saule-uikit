@@ -188,3 +188,62 @@ export class SourceRow extends View
 		return shown
 	end
 end
+
+-- Any row that does something when clicked, lit under the pointer as a
+-- Mac's menus and lists are: a faint ground fading in and out, over
+-- `fill` where the row has a colour of its own (a row picked). The
+-- pointer stays an arrow. Return or Space presses it from the keyboard.
+--
+--   HoverRow(networkRow, join, radius: 6.0)
+export class HoverRow extends View
+	child: View
+	onTap: Action
+	radius: float
+	fill: Color?
+
+	fn init(child: View, onTap: Action, radius: float = 6.0, fill: Color? = nil, key: string? = nil)
+		self.super(key)
+		self.child = claimed(child) ?? child
+		self.onTap = onTap
+		self.radius = radius
+		self.fill = fill
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if motionOn(el.data.scratch, "hover", el.data.hovered == true, Durations.hover).step(dt) then
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		local data: ElementData = context.data()
+		local hoverAt = motionOn(data.scratch, "hover", data.hovered == true, Durations.hover).value
+		local base = self.fill ?? Colors.control.withAlpha(0.0)
+		local ground = base.lerp(Colors.control, hoverAt * 0.9)
+		-- Held down, a shade deeper, as a Mac's list row darkens.
+		if data.scratch.down == true then
+			ground = Colors.toward(Colors.control, 0.18)
+		end
+		local pressed = GestureArea(
+			child: self.child.background(ground, self.radius),
+			onTap: self.onTap,
+			onTapDown: fn()
+				data.scratch.down = true
+				context.markNeedsBuild()
+			end,
+			onTapUp: fn()
+				data.scratch.down = false
+				context.markNeedsBuild()
+			end,
+			onHover: fn(inside: boolean)
+				data.hovered = inside
+				context.markNeedsBuild()
+			end
+		)
+		return FocusRing(pressed, onActivate: self.onTap, radius: self.radius)
+	end
+end

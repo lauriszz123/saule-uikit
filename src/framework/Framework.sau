@@ -2839,6 +2839,11 @@ export class Element
 		if event.kind == PointerKind.Down then
 			PointerEvent.presses = PointerEvent.presses + 1
 			PointerEvent.heldButton = event.button
+			-- A click or a touch: the focus rings go (`KeyboardMode`).
+			if KeyboardMode.on then
+				KeyboardMode.on = false
+				Repaint.request()
+			end
 		elseif event.kind == PointerKind.Up and event.button == PointerEvent.heldButton then
 			PointerEvent.heldButton = 0
 		end

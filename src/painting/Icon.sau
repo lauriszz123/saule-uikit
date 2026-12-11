@@ -338,7 +338,10 @@ export class IconButton extends View
 		ink = ink.lerp(Colors.textDisabled(), 1.0 - usableAt)
 
 		local fill: Color = Colors.fill(Colors.text).withAlpha(0.08 * hoverAt + 0.08 * pressAt)
-		local edge: Color = Colors.focusRing().withAlpha(focusAt)
+		local edge: Color = Colors.focusRing().withAlpha(0.0)
+		if KeyboardMode.on then
+			edge = Colors.focusRing().withAlpha(focusAt)
+		end
 		local target: float = Touch.pick(28.0, 44.0)
 
 		local inner: View = Box(
@@ -513,6 +516,8 @@ export class Icons
 	static dashboard: integer = 59505
 	static playArrow: integer = 57399
 	static pause: integer = 57396
+	static skipNext: integer = 57412
+	static skipPrevious: integer = 57413
 	static stop: integer = 57415
 	static volumeUp: integer = 57424
 	static volumeOff: integer = 57423

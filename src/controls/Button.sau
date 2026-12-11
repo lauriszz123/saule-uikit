@@ -236,7 +236,7 @@ export class Button extends View
 			edge = Colors.separator()
 		end
 
-		if ringAt > 0.0 then
+		if ringAt > 0.0 and KeyboardMode.on then
 			edge = (edge ?? Colors.focusRing().withAlpha(0.0)).lerp(Colors.focusRing(), ringAt)
 			edgeWidth = 1.0 + ringAt
 		end

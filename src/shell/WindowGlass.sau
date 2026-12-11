@@ -167,16 +167,21 @@ export class StripReach extends View
 end
 
 -- The edge of what scrolls up under the window's strip, where the
--- window's buttons are: it fades out towards the window's top, into
--- what is behind it, so that a row never runs under the buttons sharp.
+-- window's buttons are: little shows under the buttons, and the strip
+-- is a bar (`Bars`), so what scrolls up to it fades from its foot down,
+-- as under any bar (`Viewport.barRamp`). The two meet at the strip's
+-- foot as strong as each other; a ramp of the strip's own that ended
+-- at nothing there left what reached the foot drawn whole above the
+-- list's ramp: a sliver of a row over its faded ghost. All of it taken
+-- away hid a row scrolled a few points up.
 -- On glass (`WindowGlass`) what was drawn is taken away and the part's
 -- tint laid back, so the server's blur shows through; on a solid part,
 -- or outside one, it fades into the colour behind it.
 export class StripEdge extends View
 	-- How much is taken away from the top (0) to the foot (1) of the
-	-- strip: nearly all of it under the buttons, none at the foot, where
-	-- what is shown at rest begins.
-	static const ramp: table<table<float>> = {{0.0, 1.0}, {0.45, 0.94}, {1.0, 0.0}}
+	-- strip: nearly all close around the buttons, falling away below
+	-- them to as much as a bar's ramp begins with at the foot.
+	static const ramp: table<table<float>> = {{0.0, 0.95}, {0.6, 0.85}, {1.0, 0.25}}
 
 	fn init(key: string? = nil)
 		self.super(key)
@@ -194,6 +199,13 @@ export class StripEdge extends View
 	fn paint(el: Element, x: float, y: float) -> nil
 		local behind: Color = el.data.scratch.behind as Color? ?? Colors.surface
 
-		Behind.fade(x, y, el.size.width, el.size.height, StripEdge.ramp, 1.0, behind)
+		Bars.painted(el, x, y, el.size.width, el.size.height)
+		-- A point past the foot, under the ramp's start: where the two
+		-- only met, a row of pixels between them stayed whole.
+		Behind.fade(x, y, el.size.width, el.size.height + 1.0, StripEdge.ramp, 1.0, behind)
+	end
+
+	fn unmounted(el: Element) -> nil
+		Bars.gone(el)
 	end
 end

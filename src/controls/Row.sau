@@ -32,8 +32,8 @@ from layout.ZStack import *
 from painting.Paint import *
 from painting.Backdrop import *
 from painting.Icon import *
-from gestures.Pressable import *
 from controls.FocusRing import *
+from controls.SourceRow import HoverRow
 
 export class Row extends View
 	children: table<View>
@@ -84,14 +84,15 @@ export class Row extends View
 		end
 		local row: Row = Row(label, trailing)
 		row.beside = true
-		local held = Pressable(row, onTap: onOpen, shrink: 1.0, radius: Radius.md())
 		local said: string? = nil
 
 		if value != "" then
 			said = value
 		end
 
-		return FocusRing(held, onActivate: onOpen, radius: Radius.md(), key: key)
+		-- Lit under the pointer and deeper while held (`HoverRow`, which
+		-- also takes Return and Space with the keyboard on it).
+		return HoverRow(row, onOpen, radius: Radius.md(), key: key)
 			.accessibility(role: AccessRole.Button, label: label, value: said)
 	end
 

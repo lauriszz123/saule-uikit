@@ -459,6 +459,11 @@ export class TextField extends View
 			return x - inset
 		end
 
+		-- The text cursor over it, as anywhere text is typed.
+		if self.enabled then
+			inner = inner.cursor("ibeam")
+		end
+
 		local field: View = Focus(
 			child: GestureArea(
 				child: inner,
