@@ -48,8 +48,8 @@ end
 -- `flex`, so a table of "id, name, date" can pin the narrow ones and let the
 -- name take what is left. A `numeric` column (sizes, counts, amounts) is
 -- right-aligned, heading and all, so that its figures line up by place;
--- its cells' text with tabular figures (`TextStyle.tabular`) lines them up
--- digit by digit.
+-- its cells' text is given tabular figures (`TabularFigures`), which line
+-- them up digit by digit.
 export class TableColumn
 	title: string
 	width: float?
@@ -405,6 +405,10 @@ export class TableRowView extends View
 
 			if i <= #self.row.cells then
 				content = self.row.cells[i]
+			end
+
+			if column.numeric then
+				content = TabularFigures(content)
 			end
 
 			local aligned: View = content.aligned(column.align)

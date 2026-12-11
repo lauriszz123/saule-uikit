@@ -303,8 +303,16 @@ export class Text extends View
 		return next
 	end
 
-	local fn resolved() -> TextStyle
-		return self.style ?? TextStyle()
+	-- Inside `TabularFigures`, its figures as wide as each other unless
+	-- its style asks for features of its own.
+	local fn resolved(el: Element) -> TextStyle
+		local style: TextStyle = self.style ?? TextStyle()
+
+		if el.tabular and style.features == "" then
+			return style.tabular()
+		end
+
+		return style
 	end
 
 	-- Read as what it says.
@@ -330,7 +338,7 @@ export class Text extends View
 		-- rather than assumed. A miss re-wraps, which is also what happens
 		-- when the key matches but the slot holds something else.
 		local cached: table<string>? = scratch.textLines as table<string>
-		local style: TextStyle = self.resolved()
+		local style: TextStyle = self.resolved(el)
 		local scale: float = Display.scale()
 
 		-- And in the font it was worked out in: a size, a face or a screen
@@ -418,7 +426,7 @@ export class Text extends View
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
-		local style: TextStyle = self.resolved()
+		local style: TextStyle = self.resolved(el)
 		local rows: table<string> = self.lines(el, constraints.maxWidth)
 		local widest: float = 0.0
 
@@ -435,7 +443,7 @@ export class Text extends View
 	end
 
 	fn paint(el: Element, x: float, y: float) -> nil
-		local style: TextStyle = self.resolved()
+		local style: TextStyle = self.resolved(el)
 		local laidOut: float = (el.data.scratch.textLaidOut as float?) ?? el.size.width
 		local rows: table<string> = self.lines(el, laidOut)
 		local measured: table<float> = self.widths(el, laidOut)
@@ -638,5 +646,26 @@ export class Opacity extends SingleChildView
 		end
 
 		return cached!
+	end
+end
+
+-- `child` with its text's figures all as wide as each other, so that
+-- numbers line up by place: a table's numeric columns (`TableColumn`),
+-- a timer, a counter. A text whose own style sets features keeps them.
+export class TabularFigures extends View
+	child: View
+
+	fn init(child: View, key: string? = nil)
+		self.super(key)
+
+		self.child = child
+	end
+
+	fn tabularFigures() -> boolean
+		return true
+	end
+
+	fn body(context: BuildContext) -> View
+		return self.child
 	end
 end
