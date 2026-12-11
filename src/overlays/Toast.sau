@@ -17,6 +17,8 @@ from painting.Paint import *
 from gestures.Gesture import *
 from painting.Backdrop import *
 from overlays.Manager import *
+from layout.Stacks import *
+from controls.Button import *
 
 -- ============================================================================
 -- Toasts
@@ -33,14 +35,20 @@ from overlays.Manager import *
 -- away.
 --
 --     showToast(context, "Saved")
+--     showToast(context, "Deleted “Notes”", onAction: restore)
+--
+-- With `onAction` it carries a button (`actionLabel`, Undo unless told
+-- otherwise) and stays longer, long enough to reach it.
 --
 -- It takes no input at all — no barrier, nothing focusable — so whatever the
 -- user was doing carries on underneath it.
 export fn showToast(
 	context: BuildContext,
 	message: string = "",
-	duration: float = 4.0,
-	color: Color? = nil
+	duration: float? = nil,
+	color: Color? = nil,
+	actionLabel: string = "Undo",
+	onAction: Action? = nil
 ) -> OverlayHandle?
 	local owner: BuildOwner? = context.owner()
 
@@ -65,11 +73,19 @@ export fn showToast(
 	end
 	ToastLayer.showing = handle
 
+	local stays: float = duration ?? ToastLayer.said
+
+	if onAction != nil and duration == nil then
+		stays = ToastLayer.withAction
+	end
+
 	entry.builder = fn()
 		return ToastLayer(
 			message: message,
-			duration: duration,
+			duration: stays,
 			color: color,
+			actionLabel: actionLabel,
+			onAction: onAction,
 			onDone: fn()
 				handle.close()
 
@@ -91,15 +107,28 @@ export class ToastLayer extends View
 	message: string
 	duration: float
 	color: Color?
+	actionLabel: string
+	onAction: Action?
 	onDone: Action?
 
 	-- The toast on screen now, if any.
 	static showing: OverlayHandle? = nil
 
+	-- How long one stays: one that only says something, and one with a
+	-- button to reach.
+	static const said: float = 4.0
+	static const withAction: float = 5.0
+
+	-- How far above the window's foot toasts sit, beyond the usual
+	-- margin: for a system that draws over the foot (a home indicator).
+	static lift: float = 0.0
+
 	fn init(
 		message: string = "",
 		duration: float = 4.0,
 		color: Color? = nil,
+		actionLabel: string = "Undo",
+		onAction: Action? = nil,
 		onDone: Action? = nil,
 		key: string? = nil
 	)
@@ -108,6 +137,8 @@ export class ToastLayer extends View
 		self.message = message
 		self.duration = duration
 		self.color = color
+		self.actionLabel = actionLabel
+		self.onAction = onAction
 		self.onDone = onDone
 	end
 
@@ -182,12 +213,35 @@ export class ToastLayer extends View
 			style: TextStyle(color: theme.text, size: TextRole.Body.size()),
 			softWrap: false,
 			maxLines: 1
-		).padding(insets: EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3))
-		local card: View = Glass.surface(text, Radius.md())
+		)
+		local content: View = text
+		local onAction: Action? = self.onAction
+
+		if onAction != nil then
+			local duration: float = self.duration
+
+			-- Pressed, it is done with: what it offered is taken, and it goes.
+			local act: View = Button(
+				label: self.actionLabel,
+				style: ButtonStyle.Plain,
+				textColor: Colors.primary,
+				onPressed: fn()
+					bag.elapsed = atLeast(bag.elapsed as float ?? 0.0, duration - ToastLayer.fadeTime)
+					bag.held = false
+					onAction!()
+				end
+			)
+
+			content = HStack(spacing: Space.s3, alignment: StackAlignment.Center, sizing: StackSize.Fit, children: {text, act})
+		end
+
+		content = content.padding(insets: EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3))
+
+		local card: View = Glass.surface(content, Radius.md())
 		local given: Color? = self.color
 
 		if given != nil then
-			card = text.background(given!, Radius.md(), border: theme.border)
+			card = content.background(given!, Radius.md(), border: theme.border)
 		end
 
 		-- Held under the pointer it waits; clicked, it goes.
@@ -203,7 +257,7 @@ export class ToastLayer extends View
 			end
 		)
 
-		return touchable.opacity(shown).padding(insets: EdgeInsets.only(bottom: Space.s4 + MotionPrefs.travel(12.0) * shown)).aligned(
+		return touchable.opacity(shown).padding(insets: EdgeInsets.only(bottom: Space.s4 + ToastLayer.lift + MotionPrefs.travel(12.0) * shown)).aligned(
 			Alignment.bottomCenter()
 		)
 	end
