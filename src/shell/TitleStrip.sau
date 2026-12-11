@@ -1,0 +1,198 @@
+-- The strip across a window's top, drawn by the app itself where the
+-- display server takes it (`Window.setTitleBar`): as a Mac's unified
+-- toolbar, the window's buttons over its leading end (the server's),
+-- then the window's title, then the toolbar's controls. Where the server
+-- does not take it (another theme's title bar, a desktop's own window),
+-- the server's title bar stays and the toolbar is a plain bar under it.
+--
+-- A `Toolbar` that is the window's strip claims it while it is shown; a
+-- window with none is given a strip with only its title (`runApp`).
+-- Pressed where none of its controls is and dragged, the strip moves the
+-- window; double-clicked there, it does what a title bar's double-click
+-- does (`StripGrip`).
+from shine import Mouse, Timer, Window
+from core.Geometry import *
+from core.Tokens import *
+from core.Input import *
+from framework.Framework import *
+
+export class TitleStrip
+	-- Whether the display server took the strip, and how far its window
+	-- buttons reach in from the strip's leading and trailing ends.
+	static on: boolean = false
+	static leading: float = 0.0
+	static trailing: float = 0.0
+
+	-- The window's title, shown in the strip.
+	static title: string = ""
+
+	-- How many toolbars claim the strip now, and how high the last one
+	-- that did is.
+	static local claims: integer = 0
+	static claimedHeight: float = 0.0
+	static local claimsSeen: integer = 0
+	static local titleSeen: string = ""
+
+	-- How high the strip asked for was last (`Window.setTitleBar`).
+	static local asked: float = -1.0
+
+	-- Whether a toolbar is the window's strip now.
+	static fn claimed() -> boolean
+		return TitleStrip.claims > 0
+	end
+
+	-- A toolbar `height` high came to be the window's strip, or went.
+	static fn claim(height: float) -> nil
+		TitleStrip.claims = TitleStrip.claims + 1
+		TitleStrip.claimedHeight = height
+	end
+
+	static fn release() -> nil
+		TitleStrip.claims = Math.max(TitleStrip.claims - 1, 0)
+	end
+
+	-- The window's title from now on, in the strip and to the display
+	-- server.
+	static fn setTitle(title: string) -> nil
+		if title != TitleStrip.title then
+			TitleStrip.title = title
+			Window.setTitle(title)
+		end
+	end
+
+	-- Once a frame (`AppLoop.watch`): the strip asked for as high as it
+	-- is, and whether what the server said, or whether a toolbar claims
+	-- the strip, changed since: then every view is built again.
+	static fn changed() -> boolean
+		local wanted: float = Sizes.bar()
+
+		if TitleStrip.claims > 0 then
+			wanted = TitleStrip.claimedHeight
+		end
+
+		if wanted != TitleStrip.asked then
+			TitleStrip.asked = wanted
+			Window.setTitleBar(wanted)
+		end
+
+		local on: boolean, leading: float, trailing: float = Window.getTitleBar()
+		local claimsNow: integer = TitleStrip.claims
+		local any: boolean = on != TitleStrip.on
+			or leading != TitleStrip.leading
+			or trailing != TitleStrip.trailing
+			or (claimsNow > 0) != (TitleStrip.claimsSeen > 0)
+			or (on and TitleStrip.title != TitleStrip.titleSeen)
+
+		TitleStrip.on = on
+		TitleStrip.leading = leading
+		TitleStrip.trailing = trailing
+		TitleStrip.claimsSeen = claimsNow
+		TitleStrip.titleSeen = TitleStrip.title
+
+		return any
+	end
+end
+
+-- Under a strip's controls, where none of them is: dragged, the window
+-- moves (`Window.startMove`); double-clicked, the title bar's
+-- double-click is done (`Window.titleAction`).
+export class StripGrip extends View
+	-- How far a press moves before it is a drag.
+	static const slop: float = 3.0
+
+	fn init(key: string? = nil)
+		self.super(key)
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		local bag: table = el.data.scratch
+
+		match event.kind
+			case PointerKind.Down then
+				if not inside then
+					return false
+				end
+
+				local now: float = Timer.getTime()
+				local last: float = bag.pressedAt as float ?? -10.0
+				local lx: float = bag.pressedX as float ?? -1000.0
+				local ly: float = bag.pressedY as float ?? -1000.0
+				local near: boolean = Math.abs(event.x - lx) <= 4.0 and Math.abs(event.y - ly) <= 4.0
+
+				if now - last <= Mouse.getDoubleClickTime() and near then
+					bag.pressedAt = -10.0
+					bag.held = false
+					Window.titleAction()
+
+					return true
+				end
+
+				bag.pressedAt = now
+				bag.pressedX = event.x
+				bag.pressedY = event.y
+				bag.held = true
+
+				return true
+
+			case PointerKind.Move then
+				if bag.held == true then
+					local dx: float = event.x - (bag.pressedX as float ?? event.x)
+					local dy: float = event.y - (bag.pressedY as float ?? event.y)
+
+					if Math.abs(dx) > StripGrip.slop or Math.abs(dy) > StripGrip.slop then
+						bag.held = false
+						bag.pressedAt = -10.0
+						Window.startMove()
+					end
+				end
+
+				return false
+
+			case PointerKind.Up then
+				bag.held = false
+
+				return false
+
+			case _ then
+				return false
+		end
+	end
+end
+
+-- What claims the window's strip for as long as it is shown: a toolbar
+-- that is the window's strip, `height` high.
+export class StripClaim extends View
+	child: View
+	height: float
+
+	fn init(child: View, height: float, key: string? = nil)
+		self.super(key)
+
+		self.child = claimed(child) ?? child
+		self.height = height
+	end
+
+	fn body(context: BuildContext) -> View
+		local bag: table = context.data().scratch
+
+		if bag.claiming != true then
+			bag.claiming = true
+			TitleStrip.claim(self.height)
+		end
+
+		TitleStrip.claimedHeight = self.height
+
+		return self.child
+	end
+
+	fn unmounted(el: Element) -> nil
+		if el.data.scratch.claiming == true then
+			el.data.scratch.claiming = false
+			TitleStrip.release()
+		end
+	end
+end

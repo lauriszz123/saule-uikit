@@ -13,6 +13,7 @@ from layout.Boxes import *
 from layout.Stacks import *
 from layout.ZStack import *
 from painting.Backdrop import *
+from shell.TitleStrip import *
 
 -- ============================================================================
 -- Page structure
@@ -108,31 +109,75 @@ export class VerticalDivider extends View
 	end
 end
 
--- A title bar: an optional leading view, a title, and trailing actions.
+-- The bar across a window's top: a title, a view before it and actions
+-- after it; or (`content`) a row of the app's own, its buttons and
+-- fields in the order they stand.
 --
 --     Toolbar(title: "Inbox", actions: {refreshButton, menuButton})
+--
+--     Toolbar() do
+--         BarButton("Today", today)
+--         Text(month).role(TextRole.Title3).expanded()
+--         BarButton("New Event", compose, icon: Icons.add)
+--     end
+--
+-- It is the window's top strip (`strip`, unless told otherwise): where
+-- the system takes the strip from its own title bar (`TitleStrip`), it
+-- leaves room for the window's buttons at its leading end, shows the
+-- window's title after them, and moves the window when dragged where
+-- none of its controls is, as a Mac's unified toolbar does.
 export class Toolbar extends View
 	title: string
 	leading: View?
 	actions: table<View>
-	height: float
+	children: table<View>
+
+	-- How high (`Sizes.bar()` when nil), how far apart what is in it
+	-- stands, and how far in from the window's sides.
+	height: float?
+	spacing: float
+	inset: float
+
+	-- Its fill, where it is not the chrome's glass.
 	background: Color?
+
+	-- Whether it has its line along the foot.
+	rule: boolean
+
+	-- Whether it is the window's top strip.
+	strip: boolean
+
+	-- The strip a window without a toolbar is given (`runApp`): drawn as
+	-- one, never claiming it.
+	standIn: boolean
 
 	fn init(
 		title: string = "",
 		leading: View? = nil,
 		actions: table<View> = {},
-		height: float = 52.0,
+		height: float? = nil,
 		background: Color? = nil,
-		key: string? = nil
+		spacing: float = Space.s2,
+		inset: float = Space.s4,
+		rule: boolean = true,
+		strip: boolean = true,
+		standIn: boolean = false,
+		key: string? = nil,
+		content: Action? = nil
 	)
 		self.super(key)
 
 		self.title = title
 		self.leading = claimed(leading)
 		self.actions = claimedAll(actions)
+		self.children = childrenOf({}, content)
 		self.height = height
 		self.background = background
+		self.spacing = spacing
+		self.inset = inset
+		self.rule = rule
+		self.strip = strip
+		self.standIn = standIn
 	end
 
 	-- What it is to a screen reader.
@@ -142,28 +187,71 @@ export class Toolbar extends View
 
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
+		local unified: boolean = self.strip and TitleStrip.on
 		local row: table<View> = {}
 
-		local leading: View? = self.leading
+		-- Unified, the window's title stands first, after the window's
+		-- buttons, and is the first to give way where room runs short.
+		local named: string = self.title
 
-		if leading != nil then
-			row[#row + 1] = leading!
-			row[#row + 1] = Frame(width: Space.s2)
+		if unified and named == "" then
+			named = TitleStrip.title
 		end
 
-		row[#row + 1] = Text(self.title, style: theme.title, softWrap: false, maxLines: 1).aligned(
-			Alignment.centerLeft()
-		).expanded()
+		if #self.children > 0 then
+			if unified and named != "" then
+				row[#row + 1] = Text(named, softWrap: false, maxLines: 1).role(TextRole.Headline).foregroundStyle(Colors.text)
+			end
 
-		for action: View in self.actions do
-			row[#row + 1] = action
+			for child: View in self.children do
+				row[#row + 1] = child
+			end
+		else
+			local leading: View? = self.leading
+
+			if leading != nil then
+				row[#row + 1] = leading!
+				row[#row + 1] = Frame(width: Space.s2)
+			end
+
+			local style: TextStyle = theme.title
+
+			if unified then
+				style = TextStyle(color: Colors.text, size: TextRole.Headline.size(), weight: TextRole.Headline.weight())
+			end
+
+			row[#row + 1] = Text(named, style: style, softWrap: false, maxLines: 1).aligned(
+				Alignment.centerLeft()
+			).expanded()
+
+			for action: View in self.actions do
+				row[#row + 1] = action
+			end
+		end
+
+		local high: float = self.height ?? Sizes.bar()
+		local insets: EdgeInsets = EdgeInsets.symmetric(horizontal: self.inset)
+
+		if unified then
+			insets = EdgeInsets.only(
+				left: atLeast(TitleStrip.leading, self.inset),
+				right: self.inset + TitleStrip.trailing
+			)
 		end
 
 		-- On the chrome glass unless it is given a colour: what scrolls
 		-- under it (`Screen.scrollsUnder`) shows through, blurred.
-		local strip: View = HStack(alignment: StackAlignment.Center, spacing: Space.s2, children: row)
-			.padding(insets: EdgeInsets.symmetric(horizontal: Space.s4))
-			.frame(height: self.height)
+		local strip: View = HStack(alignment: StackAlignment.Center, spacing: self.spacing, children: row)
+			.padding(insets: insets)
+			.frame(height: high)
+
+		if unified then
+			strip = ZStack(children: {
+				Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: StripGrip()),
+				Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: strip),
+			}).frame(height: high)
+		end
+
 		local given: Color? = self.background
 
 		if given != nil then
@@ -172,9 +260,43 @@ export class Toolbar extends View
 			strip = Backdrop(child: strip, blur: Glass.blur, tint: Glass.chrome(), saturation: Glass.saturation)
 		end
 
-		return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
-			strip
-			Divider()
+		local whole: View = strip
+
+		if self.rule then
+			whole = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
+				show(strip)
+				Divider()
+			end
+		end
+
+		if self.strip and not self.standIn then
+			return StripClaim(whole, high)
+		end
+
+		return whole
+	end
+end
+
+-- A window's content, under the strip with only its title where no
+-- toolbar of the app's is the strip and the system takes it from its
+-- own title bar (`runApp`).
+export class StripHost extends View
+	child: View
+
+	fn init(child: View, key: string? = nil)
+		self.super(key)
+
+		self.child = claimed(child) ?? child
+	end
+
+	fn body(context: BuildContext) -> View
+		if not TitleStrip.on or TitleStrip.claimed() then
+			return self.child
+		end
+
+		return VStack(alignment: StackAlignment.Fill) do
+			Toolbar(standIn: true)
+			self.child.expanded()
 		end
 	end
 end

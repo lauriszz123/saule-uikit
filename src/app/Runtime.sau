@@ -10,6 +10,8 @@ from painting.Paint import *
 from overlays.Manager import *
 from painting.LazyView import *
 from scrolling.ScrollView import *
+from shell.TitleStrip import TitleStrip
+from shell.Shell import StripHost
 
 -- ============================================================================
 -- The frame loop
@@ -187,7 +189,12 @@ export fn runApp(
 
 	-- Everything runs under the overlay host, so a dialog opened from anywhere
 	-- in the tree has somewhere to go.
-	local rootElement: Element = owner.attachRoot(OverlayHost(root, owner.overlay()))
+	-- The window's top strip, where the display server leaves it to the
+	-- app (`TitleStrip`): asked for, and followed once a frame.
+	TitleStrip.title = title
+	AppLoop.watch(TitleStrip.changed)
+
+	local rootElement: Element = owner.attachRoot(OverlayHost(StripHost(root), owner.overlay()))
 
 	-- `backgroundOf`, where given, is asked again whenever everything is
 	-- built anew (`AppLoop.watch`): a colour the app keeps itself, that
