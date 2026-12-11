@@ -479,6 +479,9 @@ export class TextField extends View
 				onDoubleTapAt: fn(x: float, y: float)
 					editor.selectWord(style.indexAt(shown, into(x)))
 				end,
+				onTripleTapAt: fn(x: float, y: float)
+					editor.selectAll()
+				end,
 				onDragTo: fn(x: float, y: float)
 					editor.placeCaret(style.indexAt(shown, into(x)), true)
 				end,

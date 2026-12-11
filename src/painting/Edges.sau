@@ -1,0 +1,192 @@
+-- Where scrolling content meets a bar, and what is behind it there.
+--
+-- A bar (a toolbar, a tab bar, a footer) says where it was painted
+-- (`BarArea`); a scroll view whose end meets one fades its content out
+-- there (`Viewport`), so that text going under a bar never runs into
+-- the bar's text, as the scroll edge of a Mac's or an iPad's bar does.
+-- It fades into what is behind the content: the colour of the surface
+-- it is painted on (`Behind`), or, on a window's glass, the glass
+-- itself (what was drawn is taken away and the glass's tint laid back,
+-- so the blur shows through).
+from shine import Graphics
+from core.Geometry import *
+from core.Color import *
+from framework.Framework import *
+
+-- What the content being painted lies on. Set by what paints a solid
+-- surface (`Surface`) or a part of the window's glass (`WindowGlass`)
+-- while its contents are painted, and put back after; `inside` false
+-- before any is.
+export class Behind
+	-- Whether anything has said what is behind.
+	static inside: boolean = false
+
+	-- The colour behind, where it is solid; nil, with `tint` and `share`,
+	-- on glass (the tint over the server's blur, and how much of it).
+	static solid: Color? = nil
+	static tint: Color = Color(0.0, 0.0, 0.0, 0.0)
+	static share: float = 0.0
+
+	-- Fade what was drawn in the band (x, y, w, h) out into what is
+	-- behind it, down (or up, `upward`) from `from` to `to` of the way:
+	-- `ramp` holds stops of {where 0 to 1 down the band, how much is
+	-- taken there}, scaled by `strength`. `fallback` is the colour where
+	-- nothing has said what is behind.
+	static fn fade(
+		x: float, y: float, w: float, h: float,
+		ramp: table<table<float>>, strength: float, fallback: Color, upward: boolean = false
+	) -> nil
+		if w <= 0.0 or h <= 0.0 or strength <= 0.0 then
+			return
+		end
+
+		Graphics.push("all")
+		Graphics.intersectScissor(x, y, w, h)
+		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+
+		local solid: Color? = Behind.solid
+
+		if not Behind.inside then
+			solid = fallback
+		end
+
+		if solid != nil then
+			Behind.graded(x, y, w, h, ramp, solid!, solid!.a * strength, upward)
+		else
+			Graphics.setBlendMode("erase")
+			Behind.graded(x, y, w, h, ramp, Color(1.0, 1.0, 1.0, 1.0), strength, upward)
+			Graphics.setBlendMode("alpha")
+			Behind.graded(x, y, w, h, ramp, Behind.tint, Behind.share * strength, upward)
+		end
+
+		Graphics.pop()
+	end
+
+	-- A ramp of `colour` down the band: at each stop its share times
+	-- `most`.
+	static fn graded(
+		x: float, y: float, w: float, h: float,
+		ramp: table<table<float>>, colour: Color, most: float, upward: boolean
+	) -> nil
+		-- Flat: five numbers a stop (where, then the colour).
+		local stops: table<float> = {}
+
+		for stop: table<float> in ramp do
+			for value: float in {stop[1], colour.r, colour.g, colour.b, stop[2] * most} do
+				stops[#stops + 1] = value
+			end
+		end
+
+		if upward then
+			Graphics.setLinearGradient(x, y + h, x, y, stops)
+		else
+			Graphics.setLinearGradient(x, y, x, y + h, stops)
+		end
+
+		Graphics.rectangle("fill", x, y, w, h)
+		Graphics.clearGradient()
+	end
+end
+
+-- The bars painted, by where they were last painted, in points.
+export class Bars
+	static local shown: table<integer, table<float>> = {}
+	static local made: integer = 0
+
+	-- How far from a bar a scroll view's end may stand and still be
+	-- under it: a bar's own padding, or a gap of the layout's.
+	static const near: float = 16.0
+
+	-- Say that the bar `el` was painted at (x, y), `w` by `h`.
+	static fn painted(el: Element, x: float, y: float, w: float, h: float) -> nil
+		local bag: table = el.data.scratch
+
+		if bag.barArea == nil then
+			Bars.made += 1
+			bag.barArea = Bars.made
+		end
+
+		Bars.shown[bag.barArea as integer] = {x, y, w, h}
+	end
+
+	-- Forget the bar `el`: it is gone.
+	static fn gone(el: Element) -> nil
+		local id = el.data.scratch.barArea as integer?
+
+		if id != nil then
+			Table.removeKey(Bars.shown, id!)
+		end
+	end
+
+	-- Where content shown in (x, y, w, h) goes under a bar at its top: how
+	-- far down the foot of a bar across it is, at the top or within the
+	-- first half, or a little above the top. Nil for no bar.
+	static fn footAbove(x: float, y: float, w: float, h: float) -> float?
+		local middle: float = x + w / 2.0
+		local found: float? = nil
+
+		for _, bar: table<float> in Bars.shown do
+			local foot: float = bar[2] + bar[4]
+
+			local across: boolean = bar[1] <= middle and middle <= bar[1] + bar[3]
+
+			if across and foot >= y - Bars.near and foot <= y + h / 2.0 then
+				if found == nil or foot > found! then
+					found = foot
+				end
+			end
+		end
+
+		return found
+	end
+
+	-- The same at its foot: how far down the top of a bar across it is,
+	-- in its last half or a little below it.
+	static fn topBelow(x: float, y: float, w: float, h: float) -> float?
+		local middle: float = x + w / 2.0
+		local found: float? = nil
+
+		for _, bar: table<float> in Bars.shown do
+			local top: float = bar[2]
+
+			local across: boolean = bar[1] <= middle and middle <= bar[1] + bar[3]
+
+			if across and top <= y + h + Bars.near and top >= y + h / 2.0 then
+				if found == nil or top < found! then
+					found = top
+				end
+			end
+		end
+
+		return found
+	end
+end
+
+-- A bar: what scrolls up (or down) to it fades out at its edge.
+export class BarArea extends SingleChildView
+	fn init(child: View? = nil, key: string? = nil)
+		self.super(child, key)
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local child: Element? = el.childAt(1)
+
+		if child == nil then
+			return constraints.smallest()
+		end
+
+		local size: Size = child!.layout(constraints)
+		child!.offset = Offset.zero()
+
+		return size
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		Bars.painted(el, x, y, el.size.width, el.size.height)
+		el.paintChildren(x, y)
+	end
+
+	fn unmounted(el: Element) -> nil
+		Bars.gone(el)
+	end
+end

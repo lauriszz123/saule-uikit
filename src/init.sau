@@ -47,6 +47,7 @@ export from painting.Icon import *
 export from painting.Shortcut import *
 export from painting.Blur import *
 export from painting.Backdrop import *
+export from painting.Edges import *
 export from painting.LazyView import *
 export from painting.Motion import *
 export from animation.Appear import *

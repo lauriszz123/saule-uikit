@@ -441,6 +441,32 @@ export class TextEngine
 		self.context.markNeedsBuild()
 	end
 
+	-- Select the paragraph under `index`, its line break left out — what a
+	-- triple click does, as on a Mac.
+	fn selectParagraph(index: integer) -> nil
+		local text: string = self.text()
+		local length: integer = String.len(text)
+		local at: integer = index
+
+		if at > length then
+			at = length
+		end
+		local first: integer = at
+		local last: integer = at
+
+		while first > 0 and String.sub(text, first, first) != "\n" do
+			first = first - 1
+		end
+
+		while last < length and String.sub(text, last + 1, last + 1) != "\n" do
+			last = last + 1
+		end
+
+		self.scratch.anchor = first
+		self.scratch.caret = last
+		self.context.markNeedsBuild()
+	end
+
 	fn deleteWordBack() -> nil
 		if self.hasSelection() then
 			self.deleteSelection()

@@ -14,6 +14,7 @@ from layout.Boxes import *
 from layout.Stacks import *
 from layout.ZStack import *
 from painting.Backdrop import *
+from painting.Edges import *
 from shell.TitleStrip import *
 
 -- ============================================================================
@@ -291,6 +292,9 @@ export class Toolbar extends View
 			end
 		end
 
+		-- What scrolls up to it fades out at its foot.
+		whole = BarArea(whole)
+
 		if unified then
 			local element: Element = context.element()
 
@@ -325,12 +329,22 @@ export class StripHost extends View
 	end
 
 	fn body(context: BuildContext) -> View
-		if not TitleStrip.on or TitleStrip.claimed() then
+		if not TitleStrip.on then
 			return self.child
 		end
 
+		-- The stand-in's place is kept, empty while a toolbar claims the
+		-- strip: the app stays where it is in the tree, so a claim coming
+		-- or going does not build it afresh (and a claim made in its new
+		-- build, gone with the old one, cannot keep it doing so).
+		local strip: View = Frame(height: 0.0)
+
+		if not TitleStrip.claimed() then
+			strip = Toolbar(standIn: true)
+		end
+
 		return VStack(alignment: StackAlignment.Fill) do
-			Toolbar(standIn: true)
+			show(strip)
 			self.child.expanded()
 		end
 	end
@@ -403,8 +417,10 @@ export class Screen extends View
 		local footer: View? = self.footer
 
 		if footer != nil then
-			rows[#rows + 1] = Divider()
-			rows[#rows + 1] = footer!
+			rows[#rows + 1] = BarArea(VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
+				Divider()
+				show(footer!)
+			end)
 		end
 
 		return VStack(alignment: StackAlignment.Fill, children: rows).background(

@@ -1455,6 +1455,8 @@ export class ElementData
 	-- nil when there is no tap to pair with — either none yet, or the last one
 	-- already completed a double.
 	tapTime: float?
+	-- How many presses in a row that one was: 2 a double tap, 3 a triple.
+	tapCount: integer
 	tapX: float
 	tapY: float
 
@@ -1479,6 +1481,7 @@ export class ElementData
 		self.focused = false
 		self.node = nil
 		self.tapTime = nil
+		self.tapCount = 0
 		self.tapX = 0.0
 		self.tapY = 0.0
 		self.theme = nil
@@ -2835,6 +2838,9 @@ export class Element
 	fn dispatch(event: PointerEvent, x: float, y: float) -> boolean
 		if event.kind == PointerKind.Down then
 			PointerEvent.presses = PointerEvent.presses + 1
+			PointerEvent.heldButton = event.button
+		elseif event.kind == PointerKind.Up and event.button == PointerEvent.heldButton then
+			PointerEvent.heldButton = 0
 		end
 		if event.isPrimary() and event.kind == PointerKind.Down then
 			PointerEvent.primaryHeld = true

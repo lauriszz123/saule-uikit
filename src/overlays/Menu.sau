@@ -70,7 +70,10 @@ export fn showMenu(
 
 	-- The item the keyboard is on (0 for none), shared by every row and
 	-- kept across the layer's rebuilds; the pointer moves it as well.
-	local cursor: table = {at: 0}
+	-- And, as a Mac's menus: opened by a press still held (`held`, its
+	-- button), letting go over an item (`over`) chooses it; let go
+	-- anywhere else, the menu stays open to be clicked in.
+	local cursor: table = {at: 0, over: 0, held: PointerEvent.heldButton}
 	local usable: table<integer> = {}
 
 	for i = 1, #items do
@@ -161,7 +164,17 @@ export fn showMenu(
 			top = above! - height - 4.0
 		end
 
-		return ModalBarrier(
+		local release = fn()
+			local at: integer = cursor.over
+			local chosen: MenuItem? = items[at]
+
+			if at > 0 and chosen != nil and chosen!.enabled and not chosen!.separator then
+				handle.dismiss()
+				chosen!.onSelected()
+			end
+		end
+
+		return MenuRelease(cursor: cursor, onRelease: release, child: ModalBarrier(
 			role: AccessRole.Menu,
 			onDismiss: fn()
 				handle.dismiss()
@@ -222,12 +235,40 @@ export fn showMenu(
 					}
 				)
 			)
-		)
+		))
 	end
 
 	overlay.insert(entry)
 
 	return handle
+end
+
+-- The press that opened a menu, let go (`showMenu`'s `cursor.held`, the
+-- button): over an item, that item is chosen. Every view hears a release,
+-- wherever it is.
+export class MenuRelease extends SingleChildView
+	cursor: table
+	onRelease: Action
+
+	fn init(cursor: table, onRelease: Action, child: View? = nil, key: string? = nil)
+		self.super(child, key)
+
+		self.cursor = cursor
+		self.onRelease = onRelease
+	end
+
+	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		local held: integer = self.cursor.held as integer ?? 0
+
+		if event.kind != PointerKind.Up or held == 0 or event.button != held then
+			return false
+		end
+
+		self.cursor.held = 0
+		self.onRelease()
+
+		return true
+	end
 end
 
 -- One entry in a menu.
@@ -390,7 +431,10 @@ export class MenuRow extends View
 
 				if inside then
 					self.cursor.at = self.index
+					self.cursor.over = self.index
 					self.handle.refresh()
+				elseif (self.cursor.over as integer ?? 0) == self.index then
+					self.cursor.over = 0
 				end
 
 				context.markNeedsBuild()

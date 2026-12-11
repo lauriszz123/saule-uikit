@@ -225,6 +225,9 @@ export class ToastLayer extends View
 				label: self.actionLabel,
 				style: ButtonStyle.Plain,
 				textColor: Colors.primary,
+				-- As high as the line it stands in: the toast's own room is
+				-- around both.
+				padding: EdgeInsets.symmetric(horizontal: Space.s2),
 				onPressed: fn()
 					bag.elapsed = atLeast(bag.elapsed as float ?? 0.0, duration - ToastLayer.fadeTime)
 					bag.held = false

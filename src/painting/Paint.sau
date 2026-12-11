@@ -9,6 +9,7 @@ from framework.Framework import *
 from core.Locale import Locale
 from layout.Boxes import *
 from painting.Backdrop import *
+from painting.Edges import *
 
 -- ============================================================================
 -- Painted views
@@ -67,13 +68,24 @@ export class Surface extends SingleChildView
 
 	fn paint(el: Element, x: float, y: float) -> nil
 		local fill: Color? = self.color
+		local inside: boolean = Behind.inside
+		local solid: Color? = Behind.solid
 
 		if fill != nil then
 			fill.apply()
 			Graphics.rectangle("fill", x, y, el.size.width, el.size.height, self.radius, self.radius)
+
+			-- What is in it lies on it: an edge of what scrolls in it
+			-- fades into it (`Behind`).
+			if fill!.a >= 0.99 then
+				Behind.inside = true
+				Behind.solid = fill
+			end
 		end
 
 		el.paintChildren(x, y)
+		Behind.inside = inside
+		Behind.solid = solid
 
 		local outline: Color? = self.border
 

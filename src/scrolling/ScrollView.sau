@@ -16,6 +16,7 @@ from layout.ZStack import *
 from scrolling.Controller import *
 from scrolling.ScrollBar import *
 from painting.LazyView import *
+from painting.Edges import *
 
 -- ============================================================================
 -- Scroll views
@@ -33,6 +34,9 @@ export class Viewport extends SingleChildView
 	-- The colour of what stands over its ends (a bar, the window's
 	-- background): see `ScrollView.edgeColor`.
 	edgeColor: Color?
+	-- What is behind it where nothing it is painted on says (`Behind`):
+	-- the theme's background.
+	behind: Color?
 
 	-- How deep the ramp at an edge is, and how far the content has to go
 	-- before it is all there: it comes in as the content starts to pass.
@@ -43,6 +47,7 @@ export class Viewport extends SingleChildView
 		axis: ScrollAxis = ScrollAxis.Vertical,
 		controller: ScrollController? = nil,
 		edgeColor: Color? = nil,
+		behind: Color? = nil,
 		key: string? = nil
 	)
 		self.super(child, key)
@@ -50,6 +55,7 @@ export class Viewport extends SingleChildView
 		self.axis = axis
 		self.controller = controller ?? ScrollController()
 		self.edgeColor = edgeColor
+		self.behind = behind
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
@@ -128,13 +134,19 @@ export class Viewport extends SingleChildView
 		Graphics.setScissor(sx, sy, sw, sh)
 	end
 
+	-- How much a ramp at an edge takes away, from the edge in.
+	static const edgeRamp: table<table<float>> = {{0.0, 1.0}, {0.35, 0.7}, {1.0, 0.0}}
+
 	-- Where content is hidden past an end, a ramp from the edge colour to
 	-- nothing, so text going under a bar fades out rather than running
 	-- into it; as deep as the content has gone past, up to `edgeDepth`.
+	-- With no colour given, at an end that meets a bar (`Bars`): from the
+	-- bar's edge, into what is behind the content (`Behind`).
 	local fn paintEdges(x: float, y: float, w: float, h: float) -> nil
 		local colour: Color? = self.edgeColor
 
 		if colour == nil then
+			self.paintBarEdges(x, y, w, h)
 			return
 		end
 
@@ -172,6 +184,35 @@ export class Viewport extends SingleChildView
 			end
 
 			Graphics.clearGradient()
+		end
+	end
+
+	local fn paintBarEdges(x: float, y: float, w: float, h: float) -> nil
+		if self.axis != ScrollAxis.Vertical then
+			return
+		end
+
+		local depth: float = Viewport.edgeDepth
+		local behind: Color = self.behind ?? Colors.surface
+		local before: float = atMost(1.0, atLeastZero(self.controller.offset) / depth)
+		local after: float = atMost(1.0, atLeastZero(self.controller.maxOffset - self.controller.offset) / depth)
+
+		if before > 0.0 then
+			local foot: float? = Bars.footAbove(x, y, w, h)
+
+			if foot != nil then
+				Behind.fade(x, atLeast(y, foot!), w, depth, Viewport.edgeRamp, before, behind)
+			end
+		end
+
+		if after > 0.0 then
+			local top: float? = Bars.topBelow(x, y, w, h)
+
+			if top != nil then
+				local edge: float = atMost(y + h, top!)
+
+				Behind.fade(x, edge - depth, w, depth, Viewport.edgeRamp, after, behind, upward: true)
+			end
 		end
 	end
 end
@@ -561,7 +602,13 @@ export class ScrollView extends View
 			content = LazyView(child: content)
 		end
 
-		local viewport: View = Viewport(child: content, axis: self.axis, controller: controller, edgeColor: self.edgeColor)
+		local viewport: View = Viewport(
+			child: content,
+			axis: self.axis,
+			controller: controller,
+			edgeColor: self.edgeColor,
+			behind: Theme.of(context).background
+		)
 
 		if self.showBar then
 			viewport = ZStack(

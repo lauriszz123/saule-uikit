@@ -4,6 +4,7 @@ from core.Semantics import *
 from core.Color import *
 from core.TextStyle import *
 from framework.Framework import *
+from layout.Boxes import Align
 from painting.Paint import *
 from gestures.Gesture import *
 from layout.ZStack import *
@@ -263,8 +264,10 @@ export class Button extends View
 			})
 		end
 
-		local inner: View = label
-			.aligned(Alignment.center())
+		-- Centred in what the button is made to fill (its least height, a
+		-- column that stretches it), but no bigger: a button in a row with
+		-- room to spare (a toast's) stays as high as it is.
+		local inner: View = Align(alignment: Alignment.center(), child: label, fit: true)
 			.padding(insets: self.padding ?? EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3))
 			.frame(minHeight: Touch.pick(28.0, 44.0))
 			.background(fill, radius: radius, border: edge, borderWidth: edgeWidth)

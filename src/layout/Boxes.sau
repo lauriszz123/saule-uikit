@@ -95,14 +95,17 @@ end
 -- ----------------------------------------------------------------------------
 
 -- Position the child within the space this view is given. Fills every
--- bounded axis and shrink-wraps the unbounded ones.
+-- bounded axis and shrink-wraps the unbounded ones; or (`fit`) takes only
+-- as much as it must (the least it is allowed), placing the child in that.
 export class Align extends SingleChildView
 	alignment: Alignment
+	fit: boolean
 
-	fn init(alignment: Alignment? = nil, child: View? = nil, key: string? = nil)
+	fn init(alignment: Alignment? = nil, child: View? = nil, fit: boolean = false, key: string? = nil)
 		self.super(child, key)
 
 		self.alignment = alignment ?? Alignment.center()
+		self.fit = fit
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
@@ -116,11 +119,11 @@ export class Align extends SingleChildView
 			local width: float = inner.width
 			local height: float = inner.height
 
-			if constraints.hasBoundedWidth() then
+			if constraints.hasBoundedWidth() and not self.fit then
 				width = constraints.maxWidth
 			end
 
-			if constraints.hasBoundedHeight() then
+			if constraints.hasBoundedHeight() and not self.fit then
 				height = constraints.maxHeight
 			end
 
@@ -135,7 +138,7 @@ end
 -- `Align` with the alignment already chosen.
 export class Center extends Align
 	fn init(child: View? = nil, key: string? = nil)
-		self.super(Alignment.center(), child, key)
+		self.super(Alignment.center(), child, false, key)
 	end
 end
 

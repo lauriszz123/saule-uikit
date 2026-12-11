@@ -206,10 +206,10 @@ export class Picker extends View
 		return Focus(
 			child: GestureArea(
 				child: box,
-				onTap: fn()
-					self.open(context)
-				end,
+				-- Open on the press, as a Mac's: let go over an option, it
+				-- is chosen (`showMenu`).
 				onTapDown: fn()
+					self.open(context)
 					scratch.pressed = true
 					node.requestFocus()
 					context.markNeedsBuild()

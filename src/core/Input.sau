@@ -72,6 +72,11 @@ export class PointerEvent
 	-- drag the release that ends it may already be in.
 	static primaryHeld: boolean = false
 
+	-- The button held down now (1 primary, 2 secondary), 0 for none: a
+	-- menu opened by a press reads it, to be chosen from by letting go
+	-- (`showMenu`).
+	static heldButton: integer = 0
+
 	-- How many times a button, any of them, has gone down: a count to
 	-- compare, so that a press and release between two looks is not
 	-- missed (a tooltip goes on any click).

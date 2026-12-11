@@ -425,6 +425,16 @@ export class TextEditor extends View
 
 					editor.selectWord(self.indexAtClick(map, style, x, y, padding, context))
 				end,
+				onTripleTapAt: fn(x: float, y: float)
+					local map: LineMap = LineMap(
+						editor.text(),
+						style,
+						self.textWidth(context, padding),
+						self.softWrap
+					)
+
+					editor.selectParagraph(self.indexAtClick(map, style, x, y, padding, context))
+				end,
 				onDragTo: fn(x: float, y: float)
 					seek(x, y, true)
 				end,

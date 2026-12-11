@@ -71,6 +71,10 @@ export class GestureArea extends SingleChildView
 	-- double-click is also a click, and editors treat it that way.
 	onDoubleTapAt: PointAction?
 
+	-- `fn(x: float, y: float)` — a third press in the same spot, soon enough
+	-- after the second: a paragraph or a line selected in text.
+	onTripleTapAt: PointAction?
+
 	-- Right-click. `onSecondaryTapAt` is `fn(x: float, y: float)`, which is what
 	-- a context menu needs to know where to open.
 	onSecondaryTap: Action?
@@ -99,10 +103,12 @@ export class GestureArea extends SingleChildView
 		onSecondaryTap: Action? = nil,
 		onSecondaryTapAt: PointAction? = nil,
 		onZoom: (fn(float, float, float) -> boolean)? = nil,
+		onTripleTapAt: PointAction? = nil,
 		key: string? = nil
 	)
 		self.super(child, key)
 		self.onZoom = onZoom
+		self.onTripleTapAt = onTripleTapAt
 
 		self.onTap = onTap
 		self.onTapDown = onTapDown
@@ -120,15 +126,19 @@ export class GestureArea extends SingleChildView
 	-- first, soon enough after it. Both bounds matter: without the distance
 	-- check, two fast clicks at opposite ends of a text field would select a
 	-- word neither of them touched.
+	-- Each press soon enough after the one before, close enough to it, is
+	-- counted on from it: the second is a double tap, the third a triple
+	-- (a fourth starts again).
 	local fn checkDoubleTap(el: Element, x: float, y: float) -> nil
-		local callback: PointAction? = self.onDoubleTapAt
+		local double: PointAction? = self.onDoubleTapAt
+		local triple: PointAction? = self.onTripleTapAt
 
-		if callback == nil then
+		if double == nil and triple == nil then
 			return
 		end
 
 		local now: float = Timer.getTime()
-		local doubled: boolean = false
+		local count: integer = 1
 
 		if el.data.tapTime != nil then
 			local elapsed: float = now - el.data.tapTime
@@ -136,20 +146,19 @@ export class GestureArea extends SingleChildView
 			local dy: float = y - el.data.tapY
 
 			if elapsed < 0.4 and dx * dx + dy * dy < 36.0 then
-				doubled = true
+				count = Math.max(el.data.tapCount, 1) % 3 + 1
 			end
 		end
 
 		el.data.tapX = x
 		el.data.tapY = y
+		el.data.tapTime = now
+		el.data.tapCount = count
 
-		if doubled then
-			-- Clear the timestamp so a third click starts a fresh pair rather
-			-- than firing again.
-			el.data.tapTime = nil
-			callback!(x, y)
-		else
-			el.data.tapTime = now
+		if count == 2 and double != nil then
+			double!(x, y)
+		elseif count == 3 and triple != nil then
+			triple!(x, y)
 		end
 	end
 
@@ -160,7 +169,7 @@ export class GestureArea extends SingleChildView
 	-- nests two of them — and the inner, hover-only one is hit first. Claiming
 	-- there would eat every click before the tap handler ever saw it.
 	local fn wantsPress() -> boolean
-		return self.onTap != nil or self.onTapDown != nil or self.onTapUp != nil or self.onTapAt != nil or self.onDoubleTapAt != nil or self.onDragTo != nil
+		return self.onTap != nil or self.onTapDown != nil or self.onTapUp != nil or self.onTapAt != nil or self.onDoubleTapAt != nil or self.onTripleTapAt != nil or self.onDragTo != nil
 	end
 
 	-- Is `el` inside something a finger scrolls? Then a finger's press

@@ -16,7 +16,6 @@ from core.Tokens import *
 from core.Input import *
 from core.Locale import *
 from framework.Framework import *
-from layout.ZStack import *
 
 export class TitleStrip
 	-- Whether the display server took the strip, and how far its window
@@ -228,31 +227,6 @@ export class StripClaim extends View
 			el.data.scratch.claiming = false
 			TitleStrip.release()
 		end
-	end
-end
-
--- What runs up to the window's top beside the strip, under the window's
--- buttons (a sidebar): as high as the strip (`clearance`), its top moves
--- and zooms the window as the strip does, as a Mac's sidebar does.
-export class StripReach extends View
-	child: View
-
-	fn init(child: View, key: string? = nil)
-		self.super(key)
-
-		self.child = claimed(child) ?? child
-	end
-
-	fn body(context: BuildContext) -> View
-		local high: float = TitleStrip.clearance()
-		if high <= 0.0 then
-			return self.child
-		end
-
-		return ZStack(children: {
-			self.child,
-			Positioned(left: 0.0, top: 0.0, right: 0.0, height: high, child: StripGrip()),
-		})
 	end
 end
 

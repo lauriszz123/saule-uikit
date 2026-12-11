@@ -1,5 +1,6 @@
 from shine import Graphics
 from core.Geometry import *
+from painting.Edges import *
 from core.Tokens import *
 from core.Semantics import *
 from core.Color import *
@@ -389,14 +390,16 @@ export class TabView extends View
 			return ZStack(children: {
 				Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: pane),
 				Positioned(left: 0.0, top: Space.s2, right: 0.0, child: HStack(sizing: StackSize.Fill, children: {
-					Spacer(), bar, Spacer(),
+					Spacer(), BarArea(bar), Spacer(),
 				})),
 			})
 		end
 
 		return VStack(alignment: StackAlignment.Fill, children: {
-			bar,
-			Box(height: 1.0, color: Colors.separator()),
+			BarArea(VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, children: {
+				bar,
+				Box(height: 1.0, color: Colors.separator()),
+			})),
 			selected.expanded(),
 		})
 	end

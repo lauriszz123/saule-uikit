@@ -13,7 +13,11 @@ from core.Geometry import *
 from core.Color import *
 from framework.Framework import *
 from painting.Backdrop import *
+from painting.Edges import *
 from shell.TitleStrip import *
+from layout.ZStack import *
+from layout.Boxes import *
+from Theme import *
 
 export class WindowGlass extends View
 	child: View
@@ -50,6 +54,12 @@ export class WindowGlass extends View
 		local w: float = el.size.width
 		local h: float = el.size.height
 		local bag: table = el.data.scratch
+		-- What its contents lie on, for what fades them at an edge
+		-- (`Behind`): put back after them.
+		local inside: boolean = Behind.inside
+		local solid: Color? = Behind.solid
+		local tint: Color = Behind.tint
+		local glassShare: float = Behind.share
 
 		if WindowGlass.shows() then
 			-- Cleared to nothing, then the tint: the server's blur shows
@@ -73,6 +83,9 @@ export class WindowGlass extends View
 				bag.glassPart = WindowGlass.made
 			end
 			WindowGlass.parts[bag.glassPart as integer] = {x, y, w, h}
+			Behind.solid = nil
+			Behind.tint = self.color
+			Behind.share = share
 		else
 			self.color.apply()
 			Graphics.rectangle("fill", x, y, w, h)
@@ -80,9 +93,15 @@ export class WindowGlass extends View
 			if part != nil then
 				Table.removeKey(WindowGlass.parts, part!)
 			end
+			Behind.solid = self.color
 		end
 
+		Behind.inside = true
 		el.paintChildren(x, y)
+		Behind.inside = inside
+		Behind.solid = solid
+		Behind.tint = tint
+		Behind.share = glassShare
 	end
 
 	fn unmounted(el: Element) -> nil
@@ -118,5 +137,63 @@ export class WindowGlass extends View
 			WindowGlass.told = said
 			Window.setGlass(rects)
 		end
+	end
+end
+
+-- What runs up to the window's top beside the strip, under the window's
+-- buttons (a sidebar): as high as the strip (`clearance`), its top moves
+-- and zooms the window as the strip does, as a Mac's sidebar does.
+export class StripReach extends View
+	child: View
+
+	fn init(child: View, key: string? = nil)
+		self.super(key)
+
+		self.child = claimed(child) ?? child
+	end
+
+	fn body(context: BuildContext) -> View
+		local high: float = TitleStrip.clearance()
+		if high <= 0.0 then
+			return self.child
+		end
+
+		return ZStack(children: {
+			self.child,
+			Positioned(left: 0.0, top: 0.0, right: 0.0, height: high, child: StripEdge()),
+			Positioned(left: 0.0, top: 0.0, right: 0.0, height: high, child: StripGrip()),
+		})
+	end
+end
+
+-- The edge of what scrolls up under the window's strip, where the
+-- window's buttons are: it fades out towards the window's top, into
+-- what is behind it, so that a row never runs under the buttons sharp.
+-- On glass (`WindowGlass`) what was drawn is taken away and the part's
+-- tint laid back, so the server's blur shows through; on a solid part,
+-- or outside one, it fades into the colour behind it.
+export class StripEdge extends View
+	-- How much is taken away from the top (0) to the foot (1) of the
+	-- strip: nearly all of it under the buttons, none at the foot, where
+	-- what is shown at rest begins.
+	static const ramp: table<table<float>> = {{0.0, 1.0}, {0.45, 0.94}, {1.0, 0.0}}
+
+	fn init(key: string? = nil)
+		self.super(key)
+	end
+
+	fn body(context: BuildContext) -> View
+		context.data().scratch.behind = Theme.of(context).background
+		return Frame()
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local behind: Color = el.data.scratch.behind as Color? ?? Colors.surface
+
+		Behind.fade(x, y, el.size.width, el.size.height, StripEdge.ramp, 1.0, behind)
 	end
 end
