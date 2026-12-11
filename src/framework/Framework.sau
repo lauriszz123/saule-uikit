@@ -63,10 +63,21 @@ end
 export class FocusNode
 	local manager: FocusManager?
 	local element: Element?
+	-- Asked to have the keyboard go to its first control once what is
+	-- inside it is built (`enter`).
+	entering: boolean = false
 
 	fn init()
 		self.manager = nil
 		self.element = nil
+	end
+
+	-- The keyboard into what this node holds, to its first control, once
+	-- it is next built: a pane opened from a sidebar with Return is built
+	-- after the key, and its controls are the new pane's.
+	fn enter() -> nil
+		self.entering = true
+		Repaint.request()
 	end
 
 	-- Called by the focus manager once per frame for every mounted node.
@@ -237,7 +248,54 @@ export class FocusManager
 			i = i + 1
 		end
 
+		self.enterPending()
 		self.settle()
+	end
+
+	-- A node asked to have the keyboard go into it (`FocusNode.enter`),
+	-- once the tree is built again: its first control has it.
+	local fn enterPending() -> nil
+		local i: integer = 1
+
+		while i <= #self.order do
+			local data: FocusData? = self.order[i].view.focusData()
+
+			if data != nil and data!.node != nil and data!.node!.entering then
+				data!.node!.entering = false
+				self.focusFirstIn(self.order[i])
+			end
+
+			i = i + 1
+		end
+	end
+
+	-- The keyboard to the first control Tab reaches inside `within`;
+	-- false when it has none.
+	fn focusFirstIn(within: Element) -> boolean
+		local i: integer = 1
+
+		while i <= #self.order do
+			local element: Element = self.order[i]
+			local data: FocusData? = element.view.focusData()
+
+			if element != within and data != nil and data!.tabStop and self.reachable(i) then
+				local up: Element? = element.parent
+
+				while up != nil and up! != within do
+					up = up!.parent
+				end
+
+				if up != nil then
+					self.setFocus(element)
+
+					return true
+				end
+			end
+
+			i = i + 1
+		end
+
+		return false
 	end
 
 	-- Drop focus that has left the active scope, apply autofocus when
