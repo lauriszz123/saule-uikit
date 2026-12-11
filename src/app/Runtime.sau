@@ -12,6 +12,7 @@ from painting.LazyView import *
 from scrolling.ScrollView import *
 from shell.TitleStrip import TitleStrip
 from shell.Shell import StripHost
+from shell.WindowGlass import WindowGlass
 
 -- ============================================================================
 -- The frame loop
@@ -519,6 +520,7 @@ export fn runApp(
 			Repaint.painting = true
 			rootElement.paint(0.0, 0.0)
 			Repaint.painting = false
+			WindowGlass.tell(density)
 			Repaint.painted()
 
 			if partial then

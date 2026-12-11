@@ -1,0 +1,109 @@
+-- A part of the window that is glass, as a Mac's sidebar is: what is
+-- behind the window shows through it, blurred by the display server,
+-- under the part's colour at the glass's share (`Glass.covering`).
+-- Where the server draws no glass (outside one, another theme's title
+-- bar) or transparency is reduced (`Backdrop.reduced`), the colour is
+-- solid.
+--
+-- Each part tells where it was painted; after a frame `WindowGlass.tell`
+-- names them all to the server (`Window.setGlass`), in the window's
+-- pixels, when they changed.
+from shine import Graphics, Window
+from core.Geometry import *
+from core.Color import *
+from framework.Framework import *
+from painting.Backdrop import *
+from shell.TitleStrip import *
+
+export class WindowGlass extends View
+	child: View
+	color: Color
+
+	-- Where each part shown was last painted, in points, by its own
+	-- number; and the list last told, to tell only a change.
+	static local parts: table<integer, table<float>> = {}
+	static local told: string = ""
+	static local made: integer = 0
+
+	fn init(child: View, color: Color, key: string? = nil)
+		self.super(key)
+
+		self.child = child
+		self.color = color
+	end
+
+	-- Whether the parts are glass: the server took the window's strip,
+	-- which it does under the themes with glass, and glass is not solid.
+	static fn shows() -> boolean
+		return TitleStrip.on and not Backdrop.reduced
+	end
+
+	fn body(context: BuildContext) -> View
+		return self.child
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local w: float = el.size.width
+		local h: float = el.size.height
+		local bag: table = el.data.scratch
+
+		if WindowGlass.shows() then
+			-- Cleared to nothing, then the tint: the server's blur shows
+			-- through as much as the tint leaves.
+			Graphics.push("all")
+			Graphics.intersectScissor(x, y, w, h)
+			Graphics.clear(0.0, 0.0, 0.0, 0.0)
+			Graphics.pop()
+			self.color.withAlpha(Glass.covering()).apply()
+			Graphics.rectangle("fill", x, y, w, h)
+
+			if bag.glassPart == nil then
+				WindowGlass.made += 1
+				bag.glassPart = WindowGlass.made
+			end
+			WindowGlass.parts[bag.glassPart as integer] = {x, y, w, h}
+		else
+			self.color.apply()
+			Graphics.rectangle("fill", x, y, w, h)
+			if bag.glassPart != nil then
+				WindowGlass.parts[bag.glassPart as integer] = nil
+			end
+		end
+
+		el.paintChildren(x, y)
+	end
+
+	fn unmounted(el: Element) -> nil
+		if el.data.scratch.glassPart != nil then
+			WindowGlass.parts[el.data.scratch.glassPart as integer] = nil
+		end
+	end
+
+	-- After a frame, at `density` pixels to the point: the parts shown,
+	-- told to the server where they changed.
+	static fn tell(density: float) -> nil
+		local rects: table<table<integer>> = {}
+		local said: string = ""
+
+		for i = 1, WindowGlass.made do
+			local part: table<float>? = WindowGlass.parts[i]
+			if part == nil then
+				continue
+			end
+			local x: integer = Math.floor(part![1]! * density)
+			local y: integer = Math.floor(part![2]! * density)
+			local r: integer = Math.ceil((part![1]! + part![3]!) * density)
+			local b: integer = Math.ceil((part![2]! + part![4]!) * density)
+
+			if r > x and b > y then
+				rects[#rects + 1] = {x, y, r - x, b - y}
+				said = said .. tostring(x) .. "," .. tostring(y) .. "," .. tostring(r) .. "," .. tostring(b) .. ";"
+			end
+		end
+
+		if said != WindowGlass.told then
+			WindowGlass.told = said
+			Window.setGlass(rects)
+		end
+	end
+end
