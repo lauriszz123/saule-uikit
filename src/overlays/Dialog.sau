@@ -74,7 +74,7 @@ export fn showDialog(
 
 		-- The dim comes up with the dialog: a barrier that snaps to full black
 		-- and then waits for the box to fade in reads as two separate events.
-		local dim: Color = barrierColor ?? Colors.black.withAlpha(0.45)
+		local dim: Color = barrierColor ?? Dialogs.dim()
 
 		local front: View = Focus(
 				modal: true,
@@ -136,6 +136,11 @@ export class Dialogs
 	-- How far the window under an open dialog is blurred: a softening,
 	-- so that it is still made out.
 	static const veil: float = 8.0
+
+	-- How dark the window under an open dialog goes.
+	static fn dim() -> Color
+		return Colors.black.withAlpha(0.45)
+	end
 
 	-- On the glass of what takes the whole of the attention: a step more
 	-- opaque than a menu's (`Glass.modal`). `background`, where given, is

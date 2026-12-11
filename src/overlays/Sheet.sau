@@ -1,0 +1,332 @@
+-- A sheet: a card over the window, holding a question or a small form,
+-- kept in a view's state rather than opened by a call (`showDialog`).
+-- Nothing behind it is pressed, right-clicked or scrolled while it is
+-- up, and Escape is its Cancel.
+--
+--     Sheet(form, onCancel, width: 360.0)
+--
+-- Held in a `Presence`, it goes as it came once it is answered, rather
+-- than vanishing:
+--
+--     Presence(sheetOrNil)
+--
+-- Drawn as a dialog is (`Dialogs.card`): glass over the window, which is
+-- blurred and dimmed under it. With a pointer it comes down a little
+-- from above, as a Mac's sheet drops from its title bar; by touch it
+-- rises a little, as an iPad's alert does.
+from core.Geometry import *
+from core.Tokens import *
+from core.Semantics import *
+from core.Color import *
+from core.TextStyle import *
+from core.Input import *
+from core.Callbacks import *
+from framework.Framework import *
+from framework.Diagnostics import Repaint
+from animation.Animation import *
+from animation.Appear import Presence
+from gestures.Gesture import *
+from layout.Boxes import *
+from layout.Stacks import *
+from layout.ZStack import *
+from painting.Paint import *
+from painting.Backdrop import *
+from painting.Blur import *
+from painting.Motion import *
+from overlays.Barrier import *
+from overlays.Dialog import Dialogs
+from controls.Button import *
+
+export class Sheet extends View
+	content: View
+	onCancel: Action
+
+	-- How wide the card is.
+	width: float
+
+	-- What Return does, where it does anything (a form's Done).
+	onReturn: Action?
+
+	-- Whether the window's own keys are held back while it is up, not
+	-- only the clicks: for a sheet with no field of its own to type in.
+	holdKeys: boolean
+
+	-- Whether a click on the window round it is Cancel too: for a sheet
+	-- of settings, which keeps what was changed either way.
+	cancelOutside: boolean
+
+	-- How far it travels as it comes: down from above with a pointer, up
+	-- from below by touch.
+	static const drop: float = 18.0
+	static const rise: float = 14.0
+
+	fn init(
+		content: View,
+		onCancel: Action,
+		width: float = 400.0,
+		onReturn: Action? = nil,
+		holdKeys: boolean = false,
+		cancelOutside: boolean = false,
+		key: string? = nil
+	)
+		self.super(key)
+
+		self.content = claimed(content) ?? content
+		self.onCancel = onCancel
+		self.width = width
+		self.onReturn = onReturn
+		self.holdKeys = holdKeys
+		self.cancelOutside = cancelOutside
+	end
+
+	-- What it is to a screen reader.
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Dialog)
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	-- Coming in: the window softens and dims, and the card fades in moving
+	-- a little (`shown`). Started the first time it is drawn.
+	fn tick(el: Element, dt: float) -> nil
+		local shown: AnimationController = motionIn(el.data.scratch, "shown", Durations.slow, Easings.enter)
+
+		if el.data.scratch.begun != true then
+			el.data.scratch.begun = true
+			shown.forward()
+		end
+
+		if shown.step(Math.min(dt, 0.05)) then
+			Repaint.requestMarked()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		local bag: table = context.element().data.scratch
+
+		-- How far it has come, and (in a `Presence`, once answered) how far
+		-- it has gone again: it leaves the way it came.
+		local away = Presence.leaving(context)
+		local shown = fn() -> float
+			local motion = bag.shown as AnimationController?
+
+			if motion == nil then
+				return 0.0
+			end
+
+			return motion!.value * away()
+		end
+
+		local travel: float = MotionPrefs.travel(-Sheet.drop)
+
+		if Touch.on() then
+			travel = MotionPrefs.travel(Sheet.rise)
+		end
+
+		local onCancel: Action = self.onCancel
+		local onReturn: Action? = self.onReturn
+		local holdKeys: boolean = self.holdKeys
+		local nothing = fn()
+		end
+
+		local card: View = Dialogs.card(self.content, self.width, nil)
+		local held: View = GestureArea(child: card, onTap: nothing)
+		local moving: View = Motion(child: held.centered(), dy: fn() -> float
+			return (1.0 - shown()) * travel
+		end, opacity: shown)
+
+		local layers: table<View> = {}
+
+		-- Glass that covers only where there is no blur is left out:
+		-- dimming is enough then.
+		if not Backdrop.reduced and Blur.ready() then
+			Table.insert(layers, Positioned(
+				left: 0.0,
+				top: 0.0,
+				right: 0.0,
+				bottom: 0.0,
+				child: Motion(child: Backdrop(blur: Dialogs.veil), opacity: shown, over: true)
+			))
+		end
+
+		Table.insert(layers, Positioned(
+			left: 0.0,
+			top: 0.0,
+			right: 0.0,
+			bottom: 0.0,
+			child: Motion(child: Spacer().background(Dialogs.dim()), opacity: shown)
+		))
+		Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: moving))
+
+		local keys = fn(e: KeyEvent) -> boolean
+			-- Answered and going: nothing more is asked of it.
+			if away() < 1.0 then
+				return true
+			end
+
+			if e.key == "escape" then
+				onCancel()
+
+				return true
+			end
+
+			if e.key == "return" and onReturn != nil then
+				onReturn!()
+
+				return true
+			end
+
+			return holdKeys
+		end
+
+		local outside: Action = nothing
+
+		if self.cancelOutside then
+			outside = onCancel
+		end
+
+		local behind: View = GestureArea(
+			child: ZStack(mirrored: false, children: layers),
+			onTap: outside,
+			onSecondaryTap: nothing,
+			onScroll: fn(dx: float, dy: float) -> boolean
+				return true
+			end
+		)
+
+		return Focus(child: behind, modal: true, onKeyDown: keys)
+	end
+end
+
+-- How one of an `Alert`'s buttons looks: a plain answer, the way out, the
+-- one Return presses (in the accent), or one that does what can't be
+-- undone (in red).
+export enum SheetRole
+	Plain,
+	Cancel,
+	Default,
+	Destructive
+
+	fn style() -> ButtonStyle
+		match self
+			case SheetRole.Default then return ButtonStyle.Prominent
+			case SheetRole.Destructive then return ButtonStyle.Destructive
+			case _ then return ButtonStyle.Standard
+		end
+	end
+end
+
+-- One of an `Alert`'s buttons. The keyboard starts on the default
+-- button, or on Cancel where there is none, so that Return does that.
+export class SheetButton
+	label: string
+	action: Action
+	role: SheetRole
+
+	-- How wide it is at least.
+	width: float
+
+	fn init(label: string, action: Action, role: SheetRole = SheetRole.Plain, width: float = 84.0)
+		self.label = label
+		self.action = action
+		self.role = role
+		self.width = width
+	end
+
+	static fn cancel(action: Action) -> SheetButton
+		return SheetButton("Cancel", action, role: SheetRole.Cancel)
+	end
+end
+
+-- A question on a sheet, with the buttons that answer it: the way out on
+-- the trailing side with the rest, or kept apart on the leading side
+-- where it does what can't be undone, so that Return can't press it by
+-- accident.
+--
+--     Alert(
+--         "Do you want to save the changes made to “Notes”?",
+--         "Your changes will be lost if you don't save them.",
+--         {SheetButton.cancel(cancel), SheetButton("Save", save, role: SheetRole.Default)},
+--         onCancel: cancel,
+--         aside: SheetButton("Don't Save", discard)
+--     )
+export class Alert extends View
+	question: string
+	detail: string
+	buttons: table<SheetButton>
+	onCancel: Action
+	aside: SheetButton?
+	width: float
+
+	fn init(
+		question: string,
+		detail: string,
+		buttons: table<SheetButton>,
+		onCancel: Action,
+		aside: SheetButton? = nil,
+		width: float = 400.0,
+		key: string? = nil
+	)
+		self.super(key)
+
+		self.question = question
+		self.detail = detail
+		self.buttons = buttons
+		self.onCancel = onCancel
+		self.aside = aside
+		self.width = width
+	end
+
+	fn body(context: BuildContext) -> View
+		local question: View = Text(self.question).role(TextRole.Headline).foregroundStyle(Colors.text).lineLimit(3)
+		local detail: View = Text(self.detail).role(TextRole.Callout).foregroundStyle(Colors.textMuted).lineLimit(3)
+		local aside: SheetButton? = self.aside
+		local buttons: table<SheetButton> = self.buttons
+		local first: SheetRole = SheetRole.Cancel
+
+		for answer in buttons do
+			if answer.role == SheetRole.Default then
+				first = SheetRole.Default
+			end
+		end
+
+		local row: View = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+			if aside != nil then
+				show(Alert.button(aside!, aside!.role == first))
+			end
+
+			Spacer()
+
+			for answer in buttons do
+				show(Alert.button(answer, answer.role == first))
+			end
+		end
+
+		local column: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s2) do
+			show(question)
+
+			if self.detail != "" then
+				show(detail)
+			end
+
+			Spacer().frame(height: Space.s2)
+			show(row)
+		end
+
+		return Sheet(column, self.onCancel, width: self.width, holdKeys: true)
+	end
+
+	static fn button(answer: SheetButton, focused: boolean) -> View
+		local pressed: View = Button(
+			label: answer.label,
+			onPressed: answer.action,
+			style: answer.role.style(),
+			autofocus: focused
+		)
+
+		-- At least as wide as the others, wider where its words need it.
+		return FrameLimits(pressed, minWidth: answer.width)
+	end
+end

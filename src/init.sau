@@ -64,6 +64,7 @@ export from overlays.Menu import *
 export from overlays.ContextMenu import *
 export from overlays.Tooltip import *
 export from overlays.Toast import *
+export from overlays.Sheet import *
 
 -- Scrolling.
 export from scrolling.Controller import *
