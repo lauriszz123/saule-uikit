@@ -490,7 +490,7 @@ export class LazyView extends SingleChildView
 		if Behind.solid != nil then
 			solid = LazyView.colour(Behind.solid!)
 		end
-		return TextStyle.shadow .. " " .. Behind.inside .. " " .. solid .. " " .. LazyView.colour(Behind.tint) .. " " .. Behind.share
+		return TextStyle.shadow .. " " .. TextStyle.lightGround .. " " .. Behind.inside .. " " .. solid .. " " .. LazyView.colour(Behind.tint) .. " " .. Behind.share
 	end
 
 	local static fn colour(c: Color) -> string

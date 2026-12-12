@@ -71,6 +71,7 @@ export class Surface extends SingleChildView
 		local inside: boolean = Behind.inside
 		local solid: Color? = Behind.solid
 		local shadow: float = TextStyle.shadow
+		local light: boolean = TextStyle.lightGround
 
 		if fill != nil then
 			fill.apply()
@@ -83,6 +84,7 @@ export class Surface extends SingleChildView
 				Behind.inside = true
 				Behind.solid = fill
 				TextStyle.shadow = 0.0
+				TextStyle.lightGround = fill!.r * 0.3 + fill!.g * 0.59 + fill!.b * 0.11 > 0.4
 			end
 		end
 
@@ -90,6 +92,7 @@ export class Surface extends SingleChildView
 		Behind.inside = inside
 		Behind.solid = solid
 		TextStyle.shadow = shadow
+		TextStyle.lightGround = light
 
 		local outline: Color? = self.border
 

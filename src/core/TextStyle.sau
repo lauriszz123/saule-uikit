@@ -383,6 +383,12 @@ export class TextStyle
 	fn draw(text: string, x: float, y: float) -> nil
 		if TextStyle.shadow > 0.0 then
 			self.shadowed(text, x, y)
+		elseif TextStyle.lightGround and self.color.r * 0.3 + self.color.g * 0.59 + self.color.b * 0.11 > 0.6 then
+			-- Light text on a light fill (a selection, a button in a pale
+			-- accent): the same shadow, so that it reads as on glass.
+			TextStyle.shadow = 1.0
+			self.shadowed(text, x, y)
+			TextStyle.shadow = 0.0
 		end
 
 		self.apply()
@@ -404,6 +410,10 @@ export class TextStyle
 	-- How strong a shadow text is drawn with, 0 for none: set round what
 	-- is painted over a wallpaper or clear glass (`Legible`).
 	static shadow: float = 0.0
+
+	-- Whether what text is drawn on is a light solid fill: light text on
+	-- it has the shadow all the same (`draw`).
+	static lightGround: boolean = false
 
 	-- A soft shadow under `text`, as text has over a wallpaper on a Mac
 	-- (desktop labels, a clear menu bar): a point down, with a faint rim
