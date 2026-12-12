@@ -215,8 +215,11 @@ export class Viewport extends SingleChildView
 		if before > 0.0 then
 			local foot: float? = Bars.footAbove(x, y, w, h)
 
-			if foot != nil then
-				Behind.fade(x, atLeast(y, foot!), w, depth, Viewport.barRamp, before, behind)
+			-- A bar that ends above the view (a toolbar with a margin
+			-- under it) has nothing going under it: the view's own edge
+			-- is where its content is cut, and fades as one with no bar.
+			if foot != nil and foot! > y + 0.5 then
+				Behind.fade(x, foot!, w, depth, Viewport.barRamp, before, behind)
 			else
 				Behind.fade(x, y, w, depth, Viewport.openRamp, before, behind)
 			end
@@ -225,10 +228,8 @@ export class Viewport extends SingleChildView
 		if after > 0.0 then
 			local top: float? = Bars.topBelow(x, y, w, h)
 
-			if top != nil then
-				local edge: float = atMost(y + h, top!)
-
-				Behind.fade(x, edge - depth, w, depth, Viewport.barRamp, after, behind, upward: true)
+			if top != nil and top! < y + h - 0.5 then
+				Behind.fade(x, top! - depth, w, depth, Viewport.barRamp, after, behind, upward: true)
 			else
 				Behind.fade(x, y + h - depth, w, depth, Viewport.openRamp, after, behind, upward: true)
 			end
