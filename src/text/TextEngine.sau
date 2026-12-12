@@ -94,6 +94,7 @@ export class TextEngine
 
 		if not extend then
 			self.scratch.anchor = target
+			self.grabbed("char", target, target)
 		end
 
 		self.context.markNeedsBuild()
@@ -118,7 +119,58 @@ export class TextEngine
 	fn selectAll() -> nil
 		self.scratch.anchor = 0
 		self.scratch.caret = String.len(self.text())
+		self.grabbed("all", 0, String.len(self.text()))
 		self.context.markNeedsBuild()
+	end
+
+	-- The pointer dragged to `index` with the button still down after a
+	-- click: as on a Mac, by what the click selected. After one click the
+	-- selection runs from where it was pressed; after a double click it
+	-- keeps the whole word and grows a word at a time; after a triple
+	-- click the paragraph, growing a character at a time; after a click
+	-- that selected everything, everything stays.
+	fn dragTo(index: integer) -> nil
+		local granule: string = self.scratch.granule as string ?? "char"
+		local held: integer = self.scratch.grabFrom as integer ?? self.anchor()
+		local heldTo: integer = self.scratch.grabTo as integer ?? self.anchor()
+		local at: integer = self.clamp(index)
+
+		if granule == "all" then
+			return
+		end
+
+		if granule == "char" then
+			self.placeCaret(at, true)
+
+			return
+		end
+
+		local first: integer = at
+		local last: integer = at
+
+		if granule == "word" then
+			first, last = self.wordAround(at)
+		end
+
+		if first < held then
+			self.scratch.anchor = heldTo
+			self.scratch.caret = first
+		elseif last > heldTo then
+			self.scratch.anchor = held
+			self.scratch.caret = last
+		else
+			self.scratch.anchor = held
+			self.scratch.caret = heldTo
+		end
+
+		self.context.markNeedsBuild()
+	end
+
+	-- What the last click selected, for a drag after it (`dragTo`).
+	local fn grabbed(granule: string, first: integer, last: integer) -> nil
+		self.scratch.granule = granule
+		self.scratch.grabFrom = first
+		self.scratch.grabTo = last
 	end
 
 	-- --- editing -------------------------------------------------------------
@@ -419,6 +471,19 @@ export class TextEngine
 			at = length
 		end
 
+		local first: integer, last: integer = self.wordAround(at)
+
+		self.scratch.anchor = first
+		self.scratch.caret = last
+		self.grabbed("word", first, last)
+		self.context.markNeedsBuild()
+	end
+
+	-- Where the word under `at` starts and ends (or the run of separators
+	-- there).
+	local fn wordAround(at: integer) -> (integer, integer)
+		local text: string = self.text()
+		local length: integer = String.len(text)
 		local wordy: boolean = isWordAt(text, at + 1)
 
 		if at > 0 and not wordy then
@@ -436,9 +501,7 @@ export class TextEngine
 			last = last + 1
 		end
 
-		self.scratch.anchor = first
-		self.scratch.caret = last
-		self.context.markNeedsBuild()
+		return first, last
 	end
 
 	-- Select the paragraph under `index`, its line break left out — what a
@@ -464,6 +527,7 @@ export class TextEngine
 
 		self.scratch.anchor = first
 		self.scratch.caret = last
+		self.grabbed("paragraph", first, last)
 		self.context.markNeedsBuild()
 	end
 

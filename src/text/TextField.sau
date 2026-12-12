@@ -488,7 +488,7 @@ export class TextField extends View
 					editor.selectAll()
 				end,
 				onDragTo: fn(x: float, y: float)
-					editor.placeCaret(style.indexAt(shown, into(x)), true)
+					editor.dragTo(style.indexAt(shown, into(x)))
 				end,
 				onHover: fn(inside: boolean)
 					data.hovered = inside

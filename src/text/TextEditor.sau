@@ -395,7 +395,12 @@ export class TextEditor extends View
 				self.softWrap
 			)
 
-			editor.placeCaret(self.indexAtClick(map, style, x, y, padding, context), extend)
+			local index: integer = self.indexAtClick(map, style, x, y, padding, context)
+			if extend then
+				editor.dragTo(index)
+			else
+				editor.placeCaret(index, false)
+			end
 		end
 
 		-- The text cursor over it, as anywhere text is typed.
