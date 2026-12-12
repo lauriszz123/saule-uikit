@@ -145,6 +145,11 @@ export class Viewport extends SingleChildView
 	-- or a sliver of a row shows whole over its faded rest.
 	static const barRamp: table<table<float>> = {{0.0, 0.25}, {1.0, 0.0}}
 
+	-- At an end with no bar (a sidebar's foot at the window's edge): out
+	-- to nothing at the edge, so the last row seen goes rather than being
+	-- cut through.
+	static const openRamp: table<table<float>> = {{0.0, 0.85}, {0.4, 0.4}, {1.0, 0.0}}
+
 	-- Where content is hidden past an end, a ramp from the edge colour to
 	-- nothing, so text going under a bar fades out rather than running
 	-- into it; as deep as the content has gone past, up to `edgeDepth`.
@@ -205,11 +210,15 @@ export class Viewport extends SingleChildView
 		local before: float = atMost(1.0, atLeastZero(self.controller.offset) / depth)
 		local after: float = atMost(1.0, atLeastZero(self.controller.maxOffset - self.controller.offset) / depth)
 
+		-- An end with no bar fades all the same, from its own edge: a list
+		-- is never cut off short where more of it is hidden.
 		if before > 0.0 then
 			local foot: float? = Bars.footAbove(x, y, w, h)
 
 			if foot != nil then
 				Behind.fade(x, atLeast(y, foot!), w, depth, Viewport.barRamp, before, behind)
+			else
+				Behind.fade(x, y, w, depth, Viewport.openRamp, before, behind)
 			end
 		end
 
@@ -220,6 +229,8 @@ export class Viewport extends SingleChildView
 				local edge: float = atMost(y + h, top!)
 
 				Behind.fade(x, edge - depth, w, depth, Viewport.barRamp, after, behind, upward: true)
+			else
+				Behind.fade(x, y + h - depth, w, depth, Viewport.openRamp, after, behind, upward: true)
 			end
 		end
 	end

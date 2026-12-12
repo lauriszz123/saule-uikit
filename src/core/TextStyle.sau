@@ -406,9 +406,9 @@ export class TextStyle
 	static shadow: float = 0.0
 
 	-- A soft shadow under `text`, as text has over a wallpaper on a Mac
-	-- (desktop labels, a clear menu bar): drawn three times, a point
-	-- down and spread half a point either way, in black faint enough that
-	-- only bright and busy places under it are darkened.
+	-- (desktop labels, a clear menu bar): a point down, with a faint rim
+	-- round it, dark enough that white text reads over a bright wallpaper
+	-- seen through clear glass.
 	local fn shadowed(text: string, x: float, y: float) -> nil
 		local strength: float = Math.min(TextStyle.shadow, 1.0)
 		local ink: Color = self.color
@@ -420,11 +420,12 @@ export class TextStyle
 			much = 0.6
 		end
 
-		self.color = Color(shade, shade, shade, 0.12 * much * strength * ink.a)
-		self.plain(text, x - 0.5, y + 0.5)
-		self.plain(text, x + 0.5, y + 0.5)
-		self.color = Color(shade, shade, shade, 0.16 * much * strength * ink.a)
-		self.plain(text, x, y + 0.5)
+		self.color = Color(shade, shade, shade, 0.22 * much * strength * ink.a)
+		self.plain(text, x - 0.75, y + 0.5)
+		self.plain(text, x + 0.75, y + 0.5)
+		self.plain(text, x, y - 0.5)
+		self.color = Color(shade, shade, shade, 0.4 * much * strength * ink.a)
+		self.plain(text, x, y + 1.0)
 		self.color = ink
 	end
 
