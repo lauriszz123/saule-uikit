@@ -148,7 +148,11 @@ export class Viewport extends SingleChildView
 	-- At an end with no bar (a sidebar's foot at the window's edge): out
 	-- to nothing at the edge, so the last row seen goes rather than being
 	-- cut through.
-	static const openRamp: table<table<float>> = {{0.0, 0.85}, {0.4, 0.4}, {1.0, 0.0}}
+	static const openRamp: table<table<float>> = {{0.0, 1.0}, {0.3, 0.75}, {1.0, 0.0}}
+
+	-- How deep that fade is: deeper than under a bar, as nothing else
+	-- covers what goes there.
+	static const openDepth: float = 36.0
 
 	-- Where content is hidden past an end, a ramp from the edge colour to
 	-- nothing, so text going under a bar fades out rather than running
@@ -221,7 +225,8 @@ export class Viewport extends SingleChildView
 			if foot != nil and foot! > y + 0.5 then
 				Behind.fade(x, foot!, w, depth, Viewport.barRamp, before, behind)
 			else
-				Behind.fade(x, y, w, depth, Viewport.openRamp, before, behind)
+				local open: float = atMost(1.0, atLeastZero(self.controller.offset) / Viewport.openDepth)
+				Behind.fade(x, y, w, Viewport.openDepth, Viewport.openRamp, open, behind)
 			end
 		end
 
@@ -231,7 +236,8 @@ export class Viewport extends SingleChildView
 			if top != nil and top! < y + h - 0.5 then
 				Behind.fade(x, top! - depth, w, depth, Viewport.barRamp, after, behind, upward: true)
 			else
-				Behind.fade(x, y + h - depth, w, depth, Viewport.openRamp, after, behind, upward: true)
+				local open: float = atMost(1.0, atLeastZero(self.controller.maxOffset - self.controller.offset) / Viewport.openDepth)
+				Behind.fade(x, y + h - Viewport.openDepth, w, Viewport.openDepth, Viewport.openRamp, open, behind, upward: true)
 			end
 		end
 	end
