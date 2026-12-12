@@ -83,7 +83,10 @@ export class Blur
 
 	-- Back onto what it was taken from: inside the rectangle's rounded
 	-- corners, as much of it as the colour is opaque, less toward the
-	-- bottom where it fades. `extent` is the rectangle's size, `scale`
+	-- bottom where it fades. The image is as the window holds it, each
+	-- pixel weighed by its alpha: where the window is clear (a sidebar
+	-- of glass the window manager blurs behind), it stays as clear, not
+	-- black. `extent` is the rectangle's size, `scale`
 	-- how many of its units one pixel of the image is.
 	static local fn pasteSource() -> string
 		return String.join("\n", {
@@ -99,10 +102,12 @@ export class Blur
 			"    float cornered = sign(abs(off.x)) * sign(abs(off.y));",
 			"    float cover = mix(1.0, clamp(radius - length(off) + 0.5, 0.0, 1.0), cornered);",
 			"    float left = clamp((extent.y - p.y) * fading, 0.0, 1.0);",
-			"    vec3 c = Texel(image, uv).rgb;",
+			"    vec4 t = Texel(image, uv);",
+			"    vec3 c = t.a > 0.0 ? t.rgb / t.a : vec3(0.0);",
 			"    float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));",
 			"    c = clamp(mix(vec3(grey), c, saturation), 0.0, 1.0);",
-			"    return vec4(c, cover * left * colour.a);",
+			"    float a = t.a * cover * left * colour.a;",
+			"    return vec4(c * a, a);",
 			"}",
 			"#endif",
 		})
@@ -309,10 +314,13 @@ export class Blur
 		paste.send("radius", Math.min(corner, Math.min(w, h) / 2.0))
 		paste.send("fading", fading)
 		paste.send("saturation", saturation)
+		local mode: string = Graphics.getBlendMode()
 		Graphics.setShader(paste)
+		Graphics.setBlendMode("premultiplied")
 		Graphics.setColor(1.0, 1.0, 1.0, Math.min(opacity, 1.0))
 		Graphics.draw(image, x, y, 0.0, w / (wide as float), h / (high as float))
 		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+		Graphics.setBlendMode(mode)
 		Graphics.setShader()
 	end
 
