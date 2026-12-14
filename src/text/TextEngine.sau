@@ -173,6 +173,31 @@ export class TextEngine
 		self.scratch.grabTo = last
 	end
 
+	-- --- up and down ---------------------------------------------------------
+	--
+	-- A run of Up and Down presses aims at the place across the line where
+	-- it began, so a short line on the way does not pull the caret in for
+	-- good. The run lasts while the caret stays where the last press put it.
+
+	-- Where across the line to aim: the run's, or `x` to begin one.
+	fn verticalGoal(x: float) -> float
+		local at: integer? = self.scratch.goalAt as integer?
+		local held: float? = self.scratch.goalX as float?
+
+		if at == self.caret() and held != nil then
+			return held!
+		end
+
+		return x
+	end
+
+	-- Put the caret at `index` for an Up or Down press aiming at `goal`.
+	fn placeVertically(index: integer, extend: boolean, goal: float) -> nil
+		self.placeCaret(index, extend)
+		self.scratch.goalAt = self.caret()
+		self.scratch.goalX = goal
+	end
+
 	-- --- editing -------------------------------------------------------------
 
 	fn insert(typed: string) -> nil
@@ -284,6 +309,7 @@ export class TextEngine
 	local fn commit(updated: string, caret: integer, kind: string = "other") -> nil
 		self.record(kind)
 
+		self.scratch.goalAt = nil
 		self.scratch.text = updated
 		self.scratch.caret = caret
 		self.scratch.anchor = caret

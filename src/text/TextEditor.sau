@@ -222,9 +222,9 @@ end
 --     )
 --
 -- Everything `TextField` does, plus: Enter inserts a newline instead of
--- submitting, up and down move between lines keeping the column, Home and End
--- work on the current line, and the selection spans lines. Text wraps to the
--- width it is given.
+-- submitting, up and down move between lines keeping the place across, Home
+-- and End work on the current line, and the selection spans lines. Text wraps
+-- to the width it is given.
 --
 -- Give it a bounded height — an `Expand`, a `Frame`, or `minLines` — and
 -- wrap it in a `ScrollView` if the content can outgrow that.
@@ -591,7 +591,6 @@ export class TextEditor extends View
 				return true
 			end
 
-			local column: integer = map.columnAt(caret)
 			local target: integer = line - 1
 
 			if key == "down" then
@@ -602,7 +601,13 @@ export class TextEditor extends View
 				return true
 			end
 
-			editor.placeCaret(map.indexOf(target, column), event.shift)
+			-- Aimed at a place across, not a count of characters: in
+			-- proportional text the two differ from line to line.
+			local box: float = atMost(style.measure(map.content()).width, width)
+			local here: Offset = map.pointAt(caret, box)
+			local goal: float = editor.verticalGoal(here.dx)
+			local y: float = style.lineHeight() * ((target - 1) as float + 0.5)
+			editor.placeVertically(map.indexAtPoint(goal, y, box), event.shift, goal)
 
 			return true
 		end
