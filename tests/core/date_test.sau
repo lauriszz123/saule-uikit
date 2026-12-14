@@ -78,4 +78,16 @@ describe "The locale" do
     expect(Locale.shortDate(Date(2026, 11, 4))).toBe("4 Nov 2026")
     expect(Locale.degrees(20.0)).toBe(20.0)
   end
+
+  test "says when something happened: today, yesterday, a day, another year" do
+    -- 2026-12-14 12:00 UTC; noon, so a time zone does not move the day.
+    local now = 1797249600
+    local at = fn(seconds: integer) -> string
+      return Os.date("%H:%M", seconds)
+    end
+    expect(Locale.moment(now - 600, now)).toBe("Today at " .. at(now - 600))
+    expect(Locale.moment(now - 86400, now)).toBe("Yesterday at " .. at(now - 86400))
+    expect(Locale.moment(now - 9 * 86400, now)).toBe("5 December at " .. at(now - 9 * 86400))
+    expect(Locale.moment(now - 374 * 86400, now)).toBe("5 December 2025 at " .. at(now - 374 * 86400))
+  end
 end

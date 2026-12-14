@@ -133,6 +133,38 @@ export class Locale
 		return Locale.format
 	end
 
+	-- When something happened, `seconds` (Unix time), as a Mac says it in
+	-- the region's order: "Today at 23:41", "Yesterday at 08:05", a day
+	-- this year "5 December at 09:21" or "December 5 at 09:21", another
+	-- year's with it, "5 December 2025 at 09:21". `now` for a test to say.
+	static fn moment(seconds: integer, now: integer? = nil) -> string
+		local day: Date = Date.of(seconds)
+		local today: Date = Date.of(now ?? Os.time())
+		local time: string = Os.date("%H:%M", seconds)
+
+		if day.equals(today) then
+			return "Today at " .. time
+		elseif day.equals(today.addDays(-1)) then
+			return "Yesterday at " .. time
+		end
+
+		local month: string = Date.monthName(day.month)
+		local said: string = match Locale.dateFormat()
+			case "dmy" then day.day .. " " .. month
+			case _ then month .. " " .. day.day
+		end
+
+		if day.year != today.year then
+			if Locale.dateFormat() == "dmy" then
+				said = said .. " " .. day.year
+			else
+				said = said .. ", " .. day.year
+			end
+		end
+
+		return said .. " at " .. time
+	end
+
 	-- `date` written short, as chosen: "4 Nov 2026", "Nov 4, 2026" or
 	-- "2026-11-04".
 	static fn shortDate(date: Date) -> string

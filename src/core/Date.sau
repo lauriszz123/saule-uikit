@@ -69,6 +69,15 @@ export class Date
 		return Date(parseInt(Os.date("%Y")), parseInt(Os.date("%m")), parseInt(Os.date("%d")))
 	end
 
+	-- The day of the moment `seconds` (Unix time), as `Os.date` has it.
+	static fn of(seconds: integer) -> Date
+		return Date(
+			parseInt(Os.date("%Y", seconds)),
+			parseInt(Os.date("%m", seconds)),
+			parseInt(Os.date("%d", seconds))
+		)
+	end
+
 	static fn isLeapYear(year: integer) -> boolean
 		return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 	end
