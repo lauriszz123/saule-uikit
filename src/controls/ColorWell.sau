@@ -234,7 +234,7 @@ export fn showColorPopover(
 							child: Glass.surface(
 								ColorPopoverBody(value, onChanged, opacity).padding(pad),
 								Radius.xl()
-							)
+							).accessibility(role: AccessRole.Group, label: "Colours")
 						)
 					),
 				})
@@ -291,7 +291,8 @@ export class ColorPopoverBody extends View
 		if opacity then
 			h += 18.0 + ColorPopoverBody.row + ColorPopoverBody.spacing
 		end
-		return h + ColorPopoverBody.spacing + 1.0 + ColorPopoverBody.spacing + ColorPopoverBody.spot()
+		-- The line, the room under it, and the kept colours.
+		return h + 1.0 + ColorPopoverBody.spacing + ColorPopoverBody.spot()
 	end
 
 	-- A kept colour's square, and the colour there is, as high as two.
@@ -390,12 +391,14 @@ export class ColorPopoverBody extends View
 			end
 			Table.insert(lines, HStack(spacing: 2.0, children: cells))
 		end
+		-- The colour there is as wide as is left beside the kept ones.
 		local spot = ColorPopoverBody.spot()
+		local kept = (across as float) * cell + ((across - 1) as float) * 2.0
 		Table.insert(rows, HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
-			ColorSwatch(now).frame(width: spot * 1.4, height: spot),
+			ColorSwatch(now).frame(width: atLeastZero(w - kept - 8.0), height: spot),
 			VStack(spacing: 2.0, children: lines),
 		}))
-		return VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows).frame(width: w)
+		return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0, children: rows).frame(width: w)
 	end
 
 	-- The wheel, and the colour written three ways under it.
