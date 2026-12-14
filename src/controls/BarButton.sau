@@ -191,7 +191,8 @@ export class BarButton extends View
 			local chevron = Icon(Icons.expandMore, size: self.size * Sizes.grown(), color: ink)
 			face = HStack(alignment: StackAlignment.Center, spacing: 3.0, children: {face!, chevron})
 		end
-		local pill = face!.padding(insets: inset).background(
+		-- On a tablet or a phone, as high as a finger needs.
+		local pill = Align(alignment: Alignment.center(), child: face!, fit: true).padding(insets: inset).frame(minWidth: Touch.pick(0.0, 36.0), minHeight: Touch.pick(0.0, 36.0)).background(
 			fill,
 			Radius.sm()
 		)

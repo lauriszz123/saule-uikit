@@ -199,8 +199,11 @@ class SegmentLabel extends View
 		if inset.left < 6.0 then
 			inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0)
 		end
+		-- On a tablet or a phone, as high as a finger needs.
 		return GestureArea(
-			child: label.padding(insets: inset),
+			child: Align(alignment: Alignment.center(), child: label, fit: true)
+				.padding(insets: inset)
+				.frame(minHeight: Touch.pick(0.0, 36.0)),
 			onTap: self.onTap,
 			onHover: fn(inside: boolean)
 				data.hovered = inside

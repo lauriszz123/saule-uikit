@@ -83,7 +83,7 @@ export class ColorWell extends View
 	end
 
 	fn body(context: BuildContext) -> View
-		local face: View = self.child ?? ColorSwatch(self.value, self.enabled).frame(width: 44.0, height: 22.0)
+		local face: View = self.child ?? ColorSwatch(self.value, self.enabled).frame(width: Touch.pick(44.0, 56.0), height: Touch.pick(22.0, 32.0))
 		if not self.enabled then
 			return face
 		end
