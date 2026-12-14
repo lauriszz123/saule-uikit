@@ -123,3 +123,4 @@ export from app.Frame import *
 export from app.Runtime import *
 export from app.App import *
 export from app.Tester import *
+export from app.Device import *

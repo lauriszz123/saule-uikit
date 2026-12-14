@@ -100,7 +100,7 @@ export class LazyView extends SingleChildView
 	end
 
 	fn paint(el: Element, x: float, y: float) -> nil
-		if not LazyView.keeping() then
+		if not LazyView.keeping() or Repaint.reading then
 			el.takeNeedsPaint()
 			el.paintChildren(x, y)
 

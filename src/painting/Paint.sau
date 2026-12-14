@@ -242,6 +242,15 @@ export class Text extends View
 	data: string
 	style: TextStyle?
 
+	-- Whether each text notes if it was cut short to fit (`textCut` in
+	-- its element's scratch): set by `Tester`, for `unfit`. Off in an
+	-- app, where it would cost a comparison at each wrap.
+	static noting: boolean = false
+
+	-- Bumped by `Tester` before a frame it reads: a text whose `paintRound`
+	-- is this one was drawn in that frame, where it says.
+	static round: integer = 0
+
 	-- Break long text across lines. Explicit newlines always break.
 	softWrap: boolean
 
@@ -435,7 +444,66 @@ export class Text extends View
 		scratch.textLines = out
 		scratch.textWidths = widths
 
+		if Text.noting then
+			scratch.textCut = Text.cutShort(self.data, out)
+		end
+
 		return out
+	end
+
+	-- Where it is drawn now on the window, for `Tester`: the box it was
+	-- given, the ink of its lines, the clip it is drawn in and how faded
+	-- it is, all in the window's points.
+	static local fn notePainted(el: Element, x: float, y: float, rows: table<string>, measured: table<float>, height: float, side: TextAlign) -> nil
+		local scratch: table = el.data.scratch
+		local inkLeft: float = Math.huge
+		local inkRight: float = -Math.huge
+		local i: integer = 1
+
+		while i <= #rows do
+			local wide: float = measured[i] ?? 0.0
+			local offset: float = 0.0
+
+			if side == TextAlign.Center then
+				offset = (el.size.width - wide) / 2.0
+			elseif side != TextAlign.Left then
+				offset = el.size.width - wide
+			end
+
+			inkLeft = Math.min(inkLeft, x + offset)
+			inkRight = Math.max(inkRight, x + offset + wide)
+			i = i + 1
+		end
+
+		if #rows == 0 then
+			inkLeft = x
+			inkRight = x
+		end
+
+		local l: float, t: float = Graphics.transformPoint(inkLeft, y)
+		local count: integer = #rows
+		local r: float, b: float = Graphics.transformPoint(inkRight, y + height * (count as float))
+		local bl: float, bt: float = Graphics.transformPoint(x, y)
+		local br: float, bb: float = Graphics.transformPoint(x + el.size.width, y + el.size.height)
+		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+		local cl: float, ct: float = Graphics.transformPoint(sx, sy)
+		local cr: float, cb: float = Graphics.transformPoint(sx + sw, sy + sh)
+		local density: float = Display.scale()
+
+		scratch.paintRound = Text.round
+		scratch.inkBox = {l / density, t / density, r / density, b / density}
+		scratch.ownBox = {bl / density, bt / density, br / density, bb / density}
+		scratch.clipBox = {cl / density, ct / density, cr / density, cb / density}
+		scratch.paintOpacity = Graphics.getOpacity()
+	end
+
+	-- Whether `lines`, made of `data`, left any of it out: all but the
+	-- spaces and line breaks they were broken at are in them, or not.
+	static fn cutShort(data: string, lines: table<string>) -> boolean
+		local said: string, _n: integer = String.gsub(data, "%s", "")
+		local shown: string, _m: integer = String.gsub(Table.concat(lines, ""), "%s", "")
+
+		return said != shown
 	end
 
 	-- The width of each of `lines`' lines, as they were measured with them.
@@ -471,6 +539,10 @@ export class Text extends View
 		local height: float = style.lineHeight()
 		local side: TextAlign = self.align.side()
 		local i: integer = 1
+
+		if Text.noting then
+			Text.notePainted(el, x, y, rows, measured, height, side)
+		end
 
 		while i <= #rows do
 			local row: string = rows[i]

@@ -1,0 +1,107 @@
+from shine import Headless
+from core.Geometry import Touch
+
+-- ============================================================================
+-- Devices an app is tested on
+-- ============================================================================
+--
+-- A computer, a tablet and a phone, each upright and on its side where it
+-- turns: the window's size in points, and whether it is used with a finger
+-- (`Touch`, which makes text and rows larger), with the bars a tablet's
+-- display server draws over its apps. For testing that a layout holds on
+-- each, and as it is turned (`Tester(root, device: d)`,
+-- `Tester.layoutProblems`, `Tester.turn`):
+--
+--     for device in Device.all() do
+--         local t = Tester(Places(forecasts), device: device)
+--         expect(t.layoutProblems()).toEqual({})
+--         t.close()
+--     end
+--
+-- The tablet is the Iconia W1-810's screen (800 by 1280 pixels at 1.5),
+-- the phone a common one (390 by 844 points).
+export class Device
+	name: string
+	width: integer
+	height: integer
+	touch: boolean
+	phone: boolean
+	-- What the display server draws over the app's top and foot: on a
+	-- tablet or a phone, the status bar and the home bar's line.
+	top: float
+	foot: float
+
+	fn init(name: string, width: integer, height: integer, touch: boolean = false, phone: boolean = false)
+		self.name = name
+		self.width = width
+		self.height = height
+		self.touch = touch
+		self.phone = phone
+		self.top = 0.0
+		self.foot = 0.0
+		if touch then
+			self.top = 28.0
+			self.foot = 24.0
+		end
+	end
+
+	-- The same device turned a quarter round.
+	fn turned() -> Device
+		local name: string = self.name
+		if String.ends(name, " upright") then
+			name = String.sub(name, 1, String.len(name) - 8) .. " on its side"
+		elseif String.ends(name, " on its side") then
+			name = String.sub(name, 1, String.len(name) - 12) .. " upright"
+		end
+		return Device(name, self.height, self.width, self.touch, self.phone)
+	end
+
+	static fn computer() -> Device
+		return Device("computer", 1280, 800)
+	end
+
+	static fn tabletUpright() -> Device
+		return Device("tablet upright", 533, 853, touch: true)
+	end
+
+	static fn tabletOnItsSide() -> Device
+		return Device("tablet on its side", 853, 533, touch: true)
+	end
+
+	static fn phoneUpright() -> Device
+		return Device("phone upright", 390, 844, touch: true, phone: true)
+	end
+
+	static fn phoneOnItsSide() -> Device
+		return Device("phone on its side", 844, 390, touch: true, phone: true)
+	end
+
+	-- Every one, the computer first.
+	static fn all() -> table<Device>
+		return {
+			Device.computer(),
+			Device.tabletUpright(),
+			Device.tabletOnItsSide(),
+			Device.phoneUpright(),
+			Device.phoneOnItsSide(),
+		}
+	end
+
+	-- Its form taken on: text and rows as large as it has them, the bars
+	-- over the app's top and foot, and `SAULE_FORM` saying it.
+	fn use() -> nil
+		Touch.setPhone(self.phone)
+		Touch.setOn(self.touch)
+		-- As a display server tells the apps it starts what it is.
+		local form: string = "laptop"
+		if self.phone then
+			form = "phone"
+		elseif self.touch then
+			form = "tablet"
+		end
+		Os.setenv("SAULE_FORM", form)
+		if Headless.isOn() then
+			Headless.setInsets(self.top, 0.0, self.foot, 0.0)
+		end
+	end
+end

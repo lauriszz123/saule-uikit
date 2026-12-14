@@ -64,6 +64,13 @@ export class AppFrame
 	-- given, is asked again whenever everything is built anew
 	-- (`AppLoop.watch`): a colour the app keeps itself, that can change
 	-- while it runs.
+	-- The next frame drawn whole, whether anything changed or not: for a
+	-- test reading what every view drew (`Tester.layoutProblems`).
+	fn paintWhole() -> nil
+		self.needsPaint = true
+		Repaint.changedEverywhere()
+	end
+
 	fn init(root: View, title: string, background: Color? = nil, backgroundOf: (fn() -> Color)? = nil)
 		Display.window = Display.window + 1
 		GestureArea.forgetClicks()

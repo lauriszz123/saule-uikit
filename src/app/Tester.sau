@@ -3,8 +3,11 @@ from core.Geometry import *
 from core.Semantics import *
 from framework.Framework import *
 from framework.Accessibility import *
+from framework.Diagnostics import Repaint
 from app.Loop import *
 from app.Frame import *
+from app.Device import *
+from painting.Paint import Text
 
 -- ============================================================================
 -- Testing an app
@@ -47,8 +50,26 @@ export class Tester
 	-- transition to end, in place of waiting for a rest that never comes.
 	moving: boolean = false
 
-	fn init(root: View, width: integer = 800, height: integer = 600, title: string = "Test")
-		Window.create(width, height, title, true)
+	-- The window, the size of `device` and in its form where one is given.
+	device: Device? = nil
+
+	fn init(root: View, width: integer = 800, height: integer = 600, title: string = "Test", device: Device? = nil)
+		Text.noting = true
+		local wide: integer = width
+		local high: integer = height
+		if device != nil then
+			wide = device!.width
+			high = device!.height
+			self.device = device
+		end
+		Window.create(wide, high, title, true)
+		-- Its form and bars taken on once the window is there to have them.
+		if Headless.isOn() then
+			Headless.setInsets(0.0, 0.0, 0.0, 0.0)
+		end
+		if device != nil then
+			device!.use()
+		end
 		Keyboard.setKeyRepeat(false)
 		Keyboard.setTextInput(false)
 		self.frame = AppFrame(root, title)
@@ -60,6 +81,10 @@ export class Tester
 	fn close() -> nil
 		if Window.isOpen() then
 			Window.close()
+		end
+		-- A computer again, for the tests after.
+		if self.device != nil then
+			Device.computer().use()
 		end
 	end
 
@@ -111,6 +136,247 @@ export class Tester
 	-- What a screen reader would find in the window now.
 	fn tree() -> AccessNode
 		return Accessibility.tree(self.frame.rootElement)
+	end
+
+	-- What is wrong with the layout as it is now, a line for each, read
+	-- off a frame drawn whole for it:
+	--
+	-- - text cut short to fit (with an ellipsis, or lines left out), or
+	--   squeezed into a column a word or two wide;
+	-- - text cut off: partly outside the window or the box clipping it,
+	--   but where it scrolls;
+	-- - text running out of its own box, over what is beside or below it;
+	-- - two texts drawn over each other;
+	-- - on a tablet or a phone, something to press smaller than a finger
+	--   (`Tester.finger` points). (Nothing is under the bars over the
+	--   app's top and foot: the app is laid out between them.)
+	--
+	-- Nothing, for a layout that holds: `expect(t.layoutProblems()).toEqual({})`.
+	-- Text meant to be cut short (a file's long name) is left out with
+	-- `allow`, each by its start.
+	fn layoutProblems(allow: table<string> = {}) -> table<string>
+		Text.round = Text.round + 1
+		self.frame.paintWhole()
+		Repaint.reading = true
+		self.pump()
+		Repaint.reading = false
+
+		local found: table<string> = {}
+		local seen: table<SeenText> = {}
+		local root: Element = self.frame.rootElement
+		local wide: integer, high: integer = Window.getSize()
+		local window: table<float> = {0.0, 0.0, Display.toLogical(wide as float), Display.toLogical(high as float)}
+		Tester.textsIn(root, false, allow, seen)
+
+		for one: SeenText in seen do
+			local said: string = one.said
+			local ink: table<float> = one.ink
+			local own: table<float> = one.own
+			local clip: table<float> = one.clip
+			local scrolls: boolean = one.scrolls
+			local where: string = Tester.box(ink)
+
+			if one.cut then
+				Table.insert(found, "cut short: \"" .. said .. "\" " .. Tester.box(own))
+			elseif Tester.squeezed(one.lines) then
+				Table.insert(found, String.format("squeezed: \"%s\" in %d lines %s", said, #one.lines, Tester.box(own)))
+			end
+
+			-- Nothing of it drawn (said as cut short, above): no ink to
+			-- look at.
+			local drawn: boolean = #one.lines > 1 or (#one.lines == 1 and one.lines[1]! != "")
+			if drawn and not scrolls and not Tester.inside(ink, Tester.meet(clip, window)) then
+				Table.insert(found, "cut off: \"" .. said .. "\" " .. where .. " in " .. Tester.box(Tester.meet(clip, window)))
+			elseif drawn and not Tester.inside(ink, own) then
+				Table.insert(found, "out of its box: \"" .. said .. "\" " .. where .. " in " .. Tester.box(own))
+			end
+		end
+
+		-- Over each other: where both are seen.
+		local i: integer = 1
+		while i <= #seen do
+			local a: SeenText = seen[i]!
+			local j: integer = i + 1
+			while j <= #seen do
+				local b: SeenText = seen[j]!
+				local inkA: table<float> = Tester.meet(a.ink, a.clip)
+				local inkB: table<float> = Tester.meet(b.ink, b.clip)
+				if Tester.overlap(inkA, inkB) then
+					Table.insert(found, "over each other: \"" .. a.said .. "\" " .. Tester.box(inkA) .. " and \"" .. b.said .. "\" " .. Tester.box(inkB))
+				end
+				j = j + 1
+			end
+			i = i + 1
+		end
+
+		if self.device != nil and self.device!.touch then
+			for node: AccessNode in self.pressable(self.tree()) do
+				local box: table<float> = {node.frame.x, node.frame.y, node.frame.x + node.frame.width, node.frame.y + node.frame.height}
+				local name: string = node.semantics.label ?? node.semantics.hint ?? tostring(node.semantics.role)
+				if Tester.overlap(box, window) and not Tester.allowed(name, allow) then
+					if node.frame.width < Tester.finger or node.frame.height < Tester.finger then
+						Table.insert(found, String.format("too small for a finger: %s \"%s\" %s", tostring(node.semantics.role), name, Tester.box(box)))
+					end
+				end
+			end
+		end
+
+		-- Drawn again as it is kept, for what the test does next.
+		self.frame.paintWhole()
+		self.pump()
+
+		return found
+	end
+
+	-- `make`'s view on a computer, a tablet and a phone, the tablet and
+	-- the phone turned on their side as it is open: what is wrong with its
+	-- layout on each (`layoutProblems`), each line saying where. `visit`,
+	-- where given, goes to the screen to look at once the window is open
+	-- (a pane chosen, a sheet opened). Nothing, for an app that fits every
+	-- device: `expect(Tester.everywhere(fn() -> View ... end)).toEqual({})`.
+	static fn everywhere(make: fn() -> View, visit: (fn(Tester) -> nil)? = nil, allow: table<string> = {}) -> table<string>
+		local found: table<string> = {}
+		for device: Device in {Device.computer(), Device.tabletUpright(), Device.phoneUpright()} do
+			-- Taken on before the view is made: what it reads of the form as
+			-- it is made is this device's.
+			device.use()
+			local t: Tester = Tester(make(), device: device)
+			if visit != nil then
+				local go: fn(Tester) -> nil = visit!
+				go(t)
+				t.settle()
+			end
+			Tester.noteOn(t, allow, found)
+			if device.touch then
+				t.turn()
+				Tester.noteOn(t, allow, found)
+			end
+			t.close()
+		end
+		return found
+	end
+
+	static local fn noteOn(t: Tester, allow: table<string>, found: table<string>) -> nil
+		local name: string = "computer"
+		if t.device != nil then
+			name = t.device!.name
+		end
+		for problem: string in t.layoutProblems(allow) do
+			Table.insert(found, name .. ": " .. problem)
+		end
+	end
+
+	-- How small, in points, something pressed with a finger can be: what
+	-- Apple's guides ask is 44; a row of a list at its touch size is 40.
+	static finger: float = 32.0
+
+	-- Turned a quarter round, as a tablet or a phone is in the hand: the
+	-- window takes the other shape, and the app comes to rest in it.
+	fn turn() -> nil
+		local wide: integer, high: integer = Window.getSize()
+		if self.device != nil then
+			self.device = self.device!.turned()
+		end
+		Headless.resize(high, wide)
+		self.settle()
+	end
+
+	-- Everything in it that is pressed, typed into or chosen.
+	local fn pressable(node: AccessNode) -> table<AccessNode>
+		local found: table<AccessNode> = {}
+		Tester.pressableIn(node, found)
+		return found
+	end
+
+	static local fn pressableIn(node: AccessNode, found: table<AccessNode>) -> nil
+		local role: AccessRole = node.semantics.role
+		if role == AccessRole.Button or role == AccessRole.Link or role == AccessRole.Checkbox
+			or role == AccessRole.Radio or role == AccessRole.Toggle or role == AccessRole.Stepper
+			or role == AccessRole.TextField or role == AccessRole.PopUpButton or role == AccessRole.Tab
+			or role == AccessRole.ColorWell or role == AccessRole.DateField or role == AccessRole.Slider then
+			if not node.semantics.disabled then
+				Table.insert(found, node)
+			end
+		end
+		for child: AccessNode in node.children do
+			Tester.pressableIn(child, found)
+		end
+	end
+
+	-- Each text drawn in the frame just painted, and seen (not faded out,
+	-- not clipped away), with where; `scrolls` once inside something that
+	-- scrolls.
+	static local fn textsIn(el: Element, scrolls: boolean, allow: table<string>, seen: table<SeenText>) -> nil
+		local scratch: table = el.data.scratch
+		local said: string? = scratch.textData as string?
+		local inScroll: boolean = scrolls or Tester.scrolling(el)
+		if said != nil and scratch.paintRound == Text.round and said! != "" and not Tester.allowed(said!, allow) then
+			local ink: table<float> = (scratch.inkBox as table<float>?) ?? {}
+			local own: table<float> = (scratch.ownBox as table<float>?) ?? {}
+			local clip: table<float> = (scratch.clipBox as table<float>?) ?? {}
+			local faded: float = (scratch.paintOpacity as float?) ?? 1.0
+			-- Seen by its own box: text cut down to nothing has no ink.
+			if #ink == 4 and #own == 4 and #clip == 4 and faded > 0.05 and Tester.overlap(own, clip) then
+				local lines: table<string> = (scratch.textLines as table<string>?) ?? {}
+				Table.insert(seen, SeenText(said!, ink, own, clip, scratch.textCut == true, inScroll, lines))
+			end
+		end
+		local count: integer = el.childCount()
+		local i: integer = 1
+		while i <= count do
+			local child: Element? = el.childAt(i)
+			if child != nil then
+				Tester.textsIn(child!, inScroll, allow, seen)
+			end
+			i = i + 1
+		end
+	end
+
+	-- Wrapped into a column a word or two wide: three lines or more of
+	-- under twelve letters on average, where the text would read across.
+	static local fn squeezed(lines: table<string>) -> boolean
+		if #lines < 3 then
+			return false
+		end
+		local letters: integer = 0
+		for line: string in lines do
+			letters = letters + String.len(line)
+		end
+		return letters / #lines < 12
+	end
+
+	-- Whether `el` scrolls what is in it.
+	static local fn scrolling(el: Element) -> boolean
+		local kind: string = typeof(el.view)
+		return kind == "ScrollView" or kind == "LazyList" or kind == "LazyGrid" or kind == "LazyStrip" or kind == "List" or kind == "LazyBody"
+	end
+
+	static local fn allowed(said: string, allow: table<string>) -> boolean
+		for start: string in allow do
+			if String.starts(said, start) then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- Boxes are {left, top, right, bottom}.
+	static local fn inside(box: table<float>, room: table<float>) -> boolean
+		local slack: float = 1.5
+		return box[1]! >= room[1]! - slack and box[2]! >= room[2]! - slack and box[3]! <= room[3]! + slack and box[4]! <= room[4]! + slack
+	end
+
+	static local fn overlap(a: table<float>, b: table<float>) -> boolean
+		local slack: float = 2.0
+		return Math.min(a[3]!, b[3]!) - Math.max(a[1]!, b[1]!) > slack and Math.min(a[4]!, b[4]!) - Math.max(a[2]!, b[2]!) > slack
+	end
+
+	static local fn meet(a: table<float>, b: table<float>) -> table<float>
+		return {Math.max(a[1]!, b[1]!), Math.max(a[2]!, b[2]!), Math.min(a[3]!, b[3]!), Math.min(a[4]!, b[4]!)}
+	end
+
+	static local fn box(b: table<float>) -> string
+		return String.format("at %d,%d %dx%d", Math.floor(b[1]!), Math.floor(b[2]!), Math.floor(b[3]! - b[1]!), Math.floor(b[4]! - b[2]!))
 	end
 
 	-- The tree written out, one thing a line, as a screen reader says it.
@@ -425,5 +691,27 @@ export class Tester
 			name,
 			name
 		))
+	end
+end
+
+-- A text as `Tester.layoutProblems` found it drawn: boxes are {left, top,
+-- right, bottom} in the window's points.
+class SeenText
+	said: string
+	ink: table<float>
+	own: table<float>
+	clip: table<float>
+	cut: boolean
+	scrolls: boolean
+	lines: table<string>
+
+	fn init(said: string, ink: table<float>, own: table<float>, clip: table<float>, cut: boolean, scrolls: boolean, lines: table<string>)
+		self.lines = lines
+		self.said = said
+		self.ink = ink
+		self.own = own
+		self.clip = clip
+		self.cut = cut
+		self.scrolls = scrolls
 	end
 end

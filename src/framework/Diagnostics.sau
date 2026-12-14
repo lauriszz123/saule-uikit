@@ -244,6 +244,11 @@ export class Repaint
 
 	-- All of the window has changed: it was resized, or something asked to
 	-- be drawn again without saying where.
+	-- Set for one frame drawn whole for a test to read (`Tester.layoutProblems`):
+	-- what keeps a picture of its views (`LazyView`, `Opacity`) draws them
+	-- straight onto the window instead, each where it is seen.
+	static reading: boolean = false
+
 	static fn changedEverywhere() -> nil
 		Repaint.everywhere = true
 	end

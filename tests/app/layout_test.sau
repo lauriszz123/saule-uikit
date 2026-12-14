@@ -1,0 +1,156 @@
+from init import *
+from shine import Window
+
+-- A view laid out by the window's width, as an app's is: side by side
+-- where there is room, one over the other where there is not.
+class Fitting extends View
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		if widthClass(Display.width()) == WidthClass.Compact then
+			return VStack(alignment: StackAlignment.Fill) do
+				Text("Weather in Riga")
+				Text("Snow until three")
+			end
+		end
+		return HStack do
+			Text("Weather in Riga")
+			Spacer()
+			Text("Snow until three")
+		end
+	end
+end
+
+-- A layout that only holds on its side: a label pinned 450 points in.
+class Rigid extends View
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		return ZStack(children: {
+			Positioned(left: 450.0, top: 40.0, width: 200.0, child: Text("Wind from the north")),
+		})
+	end
+end
+
+describe "Layout problems" do
+	local t: Tester? = nil
+
+	after do
+		t!.close()
+	end
+
+	test "a layout that holds has none, on every device" do
+		for device: Device in Device.all() do
+			t = Tester(Fitting(), device: device)
+			expect(t!.layoutProblems()).toEqual({})
+			t!.close()
+		end
+		t = Tester(Fitting())
+	end
+
+	test "text cut short to fit is found" do
+		t = Tester(VStack do
+			Text("A label much too long for its box").lineLimit(1).frame(width: 60.0)
+		end, width: 400, height: 200)
+		local found = t!.layoutProblems()
+		expect(#found).toBe(1)
+		expect(found[1]!).toContain("cut short: \"A label much too long for its box\"")
+	end
+
+	test "text allowed to be cut short is left out" do
+		t = Tester(VStack do
+			Text("A long file name.txt").lineLimit(1).frame(width: 60.0)
+		end, width: 400, height: 200)
+		expect(t!.layoutProblems(allow: {"A long file"})).toEqual({})
+	end
+
+	test "text running off the window is found" do
+		t = Tester(Rigid(), device: Device.tabletUpright())
+		local found = t!.layoutProblems()
+		expect(#found > 0).toBeTrue()
+		expect(found[#found]!).toContain("cut off: \"Wind from the north\"")
+	end
+
+	test "two texts over each other are found" do
+		t = Tester(ZStack(children: {Text("Under"), Text("Over it")}), width: 400, height: 200)
+		local found = t!.layoutProblems()
+		expect(found).toHaveLength(1)
+		expect(found[1]!).toContain("over each other: \"Under\"")
+	end
+
+	test "text faded out is not looked at" do
+		t = Tester(ZStack(children: {Text("Under"), Text("Over it").opacity(0.0)}), width: 400, height: 200)
+		expect(t!.layoutProblems()).toEqual({})
+	end
+
+	test "text that scrolls is not cut off at the window's foot" do
+		t = Tester(ScrollView(child: VStack do
+			Spacer().frame(height: 300.0)
+			Text("Far down")
+		end), width: 400, height: 200)
+		expect(t!.layoutProblems()).toEqual({})
+	end
+
+	test "on a tablet, a button smaller than a finger is found" do
+		t = Tester(VStack do
+			Button("x", onPressed: fn() end).frame(width: 20.0, height: 20.0)
+		end, device: Device.tabletUpright())
+		local found = t!.layoutProblems()
+		expect(#found > 0).toBeTrue()
+		expect(found[1]!).toContain("too small for a finger")
+	end
+
+	test "on a computer, the same button is fine" do
+		t = Tester(VStack do
+			Button("x", onPressed: fn() end).frame(width: 20.0, height: 20.0)
+		end, width: 400, height: 200)
+		expect(t!.layoutProblems()).toEqual({})
+	end
+
+	test "turned, the window takes the other shape and the layout follows" do
+		t = Tester(Rigid(), device: Device.tabletOnItsSide())
+		expect(t!.layoutProblems()).toEqual({})
+		t!.turn()
+		local wide, high = Window.getSize()
+		expect(wide).toBe(533)
+		expect(high).toBe(853)
+		expect(#t!.layoutProblems() > 0).toBeTrue()
+		t!.turn()
+		expect(t!.layoutProblems()).toEqual({})
+	end
+
+	test "text squeezed into a narrow column is found" do
+		t = Tester(HStack do
+			Text("Snow will stop around three. Wind gusts are up to thirty.").frame(width: 70.0)
+			Spacer()
+		end, width: 400, height: 400)
+		local found = t!.layoutProblems()
+		expect(found).toHaveLength(1)
+		expect(found[1]!).toContain("squeezed: \"Snow will stop")
+	end
+
+	test "text cut down to nothing is found" do
+		t = Tester(VStack do
+			Text("-3°", style: TextStyle(size: 88.0), softWrap: false).frame(width: 10.0)
+		end, width: 400, height: 400)
+		local found = t!.layoutProblems()
+		expect(found).toHaveLength(1)
+		expect(found[1]!).toContain("cut short: \"-3°\"")
+	end
+
+	test "a row too narrow for its text cuts it short in the window, not past it" do
+		t = Tester(VStack do
+			HStack(spacing: 8.0) do
+				Text("/home/someone/Documents/a folder with a long name/notes for the year.txt").lineLimit(1)
+				Text("Saved")
+			end
+		end, width: 300, height: 200)
+		local found = t!.layoutProblems()
+		expect(found).toHaveLength(1)
+		expect(found[1]!).toContain("cut short: \"/home/someone")
+	end
+end
