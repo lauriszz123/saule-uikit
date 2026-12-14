@@ -69,10 +69,56 @@ export class Behind
 			Graphics.setBlendMode("erase")
 			Behind.graded(x, y, w, h, ramp, Color(1.0, 1.0, 1.0, 1.0), strength, upward)
 			Graphics.setBlendMode("alpha")
-			Behind.graded(x, y, w, h, ramp, Behind.tint, Behind.share * strength, upward)
+			Behind.graded(x, y, w, h, Behind.relaid(ramp, strength, Behind.share), Behind.tint, 1.0, upward)
 		end
 
 		Graphics.pop()
+	end
+
+	-- How much of the glass's tint (`share` of it) is laid back over what
+	-- `ramp` took away (`strength` of it), at each stop: as much as makes
+	-- the glass itself as it was. The tint went with what was drawn over
+	-- it; laid back at only what was taken left the band clearer than the
+	-- glass below it, ending in a line.
+	static fn relaid(ramp: table<table<float>>, strength: float, share: float) -> table<table<float>>
+		local back: table<table<float>> = {}
+		-- What it takes is not in step with what is taken: stops between
+		-- the ramp's own, so that it is right all the way down, as many
+		-- as a gradient may have (8).
+		local steps: integer = 1
+		if #ramp > 1 then
+			steps = Math.max(1, Math.floor(7 / (#ramp - 1)))
+		end
+
+		for i = 1, #ramp do
+			local stop: table<float> = ramp[i]!
+
+			if i == 1 then
+				back[#back + 1] = {stop[1], Behind.laidFor(stop[2] * strength, share)}
+				continue
+			end
+
+			local before: table<float> = ramp[i - 1]!
+
+			for k = 1, steps do
+				local t: float = (k as float) / (steps as float)
+				local at: float = before[1] + (stop[1] - before[1]) * t
+				local taken: float = before[2] + (stop[2] - before[2]) * t
+				back[#back + 1] = {at, Behind.laidFor(taken * strength, share)}
+			end
+		end
+
+		return back
+	end
+
+	local static fn laidFor(taken: float, share: float) -> float
+		local kept: float = 1.0 - share * (1.0 - taken)
+
+		if kept <= 0.0 then
+			return 0.0
+		end
+
+		return share * taken / kept
 	end
 
 	-- A ramp of `colour` down the band: at each stop its share times

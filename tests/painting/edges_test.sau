@@ -1,0 +1,40 @@
+from init import *
+from shine import Graphics
+
+-- Window glass, as `WindowGlass` paints it, with the strip's fade over
+-- its top (`StripEdge`), nothing else drawn on it.
+class GlassBand extends View
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local w: float = el.size.width
+		local h: float = el.size.height
+		local tint: Color = Color(0.2, 0.2, 0.22)
+		local share: float = 0.55
+		Graphics.push("all")
+		Graphics.intersectScissor(x, y, w, h)
+		Graphics.clear(0.0, 0.0, 0.0, 0.0)
+		Graphics.pop()
+		tint.withAlpha(share).apply()
+		Graphics.rectangle("fill", x, y, w, h)
+		local inside: boolean = Behind.inside
+		Behind.inside = true
+		Behind.solid = nil
+		Behind.tint = tint
+		Behind.share = share
+		Behind.fade(x, y, w, 40.0, StripEdge.ramp, 1.0, tint)
+		Behind.inside = inside
+	end
+end
+
+describe "Glass at a bar's edge" do
+	-- Where what scrolls under a bar is faded on glass, the glass itself
+	-- is as it is below: no clearer band ending in a line.
+	test "is the same glass under the fade as below it" do
+		local t = Tester(GlassBand(), width: 60, height: 80)
+		t.snapshot("glass under a fade")
+		t.close()
+	end
+end
