@@ -45,12 +45,8 @@ export class Locale
 
 	local static fn use(code: string) -> nil
 		-- "ar_EG.UTF-8" and "ar-EG" are Arabic as much as "ar" is.
-		local cut: integer?, _: integer? = String.find(code, "[^A-Za-z]")
-		local language: string = String.lower(code)
-
-		if cut != nil then
-			language = String.lower(String.sub(code, 1, cut! - 1))
-		end
+		local letters: table<string>? = String.match(code, "^%a*")
+		local language: string = String.lower(letters?[1] ?? code)
 		Locale.spoken = language
 		Locale.rtl = false
 
