@@ -213,6 +213,50 @@ export class AxisStack extends View
 			usedMain = usedMain + self.spacing * ((count - 1) as float)
 		end
 
+		-- More than the row has room for: the widest are laid out again in
+		-- what is left, so that text in them wraps or is cut short with an
+		-- ellipsis, as an iPhone's row does, where it ran on past the window
+		-- or over what was beside it. A row that fits is as it was.
+		if horizontal and mainMax < Math.huge and usedMain > mainMax + 0.5 then
+			local shrunk: table<boolean> = {}
+			local tries: integer = 0
+
+			while usedMain > mainMax + 0.5 and tries < count do
+				tries = tries + 1
+				local widest: integer = 0
+				local wide: float = 0.0
+
+				for i: integer = 1, count do
+					local child: Element? = el.childAt(i)
+
+					if child != nil and child!.view.flexFactor() == 0 and shrunk[i] != true and child!.size.width > wide then
+						widest = i
+						wide = child!.size.width
+					end
+				end
+
+				if widest == 0 then
+					break
+				end
+
+				shrunk[widest] = true
+				local child: Element = el.childAt(widest)!
+				local room: float = atLeastZero(wide - (usedMain - mainMax))
+				child.layout(flexChildConstraints(horizontal, 0.0, room, crossMin, crossMax))
+				usedMain = usedMain - (wide - child.size.width)
+			end
+
+			maxCross = 0.0
+
+			for i: integer = 1, count do
+				local child: Element? = el.childAt(i)
+
+				if child != nil and child!.view.flexFactor() == 0 then
+					maxCross = atLeast(maxCross, child!.size.height)
+				end
+			end
+		end
+
 		-- Pass 2: split whatever is left between the flexible children.
 		if totalFlex > 0 then
 			local free: float = 0.0

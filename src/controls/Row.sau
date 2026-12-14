@@ -69,13 +69,14 @@ export class Row extends View
 	end
 
 	-- A row that leads to more of what it is about: its name, how it
-	-- stands now dim at the right, and a chevron pointing the way reading
-	-- goes. Pressed, or Return or Space with the keyboard on it, it opens.
+	-- stands now dim at the right (on two lines at most), and a chevron
+	-- pointing the way reading goes. Pressed, or Return or Space with the keyboard on it, it opens.
 	static fn link(label: string, value: string, onOpen: Action, key: string? = nil) -> View
 		local words = Text(value)
 			.font(TextRole.Body.size())
 			.foregroundStyle(Colors.textMuted)
-			.lineLimit(1)
+			.lineLimit(2)
+			.multilineTextAlignment(TextAlign.Right)
 		local trailing = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: Space.s2) do
 			if value != "" then
 				show(words)
