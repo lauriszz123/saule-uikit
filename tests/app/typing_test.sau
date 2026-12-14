@@ -1,0 +1,41 @@
+from init import *
+
+class Keys extends View
+	heard: table<string>
+
+	fn init(heard: table<string>)
+		self.super(nil)
+		self.heard = heard
+	end
+
+	fn body(context: BuildContext) -> View
+		return KeyboardListener(onKeyDown: fn(e: KeyEvent) -> boolean
+			local said = e.key
+			if e.shift then
+				said = "shift+" .. said
+			end
+			Table.insert(self.heard, said)
+			return true
+		end, child: Text("keys"))
+	end
+end
+
+test("each key goes down, with Shift for capitals and the upper row") do
+	local heard: table<string> = {}
+	local t = Tester(Keys(heard), width: 200, height: 100)
+	t.typeText("aB*1 /?")
+	t.close()
+	expect(heard).toEqual({"a", "shift+b", "shift+8", "1", "space", "/", "shift+/"})
+end
+
+test("a text field takes what is typed, and reads it out") do
+	local t = Tester(
+		VStack(children: {TextField(placeholder: "Name")}).padding(10.0),
+		width: 300,
+		height: 100
+	)
+	t.tap("Name")
+	t.typeText("Ada Lovelace!")
+	expect(t.find(nil, AccessRole.TextField).semantics.value).toBe("Ada Lovelace!")
+	t.close()
+end

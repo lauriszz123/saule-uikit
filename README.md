@@ -1407,7 +1407,7 @@ when there is none, or more than one, and shows the tree as it was.
 | `doubleTap(text, role?)`, `longPress(text, role?, seconds?)` | Two quick clicks; a press held, 0.8 s if not said |
 | `drag(text, dx, dy, role?, steps?)`, `dragAt(x, y, dx, dy)` | Press, move, let go |
 | `scroll(text, dy, dx?, role?)`, `hover(text, role?)` | The wheel turned over it; the pointer rested on it |
-| `typeText(text)` | Typed into what has the keyboard |
+| `typeText(text)` | Typed a key at a time, as a keyboard types: each key down and up (Shift held for a capital or `*`, on a US layout), and the character as text |
 | `press(keys)` | `"return"`, `"tab"`, `"cmd+a"`, `"ctrl+shift+s"` |
 | `pump(frames?)`, `wait(seconds)`, `settle()` | Frames of the app; time passing; frames until nothing moves |
 | `snapshot(name, tolerance?)` | The window against `tests/snapshots/<name>.png` |

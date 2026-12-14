@@ -275,10 +275,61 @@ export class Tester
 		self.settle()
 	end
 
-	-- Type `text` into what has the keyboard.
+	-- Type `text` as a keyboard types it, a key at a time: each key goes
+	-- down and up (what a calculator or a game listens for), with Shift
+	-- held for a capital or a sign on a US keyboard's upper row (`*` is
+	-- Shift and 8), and its character arrives as typed text (what a text
+	-- field takes).
 	fn typeText(text: string) -> nil
-		Keyboard.typeText(text)
+		for i = 1, String.len(text) do
+			local ch: string = String.sub(text, i, i)
+			local key: string, shift: boolean = Tester.keyFor(ch)
+			if key != "" then
+				if shift then
+					AppLoop.press({"shift", key})
+				else
+					try
+						Keyboard.pressKey(key)
+					catch e: Error
+						-- A key Shine has no name for: its text alone.
+					end
+				end
+			end
+			Keyboard.typeText(ch)
+			self.pump()
+		end
 		self.settle()
+	end
+
+	-- The key that types `ch` on a US keyboard, and whether with Shift; ""
+	-- for a character no key types.
+	static fn keyFor(ch: string) -> (string, boolean)
+		if ch == " " then
+			return "space", false
+		elseif ch == "\n" then
+			return "return", false
+		elseif ch == "\t" then
+			return "tab", false
+		end
+		local lower: string = String.lower(ch)
+		if lower != ch then
+			return lower, true
+		end
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") then
+			return ch, false
+		end
+		local plain: string = "`-=[]\\;',./"
+		if String.contains(plain, ch) then
+			return ch, false
+		end
+		local upper: string = "~!@#$%^&*()_+{}|:\"<>?"
+		local under: string = "`1234567890-=[]\\;',./"
+		for j = 1, String.len(upper) do
+			if String.sub(upper, j, j) == ch then
+				return String.sub(under, j, j), true
+			end
+		end
+		return "", false
 	end
 
 	-- Press keys, as `Shortcut` names them: "return", "tab", "backspace",

@@ -315,9 +315,10 @@ export class TextField extends View
 		self.node = node
 	end
 
-	-- What it is to a screen reader.
+	-- What it is to a screen reader: the text as it is now, typed or
+	-- given (a field that keeps its own text has it in `scratch`).
 	fn semantics(el: Element) -> Semantics?
-		local shown: string = self.value ?? ""
+		local shown: string = (el.data.scratch.text as string?) ?? self.value ?? ""
 
 		if self.obscure then
 			shown = String.rep("•", String.len(shown))
