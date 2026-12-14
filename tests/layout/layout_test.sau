@@ -137,6 +137,28 @@ describe "Scrolling" do
 		expect(at(t, "Foot").y).toBe(50.0)
 		t.close()
 	end
+
+	-- Under a heading that is no bar, a row cut at the edge, the list
+	-- scrolled less than the whole fade: nothing of it shows there.
+	test "nothing that has scrolled past an open end shows at its edge" do
+		local bands: table<View> = {}
+		for i = 1, 12 do
+			local band = Spacer().frame(height: 30.0).background(Color(1.0, 1.0, 1.0))
+			Table.insert(bands, band.accessibility(role: AccessRole.Text, label: "Band " .. tostring(i)))
+		end
+		local list = ScrollView(child: VStack(alignment: StackAlignment.Fill, spacing: 6.0, children: bands).padding(20.0))
+		local page = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+			Text("Back").frame(height: 19.5)
+			list.expanded()
+		end
+		local t = Tester(page.background(Color(0.15, 0.15, 0.17)), width: 200, height: 200)
+		t.scroll("Band 2", 0.7)
+		local cut = at(t, "Band 1")
+		expect(cut.y < 19.5).toBeTrue()
+		expect(cut.y + cut.height > 19.5).toBeTrue()
+		t.snapshot("scroll edge")
+		t.close()
+	end
 end
 
 describe "A table" do

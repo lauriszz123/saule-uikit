@@ -147,7 +147,9 @@ export class Viewport extends SingleChildView
 
 	-- At an end with no bar (a sidebar's foot at the window's edge): out
 	-- to nothing at the edge, so the last row seen goes rather than being
-	-- cut through.
+	-- cut through. Whole at the edge however little has gone past it:
+	-- the band is as deep as what has gone, up to `openDepth`, so a row
+	-- cut there never shows through.
 	static const openRamp: table<table<float>> = {{0.0, 1.0}, {0.3, 0.75}, {1.0, 0.0}}
 
 	-- How deep that fade is: deeper than under a bar, as nothing else
@@ -168,36 +170,37 @@ export class Viewport extends SingleChildView
 		end
 
 		local c: Color = colour!
-		local depth: float = Viewport.edgeDepth
-		local before: float = atMost(1.0, atLeastZero(self.controller.offset) / depth)
-		local after: float = atMost(1.0, atLeastZero(self.controller.maxOffset - self.controller.offset) / depth)
+		-- Whole at the edge, as deep as what has gone past it
+		-- (`openRamp`).
+		local before: float = atMost(Viewport.edgeDepth, self.controller.offset)
+		local after: float = atMost(Viewport.edgeDepth, self.controller.maxOffset - self.controller.offset)
 		local vertical: boolean = self.axis == ScrollAxis.Vertical
 
 		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
 
 		if before > 0.0 then
-			local stops: table<float> = {0.0, c.r, c.g, c.b, c.a * before, 1.0, c.r, c.g, c.b, 0.0}
+			local stops: table<float> = {0.0, c.r, c.g, c.b, c.a, 1.0, c.r, c.g, c.b, 0.0}
 
 			if vertical then
-				Graphics.setLinearGradient(x, y, x, y + depth, stops)
-				Graphics.rectangle("fill", x, y, w, depth)
+				Graphics.setLinearGradient(x, y, x, y + before, stops)
+				Graphics.rectangle("fill", x, y, w, before)
 			else
-				Graphics.setLinearGradient(x, y, x + depth, y, stops)
-				Graphics.rectangle("fill", x, y, depth, h)
+				Graphics.setLinearGradient(x, y, x + before, y, stops)
+				Graphics.rectangle("fill", x, y, before, h)
 			end
 
 			Graphics.clearGradient()
 		end
 
 		if after > 0.0 then
-			local stops: table<float> = {0.0, c.r, c.g, c.b, 0.0, 1.0, c.r, c.g, c.b, c.a * after}
+			local stops: table<float> = {0.0, c.r, c.g, c.b, 0.0, 1.0, c.r, c.g, c.b, c.a}
 
 			if vertical then
-				Graphics.setLinearGradient(x, y + h - depth, x, y + h, stops)
-				Graphics.rectangle("fill", x, y + h - depth, w, depth)
+				Graphics.setLinearGradient(x, y + h - after, x, y + h, stops)
+				Graphics.rectangle("fill", x, y + h - after, w, after)
 			else
-				Graphics.setLinearGradient(x + w - depth, y, x + w, y, stops)
-				Graphics.rectangle("fill", x + w - depth, y, depth, h)
+				Graphics.setLinearGradient(x + w - after, y, x + w, y, stops)
+				Graphics.rectangle("fill", x + w - after, y, after, h)
 			end
 
 			Graphics.clearGradient()
@@ -225,8 +228,8 @@ export class Viewport extends SingleChildView
 			if foot != nil and foot! > y + 0.5 then
 				Behind.fade(x, foot!, w, depth, Viewport.barRamp, before, behind)
 			else
-				local open: float = atMost(1.0, atLeastZero(self.controller.offset) / Viewport.openDepth)
-				Behind.fade(x, y, w, Viewport.openDepth, Viewport.openRamp, open, behind)
+				local open: float = atMost(Viewport.openDepth, self.controller.offset)
+				Behind.fade(x, y, w, open, Viewport.openRamp, 1.0, behind)
 			end
 		end
 
@@ -236,8 +239,8 @@ export class Viewport extends SingleChildView
 			if top != nil and top! < y + h - 0.5 then
 				Behind.fade(x, top! - depth, w, depth, Viewport.barRamp, after, behind, upward: true)
 			else
-				local open: float = atMost(1.0, atLeastZero(self.controller.maxOffset - self.controller.offset) / Viewport.openDepth)
-				Behind.fade(x, y + h - Viewport.openDepth, w, Viewport.openDepth, Viewport.openRamp, open, behind, upward: true)
+				local open: float = atMost(Viewport.openDepth, self.controller.maxOffset - self.controller.offset)
+				Behind.fade(x, y + h - open, w, open, Viewport.openRamp, 1.0, behind, upward: true)
 			end
 		end
 	end

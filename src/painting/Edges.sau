@@ -40,6 +40,19 @@ export class Behind
 			return
 		end
 
+		-- From the edge's whole row of pixels: what is clipped there is
+		-- drawn in whole pixels, so a band from part of the way into the
+		-- row leaves a line of it showing through.
+		local scale: float = Display.scale()
+
+		if upward then
+			h = (Math.ceil((y + h) * scale - 0.001) as float) / scale - y
+		else
+			local top: float = (Math.floor(y * scale + 0.001) as float) / scale
+			h = h + y - top
+			y = top
+		end
+
 		Graphics.push("all")
 		Graphics.intersectScissor(x, y, w, h)
 		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
