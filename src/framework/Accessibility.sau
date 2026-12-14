@@ -28,6 +28,8 @@ export class AccessNode
 	semantics: Semantics
 	frame: Rect
 	focused: boolean
+	-- Whether something in it has the focus.
+	holdsFocus: boolean = false
 	children: table<AccessNode>
 
 	fn init(semantics: Semantics, frame: Rect, focused: boolean)
@@ -47,6 +49,11 @@ export class Accessibility
 	-- The tree's text, as last written out, for writing it again only
 	-- when it changes.
 	static local written: string = ""
+
+	-- The element with the keyboard and those it is in, while a tree is
+	-- made: a control is focused when the keyboard is anywhere in it that
+	-- is not a control of its own (a switch holds it in an `Activatable`).
+	static local holding: table<Element> = {}
 
 	-- Tell whoever is listening that something changed that cannot be
 	-- seen from where the focus is: "3 results", "Saved", "Name can't be
@@ -79,8 +86,20 @@ export class Accessibility
 			false
 		)
 		local modals: table<AccessNode> = {}
+		Accessibility.holding = {}
+		local owner: BuildOwner? = root.owner
+
+		if owner != nil then
+			local up: Element? = owner!.focus().focusedElement()
+
+			while up != nil do
+				Table.insert(Accessibility.holding, up!)
+				up = up!.parent
+			end
+		end
 
 		Accessibility.gather(root, window, nil, modals)
+		Accessibility.holding = {}
 
 		-- Something modal is open: only the last one opened is there.
 		if #modals > 0 then
@@ -141,7 +160,7 @@ export class Accessibility
 		local node: AccessNode = AccessNode(
 			meant,
 			Rect(at.dx, at.dy, el.size.width, el.size.height),
-			el.data.focused
+			el.data.focused or Accessibility.holds(el)
 		)
 
 		if meant.role.whole() then
@@ -157,6 +176,15 @@ export class Accessibility
 			end
 		else
 			Accessibility.children(el, node, nil, modals)
+
+			-- Held by something in it that is read on its own: that is
+			-- the one focused, not what it is in.
+			for child: AccessNode in node.children do
+				if child.focused or child.holdsFocus then
+					node.focused = false
+					node.holdsFocus = true
+				end
+			end
 		end
 
 		if meant.modal then
@@ -164,6 +192,16 @@ export class Accessibility
 		else
 			Table.insert(parent.children, node)
 		end
+	end
+
+	static local fn holds(el: Element) -> boolean
+		for held: Element in Accessibility.holding do
+			if held == el then
+				return true
+			end
+		end
+
+		return false
 	end
 
 	static local fn children(el: Element, parent: AccessNode, over: Semantics?, modals: table<AccessNode>) -> nil
