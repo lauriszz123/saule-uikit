@@ -1,0 +1,158 @@
+from init import *
+
+-- A field, with what it last said it holds and what it last sent.
+class Form extends View
+	said: table<string>
+
+	fn init(said: table<string>)
+		self.super(nil)
+		self.said = said
+	end
+
+	fn body(context: BuildContext) -> View
+		local said = self.said
+		return VStack(children: {
+			TextField(placeholder: "Name", autofocus: true, onChanged: fn(text: string)
+				said[1] = text
+			end, onSubmitted: fn(text: string)
+				said[2] = text
+			end),
+			TextField(placeholder: "Password", obscure: true)
+		}).padding(10.0)
+	end
+end
+
+describe "A text field" do
+	local said: table<string> = {}
+	local t: Tester? = nil
+
+	local value = fn() -> string
+		return t!.find("Name", AccessRole.TextField).semantics.value ?? ""
+	end
+
+	before do
+		said = {}
+		t = Tester(Form(said), width: 300, height: 120)
+	end
+
+	after do
+		t!.close()
+	end
+
+	test "tells of each change, and sends on Return" do
+		t!.typeText("Ada")
+		expect(said[1]).toBe("Ada")
+		t!.press("return")
+		expect(said[2]).toBe("Ada")
+	end
+
+	test "moves the caret and deletes either way" do
+		t!.typeText("abcd")
+		t!.press("left")
+		t!.press("left")
+		t!.press("backspace")
+		expect(value()).toBe("acd")
+		t!.press("delete")
+		expect(value()).toBe("ad")
+		t!.press("home")
+		t!.typeText("<")
+		t!.press("end")
+		t!.typeText(">")
+		expect(value()).toBe("<ad>")
+	end
+
+	test "selects with Shift and replaces what is chosen" do
+		t!.typeText("hello world")
+		t!.press("shift+left")
+		t!.press("shift+left")
+		t!.typeText("LD")
+		expect(value()).toBe("hello worLD")
+		t!.press("ctrl+a")
+		t!.typeText("x")
+		expect(value()).toBe("x")
+	end
+
+	test "goes and deletes a word at a time" do
+		t!.typeText("one two three")
+		t!.press("ctrl+backspace")
+		expect(value()).toBe("one two ")
+		t!.press("ctrl+left")
+		t!.press("ctrl+left")
+		t!.typeText("zero ")
+		expect(value()).toBe("zero one two ")
+		t!.press("ctrl+delete")
+		expect(value()).toBe("zero  two ")
+	end
+
+	test "undoes a word at a time, and redoes" do
+		t!.typeText("one two")
+		t!.press("ctrl+z")
+		expect(value()).toBe("one ")
+		t!.press("ctrl+z")
+		expect(value()).toBe("one")
+		t!.press("ctrl+z")
+		expect(value()).toBe("")
+		t!.press("ctrl+shift+z")
+		expect(value()).toBe("one")
+		t!.press("ctrl+y")
+		expect(value()).toBe("one ")
+	end
+
+	test "with nothing to undo, stays as it is" do
+		t!.press("ctrl+z")
+		t!.press("backspace")
+		t!.press("delete")
+		t!.press("ctrl+backspace")
+		expect(value()).toBe("")
+		t!.typeText("é ą")
+		t!.press("ctrl+backspace")
+		expect(value()).toBe("é ")
+	end
+
+	test "cuts and pastes" do
+		t!.typeText("cut me")
+		t!.press("ctrl+a")
+		t!.press("ctrl+x")
+		expect(value()).toBe("")
+		t!.press("ctrl+v")
+		t!.press("ctrl+v")
+		expect(value()).toBe("cut mecut me")
+	end
+
+	test "selects a word on a double click, and hides a password" do
+		t!.typeText("alpha beta")
+		local field = t!.find("Name", AccessRole.TextField).frame
+		t!.doubleTap("Name", AccessRole.TextField)
+		t!.typeText("X")
+		local words = String.split(value(), " ")
+		expect(#words).toBe(2)
+		t!.tap("Password", AccessRole.TextField)
+		t!.typeText("secret")
+		expect(t!.find("Password", AccessRole.TextField).semantics.value).toBe("••••••")
+	end
+end
+
+describe "A text area" do
+	test "goes up and down by line, keeping the column" do
+		local text = ""
+		local t = Tester(TextEditor(placeholder: "Notes", autofocus: true, onChanged: fn(now: string)
+			text = now
+		end, width: 280.0, minLines: 4).padding(10.0), width: 300, height: 140)
+		t.typeText("abcdef")
+		t.press("return")
+		t.typeText("ab")
+		t.press("return")
+		t.typeText("abcdef")
+		t.press("up")
+		t.press("up")
+		t.typeText("|")
+		expect(text).toBe("abcdef|\nab\nabcdef")
+		t.press("down")
+		t.typeText("|")
+		expect(text).toBe("abcdef|\nab|\nabcdef")
+		t.press("home")
+		t.typeText(">")
+		expect(text).toBe("abcdef|\n>ab|\nabcdef")
+		t.close()
+	end
+end

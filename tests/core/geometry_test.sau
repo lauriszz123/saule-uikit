@@ -1,0 +1,130 @@
+from init import *
+
+describe "Constraints" do
+  test "tight, loose and unbounded" do
+    local tight = Constraints.tight(Size(100.0, 50.0))
+    expect(tight.hasTightWidth()).toBeTrue()
+    expect(tight.hasTightHeight()).toBeTrue()
+    expect(tight.constrain(Size(10.0, 500.0)).width).toBe(100.0)
+    local loose = Constraints.loose(Size(100.0, 50.0))
+    expect(loose.constrain(Size(10.0, 500.0)).width).toBe(10.0)
+    expect(loose.constrain(Size(10.0, 500.0)).height).toBe(50.0)
+    local free = Constraints.unbounded()
+    expect(free.hasBoundedWidth()).toBeFalse()
+    expect(free.biggest().width).toBe(0.0)
+    local half = Constraints.tightFor(width: 80.0)
+    expect(half.hasTightWidth()).toBeTrue()
+    expect(half.hasBoundedHeight()).toBeFalse()
+  end
+
+  test "deflate by padding, never below nothing" do
+    local box = Constraints(20.0, 100.0, 0.0, 40.0)
+    local inner = box.deflate(EdgeInsets.symmetric(horizontal: 15.0, vertical: 30.0))
+    expect(inner.minWidth).toBe(0.0)
+    expect(inner.maxWidth).toBe(70.0)
+    expect(inner.maxHeight).toBe(0.0)
+    local free = Constraints.unbounded().deflate(EdgeInsets.all(8.0))
+    expect(free.hasBoundedWidth()).toBeFalse()
+    expect(box.loosen().minWidth).toBe(0.0)
+    expect(box.withTightWidth(500.0).minWidth).toBe(100.0)
+  end
+end
+
+describe "Shapes" do
+  test "rectangles hold points on their edges' near side" do
+    local r = Rect(10.0, 20.0, 30.0, 40.0)
+    expect(r.right()).toBe(40.0)
+    expect(r.bottom()).toBe(60.0)
+    expect(r.contains(10.0, 20.0)).toBeTrue()
+    expect(r.contains(39.9, 59.9)).toBeTrue()
+    expect(r.contains(9.9, 30.0)).toBeFalse()
+    expect(r.translate(5.0, -5.0).y).toBe(15.0)
+    local cell = Rect.cell(4, 10.0, 20.0, 3)
+    expect(cell.x).toBe(10.0)
+    expect(cell.y).toBe(20.0)
+  end
+
+  test "alignment places a child within its parent" do
+    local child = Size(20.0, 10.0)
+    local parent = Size(100.0, 50.0)
+    expect(Alignment.topLeft().inscribe(child, parent).dx).toBe(0.0)
+    expect(Alignment.center().inscribe(child, parent).dx).toBe(40.0)
+    expect(Alignment.center().inscribe(child, parent).dy).toBe(20.0)
+    expect(Alignment.bottomRight().inscribe(child, parent).dy).toBe(40.0)
+  end
+
+  test "insets add up by axis" do
+    local e = EdgeInsets.only(left: 1.0, top: 2.0, right: 3.0, bottom: 4.0)
+    expect(e.horizontal()).toBe(4.0)
+    expect(e.vertical()).toBe(6.0)
+    expect(atLeast(-1.0, 0.0)).toBe(0.0)
+    expect(atMost(5.0, 3.0)).toBe(3.0)
+  end
+end
+
+describe "Colours" do
+  test "come from hex and bytes, blend and fade" do
+    local c = Color.hex(0xFF8000)
+    expect(c.r).toBe(1.0)
+    expect(c.g).toBe(128.0 / 255.0)
+    expect(c.b).toBe(0.0)
+    local mid = Color(0.0, 0.0, 0.0, 0.0).lerp(Color(1.0, 1.0, 1.0, 1.0), 0.5)
+    expect(mid.r).toBe(0.5)
+    expect(mid.a).toBe(0.5)
+    expect(c.withAlpha(0.3).a).toBe(0.3)
+    expect(Color.rgba(0, 0, 255, 0.5).b).toBe(1.0)
+  end
+
+  test "stand apart as WCAG counts it" do
+    local black = Color(0.0, 0.0, 0.0)
+    local white = Color(1.0, 1.0, 1.0)
+    expect(Colors.ratio(black, white)).toBe(21.0)
+    expect(Colors.ratio(white, white)).toBe(1.0)
+    local grey = Color.hex(0x777777)
+    expect(Colors.ratio(grey, white)).toBeGreaterThan(4.47)
+    expect(Colors.ratio(grey, white) < 4.49).toBeTrue()
+  end
+
+  test "are made legible over what they lie on" do
+    local white = Color(1.0, 1.0, 1.0)
+    local faint = Color.hex(0xDDDDDD)
+    local made = Colors.legible(faint, white, 4.5)
+    expect(Colors.ratio(made, white) >= 4.5).toBeTrue()
+    local onDark = Colors.legible(Color.hex(0x222222), Color(0.0, 0.0, 0.0), 4.5)
+    expect(Colors.ratio(onDark, Color(0.0, 0.0, 0.0)) >= 4.5).toBeTrue()
+    local seeThrough = Colors.flat(Color(0.0, 0.0, 0.0, 0.5), white)
+    expect(seeThrough.r).toBe(0.5)
+    expect(seeThrough.a).toBe(1.0)
+  end
+end
+
+describe "A tween" do
+  test "eases from 0 to 1 over its time, and ends" do
+    local tween = Tween(EasingTypes.Linear)
+    tween.start(1.0)
+    expect(tween.step(0.25)).toBe(0.25)
+    expect(tween.step(0.25)).toBe(0.5)
+    expect(tween.step(1.0)).toBe(1.0)
+    local quad = Tween(EasingTypes.InQuad)
+    quad.start(2.0)
+    expect(quad.step(1.0)).toBe(0.25)
+  end
+
+  test "of no time is at its end at once" do
+    local tween = Tween(EasingTypes.OutCubic)
+    tween.start(nil)
+    expect(tween.step(0.016)).toBe(1.0)
+  end
+
+  test "every easing starts at 0 and ends at 1" do
+    for kind in {EasingTypes.InQuad, EasingTypes.OutQuad, EasingTypes.InCubic, EasingTypes.OutCubic, EasingTypes.InSine, EasingTypes.OutSine, EasingTypes.InExpo, EasingTypes.OutExpo, EasingTypes.InElastic, EasingTypes.OutElastic} do
+      local tween = Tween(kind)
+      tween.start(1.0)
+      local first = tween.step(0.0)
+      expect(Math.abs(first) < 0.002).toBeTrue()
+      tween.start(1.0)
+      local last = tween.step(0.9999)
+      expect(Math.abs(last - 1.0) < 0.01).toBeTrue()
+    end
+  end
+end
