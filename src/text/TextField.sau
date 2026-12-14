@@ -610,14 +610,15 @@ export class TextField extends View
 			editor.placeCaret(String.len(editor.text()), event.shift)
 
 			return true
-		elseif key == "return" then
-			local submitted: ValueChanged<string>? = self.onSubmitted
-			if submitted != nil then
-				submitted(editor.text())
-			end
+		elseif key == "return" and self.onSubmitted != nil then
+			local submitted: ValueChanged<string> = self.onSubmitted!
+			submitted(editor.text())
 
 			return true
 		end
+
+		-- Return with nothing to submit goes on to what is round the field:
+		-- a listener there, or a dialog's default button.
 
 		return false
 	end
