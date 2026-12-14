@@ -129,6 +129,17 @@ export class GestureArea extends SingleChildView
 	-- Each press soon enough after the one before, close enough to it, is
 	-- counted on from it: the second is a double tap, the third a triple
 	-- (a fourth starts again).
+	--
+	-- The press before is the pointer's, not the element's: a press often
+	-- makes the view under it again (a row it chooses is drawn chosen), and
+	-- the next lands on what took its place. A Mac counts clicks the same
+	-- way, with the mouse. Where it landed is the pointer's place in the
+	-- window: `x` and `y` are each element's own.
+	static local tapTime: float? = nil
+	static local tapCount: integer = 0
+	static local tapX: float = 0.0
+	static local tapY: float = 0.0
+
 	local fn checkDoubleTap(el: Element, x: float, y: float) -> nil
 		local double: PointAction? = self.onDoubleTapAt
 		local triple: PointAction? = self.onTripleTapAt
@@ -139,21 +150,23 @@ export class GestureArea extends SingleChildView
 
 		local now: float = Timer.getTime()
 		local count: integer = 1
+		local at: Offset = pointerPosition()
 
-		if el.data.tapTime != nil then
-			local elapsed: float = now - el.data.tapTime
-			local dx: float = x - el.data.tapX
-			local dy: float = y - el.data.tapY
+		local before: float? = GestureArea.tapTime
+		if before != nil then
+			local elapsed: float = now - before!
+			local dx: float = at.dx - GestureArea.tapX
+			local dy: float = at.dy - GestureArea.tapY
 
-			if elapsed < 0.4 and dx * dx + dy * dy < 36.0 then
-				count = Math.max(el.data.tapCount, 1) % 3 + 1
+			if elapsed >= 0.0 and elapsed < 0.4 and dx * dx + dy * dy < 36.0 then
+				count = Math.max(GestureArea.tapCount, 1) % 3 + 1
 			end
 		end
 
-		el.data.tapX = x
-		el.data.tapY = y
-		el.data.tapTime = now
-		el.data.tapCount = count
+		GestureArea.tapX = at.dx
+		GestureArea.tapY = at.dy
+		GestureArea.tapTime = now
+		GestureArea.tapCount = count
 
 		if count == 2 and double != nil then
 			double!(x, y)

@@ -1549,15 +1549,6 @@ export class ElementData
 	-- until something focusable is built here.
 	node: FocusNode?
 
-	-- Double-tap detection: when the last tap landed, and where. `tapTime` is
-	-- nil when there is no tap to pair with — either none yet, or the last one
-	-- already completed a double.
-	tapTime: float?
-	-- How many presses in a row that one was: 2 a double tap, 3 a triple.
-	tapCount: integer
-	tapX: float
-	tapY: float
-
 	-- The theme a `Theme` view installed at this position, which
 	-- `Theme.of` finds by walking up from a context. Nil at every position
 	-- that isn't a `Theme`.
@@ -1578,10 +1569,6 @@ export class ElementData
 		self.dragging = false
 		self.focused = false
 		self.node = nil
-		self.tapTime = nil
-		self.tapCount = 0
-		self.tapX = 0.0
-		self.tapY = 0.0
 		self.theme = nil
 		self.scratch = {}
 	end

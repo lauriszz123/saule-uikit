@@ -1,0 +1,56 @@
+from init import *
+
+-- A list whose rows are made again when one is chosen, as a file list's
+-- are: a click chooses a row, a double click opens it.
+class Rows extends View
+	static chosen: integer = 0
+	static opened: table<integer> = {}
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		local revision = context.state("revision", 0)
+		local refresh = fn()
+			revision.set(revision.int(0) + 1)
+		end
+		local row = fn(i: integer) -> View
+			local label = "Row " .. i
+			if i == Rows.chosen then
+				label = label .. " (chosen)"
+			end
+			return GestureArea(child: Text(label).padding(4.0), onTapDown: fn()
+				Rows.chosen = i
+				refresh()
+			end, onDoubleTapAt: fn(x: float, y: float)
+				Table.insert(Rows.opened, i)
+			end).accessibility(role: AccessRole.ListItem, label: "Row " .. i)
+		end
+		local stamp = fn(i: integer) -> string
+			return tostring(i == Rows.chosen)
+		end
+		return LazyList(5, 30.0, row, stamp: stamp)
+	end
+end
+
+test "a double click on a row a click makes again is a double click" do
+	Rows.chosen = 0
+	Rows.opened = {}
+	local t = Tester(Rows(), width: 200, height: 200)
+	t.doubleTap("Row 2", AccessRole.ListItem)
+	expect(Rows.opened).toEqual({2})
+	t.close()
+end
+
+test "two clicks far apart, or slow, are two clicks" do
+	Rows.chosen = 0
+	Rows.opened = {}
+	local t = Tester(Rows(), width: 200, height: 200)
+	t.tap("Row 1", AccessRole.ListItem)
+	t.tap("Row 3", AccessRole.ListItem)
+	t.wait(0.5)
+	t.tap("Row 3", AccessRole.ListItem)
+	expect(Rows.opened).toHaveLength(0)
+	t.close()
+end
