@@ -1,0 +1,61 @@
+from init import *
+
+-- A colour well `down` points from the top of a window `high` points tall.
+local fn well(down: float, chosen: table<Color>) -> View
+	return VStack(children: {
+		Spacer().frame(height: down),
+		ColorWell(value: Color(0.5, 0.5, 0.95), onChanged: fn(c: Color)
+			chosen[1] = c
+		end)
+	}).padding(20.0)
+end
+
+describe "The colour popover" do
+	-- As tall as what is in it, and the padding round that.
+	local tall = ColorPopoverBody.height(false) + 2.0 * Space.s3
+
+	test "opens under its well, as tall as what is in it" do
+		local t = Tester(well(0.0, {}), width: 600, height: 700)
+		local w = t.find(nil, AccessRole.ColorWell).frame
+		t.tap(nil, AccessRole.ColorWell)
+		local card = t.find("Colours", AccessRole.Group).frame
+		expect(card.height).toBe(tall)
+		expect(card.y > w.y + w.height).toBeTrue()
+		t.close()
+	end
+
+	test "with no room under its well, stays inside the window, as tall as ever" do
+		local t = Tester(well(380.0, {}), width: 860, height: 580)
+		t.tap(nil, AccessRole.ColorWell)
+		local card = t.find("Colours", AccessRole.Group).frame
+		expect(card.height).toBe(tall)
+		expect(card.y >= 8.0).toBeTrue()
+		expect(card.y + card.height <= 572.0).toBeTrue()
+		t.close()
+	end
+
+	test "says the colour three ways, and takes one typed" do
+		local chosen: table<Color> = {}
+		local t = Tester(well(0.0, chosen), width: 600, height: 700)
+		t.tap(nil, AccessRole.ColorWell)
+		expect(t.has("8080f2", AccessRole.TextField)).toBeTrue()
+		expect(t.has("rgb(128 128 242)", AccessRole.TextField)).toBeTrue()
+		t.tap("8080f2", AccessRole.TextField)
+		t.press("ctrl+a")
+		t.typeText("ff0000")
+		t.press("return")
+		expect(chosen[1]?.r).toBe(1.0)
+		expect(chosen[1]?.g).toBe(0.0)
+		expect(t.has("rgb(255 0 0)", AccessRole.TextField)).toBeTrue()
+		t.press("escape")
+		expect(t.has("Colours", AccessRole.Group)).toBeFalse()
+		t.close()
+	end
+
+	test "looks as it did" do
+		local t = Tester(well(380.0, {}), width: 860, height: 580)
+		t.tap(nil, AccessRole.ColorWell)
+		t.snapshot("colour popover")
+		t.close()
+	end
+end

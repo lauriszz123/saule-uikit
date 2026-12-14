@@ -88,6 +88,17 @@ describe "Boxes" do
 		p.close()
 	end
 
+	test "a child placed from one edge has the room to the other, no more" do
+		local t = Tester(ZStack(children: {
+			Positioned(left: 40.0, top: 30.0, child: VStack(alignment: StackAlignment.Fill, children: {
+				Text("Fills")
+			}).accessibility(role: AccessRole.Group, label: "Fills"))
+		}), width: 200, height: 100)
+		local fills = t.find("Fills", AccessRole.Group).frame
+		expect(fills.y + fills.height).toBe(100.0)
+		t.close()
+	end
+
 	test "an aspect ratio keeps its shape in the room it has" do
 		local t = Tester(Center(child: AspectRatio(ratio: 2.0, child: Text("Wide")).frame(width: 200.0)), width: 300, height: 300)
 		expect(at(t, "Wide").width).toBe(200.0)
