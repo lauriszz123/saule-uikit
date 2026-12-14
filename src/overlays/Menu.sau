@@ -268,7 +268,15 @@ export fn showMenu(
 								-- it does once open, not through a picture
 								-- that came in black on some graphics chips.
 								direct: true,
-								child: Glass.surface(list.padding(MenuRow.inset), Radius.md())
+								-- A click in it that is not on an item it
+								-- can choose (a dimmed one, a line, its
+								-- edge) does nothing, rather than reach
+								-- the backdrop and close it.
+								child: GestureArea(
+									child: Glass.surface(list.padding(MenuRow.inset), Radius.md()),
+									onTap: fn()
+									end
+								)
 							)
 						),
 					}
