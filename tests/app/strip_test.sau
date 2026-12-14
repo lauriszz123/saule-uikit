@@ -1,0 +1,20 @@
+from init import *
+
+describe "The window's strip" do
+	-- A field scrolled up under the strip's grip: the pointer over the
+	-- strip is the strip's, an arrow, not a text cursor, and a press there
+	-- does not reach the field.
+	test "is in front of what scrolls under it, for the pointer too" do
+		local under = TextField(placeholder: "Search").accessibility(role: AccessRole.TextField, label: "Search")
+		local page = ZStack(children: {
+			VStack(alignment: StackAlignment.Fill, children: {under, Spacer()}),
+			Positioned(left: 0.0, top: 0.0, right: 0.0, height: 30.0, child: StripGrip()),
+		})
+		local t = Tester(page, width: 200, height: 100)
+		t.hover("Search", AccessRole.TextField)
+		expect(Cursors.wanted()).toBe("arrow")
+		t.tap("Search", AccessRole.TextField)
+		expect(t.focused() == nil or t.focused()!.semantics.label != "Search").toBeTrue()
+		t.close()
+	end
+end

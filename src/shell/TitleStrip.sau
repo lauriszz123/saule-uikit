@@ -141,6 +141,13 @@ export class StripGrip extends View
 		return constraints.biggest()
 	end
 
+	-- In front of what scrolls up under the strip, for the pointer too: a
+	-- field under it does not show a text cursor or take a press through
+	-- it, as nothing under a Mac's title bar does.
+	fn occludes(el: Element) -> boolean
+		return true
+	end
+
 	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
 		local bag: table = el.data.scratch
 
