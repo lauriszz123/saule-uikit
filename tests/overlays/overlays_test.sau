@@ -1,0 +1,161 @@
+from init import *
+
+class Heard
+	said: table<string> = {}
+	asking: boolean = false
+end
+
+class Host extends View
+	heard: Heard
+	fn init(heard: Heard)
+		self.super(nil)
+		self.heard = heard
+	end
+	fn createState() -> State?
+		return HostState(self.heard)
+	end
+end
+
+class HostState extends State
+	local h: Heard
+	fn init(h: Heard)
+		self.super()
+		self.h = h
+	end
+	fn body(context: BuildContext) -> View
+		local h = self.h
+		local say = fn(what: string)
+			Table.insert(h.said, what)
+		end
+		local items = fn() -> table<MenuItem>
+			return {
+				MenuItem(label: "Copy", onSelected: fn() say("copy") end),
+				MenuItem(label: "Paste", onSelected: fn() say("paste") end, enabled: false),
+				MenuItem.separator(),
+				MenuItem(label: "Delete", onSelected: fn() say("delete") end, destructive: true)
+			}
+		end
+		local layers: table<View> = {
+			VStack(spacing: 8.0, children: {
+				Button(label: "Menu", onPressed: fn()
+					showMenu(context, 20.0, 60.0, items: items())
+				end),
+				Button(label: "Ask", onPressed: fn()
+					self.setState(fn() h.asking = true end)
+				end),
+				Button(label: "Dialog", onPressed: fn()
+					showDialog(context, width: 200.0, content: fn() -> View
+						return Text("In a dialog").padding(20.0)
+					end)
+				end),
+				Button(label: "Toast", onPressed: fn()
+					showToast(context, message: "Moved to Trash", onAction: fn() say("undo") end)
+				end),
+				ContextMenu(Text("Right here").padding(10.0), items),
+				Tooltip(child: Text("Hover me"), message: "A tip", delay: 0.4)
+			}).padding(10.0)
+		}
+		if h.asking then
+			local close = fn(what: string)
+				return fn()
+					say(what)
+					self.setState(fn() h.asking = false end)
+				end
+			end
+			Table.insert(layers, Alert(
+				"Delete “Notes”?",
+				"This can't be undone.",
+				{SheetButton.cancel(close("cancel")), SheetButton("Delete", close("delete"), role: SheetRole.Destructive)},
+				close("cancel")
+			))
+		end
+		return ZStack(children: layers)
+	end
+end
+
+describe "Overlays" do
+	local h: Heard = Heard()
+	local t: Tester? = nil
+
+	before do
+		h = Heard()
+		t = Tester(Host(h), width: 480, height: 400)
+	end
+
+	after do
+		t!.close()
+	end
+
+	test "a menu chooses an item, and not a dimmed one" do
+		t!.tap("Menu", AccessRole.Button)
+		expect(t!.find("Paste", AccessRole.MenuItem).semantics.disabled).toBe(true)
+		t!.tap("Paste", AccessRole.MenuItem)
+		expect(h.said).toEqual({})
+		t!.tap("Copy", AccessRole.MenuItem)
+		expect(h.said).toEqual({"copy"})
+		expect(t!.has("Copy", AccessRole.MenuItem)).toBeFalse()
+	end
+
+	test "a menu closes on Escape and on a click outside it" do
+		t!.tap("Menu", AccessRole.Button)
+		t!.press("escape")
+		expect(t!.has("Copy", AccessRole.MenuItem)).toBeFalse()
+		t!.tap("Menu", AccessRole.Button)
+		t!.tapAt(460.0, 380.0)
+		expect(t!.has("Copy", AccessRole.MenuItem)).toBeFalse()
+		expect(h.said).toEqual({})
+	end
+
+	test "a menu is walked with the arrows and chosen with Return, past what is dimmed" do
+		t!.tap("Menu", AccessRole.Button)
+		t!.press("down")
+		t!.press("down")
+		t!.press("return")
+		expect(h.said).toEqual({"delete"})
+	end
+
+	test "a right click opens the context menu" do
+		t!.tap("Right here", nil, button: 2)
+		t!.tap("Delete", AccessRole.MenuItem)
+		expect(h.said).toEqual({"delete"})
+	end
+
+	test "an alert is all that is read while it is open, and answers" do
+		t!.tap("Ask", AccessRole.Button)
+		expect(t!.has("Menu", AccessRole.Button)).toBeFalse()
+		expect(t!.has("Delete “Notes”?")).toBeTrue()
+		t!.press("escape")
+		expect(h.said).toEqual({"cancel"})
+		t!.tap("Ask", AccessRole.Button)
+		t!.tap("Delete", AccessRole.Button)
+		expect(h.said).toEqual({"cancel", "delete"})
+		expect(t!.has("Delete “Notes”?")).toBeFalse()
+	end
+
+	test "a dialog closes on Escape" do
+		t!.tap("Dialog", AccessRole.Button)
+		expect(t!.has("In a dialog")).toBeTrue()
+		t!.press("escape")
+		expect(t!.has("In a dialog")).toBeFalse()
+	end
+
+	test "a toast offers Undo, and goes by itself" do
+		t!.tap("Toast", AccessRole.Button)
+		expect(t!.has("Moved to Trash")).toBeTrue()
+		t!.tap("Undo", AccessRole.Button)
+		expect(h.said).toEqual({"undo"})
+		expect(t!.has("Moved to Trash")).toBeFalse()
+		t!.tap("Toast", AccessRole.Button)
+		t!.wait(10.0)
+		expect(t!.has("Moved to Trash")).toBeFalse()
+	end
+
+	test "a tooltip shows after a pause over what it is on, and goes with the pointer" do
+		t!.hover("Hover me")
+		expect(t!.has("A tip")).toBeFalse()
+		t!.wait(0.6)
+		expect(t!.has("A tip")).toBeTrue()
+		t!.hover("Menu", AccessRole.Button)
+		expect(t!.has("A tip")).toBeFalse()
+	end
+end

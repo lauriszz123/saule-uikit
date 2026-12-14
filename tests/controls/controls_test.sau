@@ -1,0 +1,169 @@
+from init import *
+
+-- Every control, each with its value kept here.
+class Values
+	pressed: integer = 0
+	wifi: boolean = false
+	agree: boolean = false
+	size: string = "m"
+	level: float = 0.5
+	view: string = "list"
+	fruit: string = ""
+	tab: integer = 1
+end
+
+class Panel extends View
+	values: Values
+	fn init(values: Values)
+		self.super(nil)
+		self.values = values
+	end
+	fn createState() -> State?
+		return PanelState(self.values)
+	end
+end
+
+class PanelState extends State
+	local v: Values
+	fn init(v: Values)
+		self.super()
+		self.v = v
+	end
+	fn body(context: BuildContext) -> View
+		local v = self.v
+		local set = fn(change: Action)
+			self.setState(change)
+		end
+		local radio = fn(value: string, label: string) -> View
+			return Radio(value: value, groupValue: v.size, label: label, onChanged: fn(chosen: string)
+				set(fn() v.size = chosen end)
+			end)
+		end
+		return VStack(alignment: StackAlignment.Leading, spacing: 6.0, children: {
+			HStack(spacing: 6.0, children: {
+				Button(label: "Add", onPressed: fn() set(fn() v.pressed += 1 end) end),
+				Button(label: "Off", onPressed: fn() set(fn() v.pressed += 100 end) end, enabled: false)
+			}),
+			Toggle(value: v.wifi, label: "Wi-Fi", onChanged: fn(on: boolean) set(fn() v.wifi = on end) end),
+			Checkbox(value: v.agree, label: "Agree", onChanged: fn(on: boolean) set(fn() v.agree = on end) end),
+			HStack(spacing: 6.0, children: {radio("s", "Small"), radio("m", "Medium"), radio("l", "Large")}),
+			Slider(value: v.level, step: 0.1, width: 200.0, onChanged: fn(to: float) set(fn() v.level = to end) end),
+			Segmented({"list", "grid"}, {"List", "Grid"}, v.view, fn(to: string) set(fn() v.view = to end) end, label: "View"),
+			Picker(value: v.fruit, options: {"Apple", "Pear", "Plum"}, onChanged: fn(to: string) set(fn() v.fruit = to end) end, width: 140.0),
+			TabBar(tabs: {"One", "Two", "Three"}, index: v.tab, onChanged: fn(to: integer) set(fn() v.tab = to end) end)
+		}).padding(10.0)
+	end
+end
+
+describe "The controls" do
+	local v: Values = Values()
+	local t: Tester? = nil
+
+	before do
+		v = Values()
+		t = Tester(Panel(v), width: 420, height: 400)
+	end
+
+	after do
+		t!.close()
+	end
+
+	test "a button acts on a tap, and on Space and Return once it has the keyboard; a dimmed one does not" do
+		t!.tap("Add", AccessRole.Button)
+		expect(v.pressed).toBe(1)
+		t!.tap("Off", AccessRole.Button)
+		expect(v.pressed).toBe(1)
+		t!.press("tab")
+		t!.press("space")
+		t!.press("return")
+		expect(v.pressed).toBe(3)
+	end
+
+	test "a switch and a checkbox turn on and off" do
+		t!.tap("Wi-Fi", AccessRole.Toggle)
+		expect(v.wifi).toBeTrue()
+		expect(t!.find("Wi-Fi", AccessRole.Toggle).semantics.checked).toBe(true)
+		t!.press("space")
+		expect(v.wifi).toBeFalse()
+		t!.tap("Agree", AccessRole.Checkbox)
+		expect(v.agree).toBeTrue()
+		t!.press("space")
+		expect(v.agree).toBeFalse()
+	end
+
+	test "a radio button chooses, and only one is chosen" do
+		t!.tap("Large", AccessRole.Radio)
+		expect(v.size).toBe("l")
+		expect(t!.find("Large", AccessRole.Radio).semantics.checked).toBe(true)
+		expect(t!.find("Medium", AccessRole.Radio).semantics.checked).toBe(false)
+	end
+
+	test "Tab goes from control to control, Shift-Tab back" do
+		t!.press("tab")
+		expect(t!.focused()!.semantics.label).toBe("Add")
+		t!.press("tab")
+		expect(t!.focused()!.semantics.label).toBe("Wi-Fi")
+		t!.press("tab")
+		expect(t!.focused()!.semantics.label).toBe("Agree")
+		t!.press("shift+tab")
+		expect(t!.focused()!.semantics.label).toBe("Wi-Fi")
+		local focused = 0
+		for node in t!.findAll(nil, nil) do
+			if node.focused then
+				focused += 1
+			end
+		end
+		expect(focused).toBe(1)
+	end
+
+	test "a slider moves by its step with the arrows, to its ends with Home and End" do
+		t!.tap(nil, AccessRole.Slider)
+		local tapped = v.level
+		t!.press("home")
+		expect(v.level).toBe(0.0)
+		t!.press("right")
+		t!.press("right")
+		expect(Math.abs(v.level - 0.2) < 0.0001).toBeTrue()
+		t!.press("left")
+		expect(Math.abs(v.level - 0.1) < 0.0001).toBeTrue()
+		t!.press("end")
+		expect(v.level).toBe(1.0)
+		t!.press("right")
+		expect(v.level).toBe(1.0)
+		expect(t!.find(nil, AccessRole.Slider).semantics.value).toBe("100%")
+	end
+
+	test "a segmented control chooses one" do
+		t!.tap("Grid", AccessRole.Radio)
+		expect(v.view).toBe("grid")
+		expect(t!.find("Grid", AccessRole.Radio).semantics.checked).toBe(true)
+	end
+
+	test "a pop-up button chooses from its menu" do
+		t!.tap(nil, AccessRole.PopUpButton)
+		t!.tap("Pear", AccessRole.MenuItem)
+		expect(v.fruit).toBe("Pear")
+		expect(t!.find(nil, AccessRole.PopUpButton).semantics.value).toBe("Pear")
+		expect(t!.has("Plum", AccessRole.MenuItem)).toBeFalse()
+	end
+
+	test "a pop-up's menu closes on Escape, choosing nothing" do
+		t!.tap(nil, AccessRole.PopUpButton)
+		expect(t!.has("Plum", AccessRole.MenuItem)).toBeTrue()
+		t!.press("escape")
+		expect(t!.has("Plum", AccessRole.MenuItem)).toBeFalse()
+		expect(v.fruit).toBe("")
+	end
+
+	test "tabs are chosen by a tap, and by the arrows" do
+		t!.tap("Three", AccessRole.Tab)
+		expect(v.tab).toBe(3)
+		t!.press("left")
+		expect(v.tab).toBe(2)
+		t!.press("home")
+		expect(v.tab).toBe(1)
+		t!.press("end")
+		expect(v.tab).toBe(3)
+		expect(t!.find("Three", AccessRole.Tab).semantics.selected).toBe(true)
+	end
+end
