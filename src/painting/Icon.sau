@@ -176,7 +176,7 @@ export class Icon extends View
 				TextStyle.castShadow(ink, fn(dx: float, dy: float, colour: Color)
 					colour.apply()
 					Graphics.print(glyph, left + dx, top + dy)
-				end)
+				end, printed: true)
 				tint.apply()
 			end
 
@@ -195,7 +195,7 @@ export class Icon extends View
 			TextStyle.castShadow(ink, fn(dx: float, dy: float, colour: Color)
 				colour.apply()
 				Graphics.print(glyph, px + dx * scale, py + dy * scale)
-			end)
+			end, printed: true)
 			tint.apply()
 		end
 

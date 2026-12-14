@@ -440,8 +440,12 @@ export class TextStyle
 	-- The shadow text has (`shadowed`), under something else drawn in
 	-- `ink`, an icon or a drawn glyph: `drawAt(dx, dy, colour)` draws it
 	-- moved by (`dx`, `dy`) points, in `colour`. Nothing where it has none
-	-- (`shadowFor`). Drawn before the thing itself.
-	static fn castShadow(ink: Color, drawAt: fn(float, float, Color) -> nil) -> nil
+	-- (`shadowFor`). Drawn before the thing itself. `printed` for what is
+	-- printed as a glyph, which Shine puts on whole pixels as it does text:
+	-- moved by whole pixels as text's is (`shadowStep`). A drawn shape is
+	-- smoothed wherever it falls, and keeps the finer offsets, which a
+	-- thin stroke's shadow needs not to look smeared.
+	static fn castShadow(ink: Color, drawAt: fn(float, float, Color) -> nil, printed: boolean = false) -> nil
 		local strength: float = TextStyle.shadowFor(ink)
 
 		if strength <= 0.0 then
@@ -449,11 +453,19 @@ export class TextStyle
 		end
 
 		local rim: Color, under: Color = TextStyle.shadowColours(ink, strength)
-		local step = TextStyle.shadowStep
-		drawAt(step(-0.75), step(0.5), rim)
-		drawAt(step(0.75), step(0.5), rim)
-		drawAt(0.0, step(-0.5), rim)
-		drawAt(0.0, step(1.0), under)
+		if printed then
+			local step = TextStyle.shadowStep
+			drawAt(step(-0.75), step(0.5), rim)
+			drawAt(step(0.75), step(0.5), rim)
+			drawAt(0.0, step(-0.5), rim)
+			drawAt(0.0, step(1.0), under)
+			return
+		end
+
+		drawAt(-0.75, 0.5, rim)
+		drawAt(0.75, 0.5, rim)
+		drawAt(0.0, -0.5, rim)
+		drawAt(0.0, 1.0, under)
 	end
 
 	-- `d` points of a shadow's offset, as whole pixels of the screen: the
