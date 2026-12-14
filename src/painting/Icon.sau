@@ -144,7 +144,7 @@ export class Icon extends View
 			if shaded then
 				TextStyle.castShadow(ink, fn(dx: float, dy: float, colour: Color)
 					IconShapes.draw(codepoint, x + dx, y + dy, el.size.width, el.size.height, self.size, colour)
-				end)
+				end, box: Rect(x, y, el.size.width, el.size.height))
 			end
 
 			IconShapes.draw(codepoint, x, y, el.size.width, el.size.height, self.size, ink)
@@ -176,7 +176,7 @@ export class Icon extends View
 				TextStyle.castShadow(ink, fn(dx: float, dy: float, colour: Color)
 					colour.apply()
 					Graphics.print(glyph, left + dx, top + dy)
-				end, printed: true)
+				end, printed: true, box: Rect(x, y, el.size.width, el.size.height))
 				tint.apply()
 			end
 
@@ -186,18 +186,24 @@ export class Icon extends View
 			return
 		end
 
+		-- Where the glyph goes is worked out as it is drawn: the shadow
+		-- draws it under coordinates of its own (`SoftShadow`).
+		if shaded then
+			TextStyle.castShadow(ink, fn(dx: float, dy: float, colour: Color)
+				colour.apply()
+				local qx: float, qy: float = Graphics.transformPoint(left + dx, top + dy)
+				Graphics.push()
+				Graphics.origin()
+				Graphics.print(glyph, qx, qy)
+				Graphics.pop()
+			end, printed: true, box: Rect(x, y, el.size.width, el.size.height))
+			tint.apply()
+		end
+
 		local px: float, py: float = Graphics.transformPoint(left, top)
 
 		Graphics.push()
 		Graphics.origin()
-
-		if shaded then
-			TextStyle.castShadow(ink, fn(dx: float, dy: float, colour: Color)
-				colour.apply()
-				Graphics.print(glyph, px + dx * scale, py + dy * scale)
-			end, printed: true)
-			tint.apply()
-		end
 
 		Graphics.print(glyph, px, py)
 		Graphics.pop()

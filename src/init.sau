@@ -12,6 +12,7 @@
 export from core.Geometry import *
 export from core.Color import *
 export from core.TextStyle import *
+export from core.SoftShadow import *
 export from core.ThemeData import *
 export from core.Assets import *
 export from core.Tween import *

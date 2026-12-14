@@ -1,0 +1,31 @@
+from init import *
+
+-- What only a graphics chip draws. Run with `SHINE_HEADLESS_GPU=1`; on the
+-- processor (as `saule test` draws by default) there is nothing to test.
+describe "Soft shadow" do
+	-- Over glass, text, an icon and key caps have one blurred shadow of
+	-- their own shape, not the copies drawn where there is no shader.
+	test "is blurred under text, icons and key caps" do
+		local white = Color(1.0, 1.0, 1.0)
+		local rows = VStack(alignment: StackAlignment.Leading, spacing: 6.0) do
+			Text("About This System").font(13.0).foregroundStyle(white)
+			HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+				Text("Lock Screen").font(13.0).foregroundStyle(white)
+				Shortcut({"ctrl", "super", "Q"}, color: white.withAlpha(0.6), size: 11.0)
+			end
+			HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+				Icon(Icons.chevronLeft, size: 14.0, color: white)
+				Text("Force Quit").font(13.0).foregroundStyle(Color(0.72, 0.72, 0.73))
+			end
+		end
+		local glass = Legible(strength: 1.0, child: rows.padding(10.0))
+		local t = Tester(glass.background(Color(0.78, 0.8, 0.83)), width: 220, height: 100)
+		if not SoftShadow.ready() then
+			t.close()
+			return
+		end
+		t.snapshot("soft shadow", tolerance: 24)
+		expect(SoftShadow.problem).toBe("")
+		t.close()
+	end
+end

@@ -2,6 +2,7 @@ from shine import Graphics, Font
 from core.Color import *
 from core.Geometry import *
 from core.Locale import Locale
+from core.SoftShadow import SoftShadow
 
 -- Split on a single-character separator. `String.find` gives the next
 -- occurrence; everything between the cursors is one piece, including empty
@@ -445,11 +446,21 @@ export class TextStyle
 	-- moved by whole pixels as text's is (`shadowStep`). A drawn shape is
 	-- smoothed wherever it falls, and keeps the finer offsets, which a
 	-- thin stroke's shadow needs not to look smeared.
-	static fn castShadow(ink: Color, drawAt: fn(float, float, Color) -> nil, printed: boolean = false) -> nil
+	--
+	-- With `box`, where it is drawn, and a graphics chip: a soft shadow,
+	-- its shape blurred, as text has (`SoftShadow`).
+	static fn castShadow(ink: Color, drawAt: fn(float, float, Color) -> nil, printed: boolean = false, box: Rect? = nil) -> nil
 		local strength: float = TextStyle.shadowFor(ink)
 
 		if strength <= 0.0 then
 			return
+		end
+
+		if box != nil then
+			local b: Rect = box!
+			if SoftShadow.cast(b.x, b.y, b.width, b.height, TextStyle.softColour(ink, strength), drawAt) then
+				return
+			end
 		end
 
 		local rim: Color, under: Color = TextStyle.shadowColours(ink, strength)
@@ -476,8 +487,18 @@ export class TextStyle
 		return (Math.floor(d * scale + 0.5) as float) / scale
 	end
 
+	-- The soft shadow's colour under something drawn in `ink`
+	-- (`SoftShadow`): dark under light ink, as a Mac's over a wallpaper;
+	-- a fainter light glow under dark ink (a light theme's).
+	static fn softColour(ink: Color, strength: float) -> Color
+		if ink.r * 0.3 + ink.g * 0.59 + ink.b * 0.11 < 0.5 then
+			return Color(1.0, 1.0, 1.0, 0.45 * strength * ink.a)
+		end
+		return Color(0.0, 0.0, 0.0, 0.7 * strength * ink.a)
+	end
+
 	-- The faint rim round something drawn in `ink`, and the shadow a point
-	-- under it. Dark ink (a light theme's) has a faint light glow instead.
+	-- under it: where there is no soft shadow (`SoftShadow`). Dark ink (a light theme's) has a faint light glow instead.
 	local static fn shadowColours(ink: Color, strength: float) -> (Color, Color)
 		local shade: float = 0.0
 		local much: float = 1.0
@@ -499,8 +520,22 @@ export class TextStyle
 	-- the nearest whole pixel, so a copy moved by part of one landed under
 	-- the line or a pixel off by turns, and the shadow looked heavier on
 	-- one line than the next.
+	--
+	-- With a graphics chip, the line's own shape blurred, drawn once
+	-- (`SoftShadow`); the copies are where there is none.
 	local fn shadowed(text: string, x: float, y: float, strength: float) -> nil
 		local ink: Color = self.color
+		local size: Size = self.measure(text)
+		local line = fn(dx: float, dy: float, tint: Color)
+			self.color = tint
+			self.plain(text, x + dx, y + dy)
+		end
+		local soft: boolean = SoftShadow.cast(x, y, size.width, size.height, TextStyle.softColour(ink, strength), line)
+		self.color = ink
+		if soft then
+			return
+		end
+
 		local rim: Color, under: Color = TextStyle.shadowColours(ink, strength)
 		local sx: float = x
 		local sy: float = y

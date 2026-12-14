@@ -1,0 +1,217 @@
+from shine import Graphics, Canvas, Shader, Quad
+from core.Color import *
+from core.Geometry import *
+
+-- ============================================================================
+-- SoftShadow
+-- ============================================================================
+
+-- A soft shadow under something drawn over a wallpaper or clear glass
+-- (text, an icon), as a Mac draws one: the thing's own shape, blurred, a
+-- point below it, drawn once.
+--
+-- An effect of uikit's own, written against Shine as `Blur` is: the
+-- thing is drawn into an image of its own (`scratch`, one a window, kept
+-- and grown as needed), in white, and that image is drawn back under
+-- where the thing goes through `soften`, which blurs its shape into the
+-- shadow's colour. The thing itself is drawn after, as ever.
+--
+-- Five reads of the image a pixel, at places worked out once a corner:
+-- small enough for the oldest graphics chips there are (see the notes
+-- with `Graphics.newShader`). Where there is no shader (the processor is
+-- drawing) `cast` says so, and what asked draws a plainer shadow of its
+-- own (`TextStyle.castShadow`).
+export class SoftShadow
+	-- The shader, once asked for; nil where there is none.
+	static local tried: boolean = false
+	static local soften: Shader? = nil
+	-- The window the shader and image were made for (`Display.window`).
+	static local madeFor: integer = 0
+	-- The image things are drawn into, and its size.
+	static local scratch: Canvas? = nil
+	static local wide: integer = 0
+	static local high: integer = 0
+
+	-- Pixels round the thing in the image: room for the blur and the drop.
+	static const margin: integer = 3
+
+	-- Pixels round the thing in the image at `scale`: the margin, grown
+	-- with the blur.
+	static local fn marginAt(scale: float) -> integer
+		return Math.ceil((SoftShadow.margin as float) * Math.max(scale, 1.0))
+	end
+
+	-- How far the diagonal reads are, in points: each falls between
+	-- pixels and reads the four round it, so the five cover a soft three
+	-- by three at a scale of one, and as much of a point at any other.
+	static const reach: float = 0.8
+
+	-- Why there is no soft shadow, when there is none: Shine's words.
+	static problem: string = ""
+
+	-- The shape (the image's alpha), blurred, in the paint colour: the
+	-- pixel itself twice, and the four diagonally out by `reach`.
+	static local fn source() -> string
+		return String.join("\n", {
+			"uniform float reach;",
+			"varying vec2 tapA;",
+			"varying vec2 tapB;",
+			"varying vec2 tapC;",
+			"varying vec2 tapD;",
+			"#ifdef VERTEX",
+			"void vertex(vec2 uv, vec2 pixel) {",
+			"    vec2 by = texel * reach;",
+			"    tapA = uv - by;",
+			"    tapB = uv + by;",
+			"    tapC = uv + vec2(by.x, -by.y);",
+			"    tapD = uv - vec2(by.x, -by.y);",
+			"}",
+			"#endif",
+			"#ifdef PIXEL",
+			"vec4 effect(vec4 colour, sampler2D image, vec2 uv, vec2 pixel) {",
+			"    float round = Texel(image, tapA).a + Texel(image, tapB).a + Texel(image, tapC).a + Texel(image, tapD).a;",
+			"    float a = (Texel(image, uv).a * 2.0 + round) / 6.0 * colour.a;",
+			"    return vec4(colour.rgb * a, a);",
+			"}",
+			"#endif",
+		})
+	end
+
+	-- Whether there is a soft shadow to be had here: asked of Shine once
+	-- a window.
+	static fn ready() -> boolean
+		if SoftShadow.madeFor != Display.window then
+			SoftShadow.madeFor = Display.window
+			SoftShadow.tried = false
+			SoftShadow.soften = nil
+			SoftShadow.scratch = nil
+			SoftShadow.wide = 0
+			SoftShadow.high = 0
+		end
+		if not SoftShadow.tried then
+			SoftShadow.tried = true
+			SoftShadow.soften = Graphics.newShader(SoftShadow.source())
+			if SoftShadow.soften == nil then
+				SoftShadow.problem = Graphics.getShaderProblem()
+			end
+		end
+		return SoftShadow.soften != nil
+	end
+
+	-- The shadow, in `colour`, of what `drawn(dx, dy, tint)` draws inside
+	-- the box (`x`, `y`, `w`, `h`) of the current coordinates: what it
+	-- draws there moved by (`dx`, `dy`) points, in `tint`. `drop` points
+	-- below it. False, with nothing drawn, where there is no soft shadow
+	-- to be had: on the processor, or under a transform that turns or
+	-- stretches one way more than the other.
+	static fn cast(
+		x: float,
+		y: float,
+		w: float,
+		h: float,
+		colour: Color,
+		drawn: fn(float, float, Color) -> nil,
+		drop: float = 1.0
+	) -> boolean
+		if not SoftShadow.ready() then
+			return false
+		end
+		if w <= 0.0 or h <= 0.0 or colour.a <= 0.0 then
+			return true
+		end
+
+		-- How many pixels one point of the box is: the same both ways and
+		-- not turned (the image is laid back pixel for pixel), whatever the
+		-- screen's scale or a zoom round it.
+		local px: float, py: float = Graphics.transformPoint(x, y)
+		local ax: float, ay: float = Graphics.transformPoint(x + 1.0, y)
+		local bx: float, by: float = Graphics.transformPoint(x, y + 1.0)
+		local scale: float = ax - px
+		if scale <= 0.0 or Math.abs(ay - py) > 0.001 or Math.abs(bx - px) > 0.001 or Math.abs(by - py - scale) > 0.001 then
+			return false
+		end
+
+		local target: Canvas? = Graphics.getCanvas()
+		local pushed: boolean = false
+		try
+			-- Where the box's corner falls, a whole pixel of the image: what
+			-- is drawn into it lands on the same pixels as on the screen.
+			local m: integer = SoftShadow.marginAt(scale)
+			local left: integer = Math.floor(px) - m
+			local top: integer = Math.floor(py) - m
+			local cw: integer = Math.ceil(w * scale) + 2 * m + 2
+			local ch: integer = Math.ceil(h * scale) + 2 * m + 2
+			local image: Canvas = SoftShadow.imageFor(cw, ch)
+
+			Graphics.push("all")
+			pushed = true
+			local faded: float = Graphics.getOpacity()
+			Graphics.setOpacity(1.0)
+			Graphics.setScissor()
+			Graphics.setCanvas(image)
+			Graphics.clear(0.0, 0.0, 0.0, 0.0)
+			Graphics.setBlendMode("alpha")
+			-- The current coordinates, moved so that the box's corner is at
+			-- (`px` - `left`, `py` - `top`) of the image.
+			Graphics.origin()
+			Graphics.translate(px - (left as float) - x * scale, py - (top as float) - y * scale)
+			Graphics.scale(scale, scale)
+			drawn(0.0, 0.0, Color(1.0, 1.0, 1.0, 1.0))
+			if target != nil then
+				Graphics.setCanvas(target!)
+			else
+				Graphics.setCanvas()
+			end
+			Graphics.pop()
+			pushed = false
+
+			-- Back under where it goes, a whole pixel or more below.
+			local down: integer = Math.max(Math.floor(drop * scale + 0.5), 0)
+			local soften: Shader = SoftShadow.soften!
+			soften.send("reach", SoftShadow.reach * scale)
+			Graphics.push("all")
+			pushed = true
+			Graphics.setOpacity(faded)
+			Graphics.origin()
+			Graphics.setShader(soften)
+			Graphics.setBlendMode("premultiplied")
+			colour.apply()
+			local part: Quad = Graphics.newQuad(0.0, 0.0, cw as float, ch as float, SoftShadow.wide as float, SoftShadow.high as float)
+			Graphics.drawq(image, part, left as float, (top + down) as float)
+			Graphics.setShader()
+			Graphics.pop()
+			pushed = false
+		catch e: Error
+			-- A chip that took the shader and then not what was asked of it:
+			-- what is being drawn is left as it was found, and the plain
+			-- shadow is drawn from now on.
+			Graphics.setShader()
+			if target != nil then
+				Graphics.setCanvas(target!)
+			else
+				Graphics.setCanvas()
+			end
+			if pushed then
+				Graphics.pop()
+			end
+			SoftShadow.problem = e.message
+			SoftShadow.soften = nil
+			println("SoftShadow: turned off after it failed, shadows are drawn plain from now on — " .. e.message)
+			return false
+		end
+
+		return true
+	end
+
+	-- The image to draw into, at least `w` by `h`: the one kept, or a
+	-- larger one in its place (in sixty-fours, so that it is not made
+	-- again for every line a little longer than the last).
+	static local fn imageFor(w: integer, h: integer) -> Canvas
+		if SoftShadow.scratch == nil or w > SoftShadow.wide or h > SoftShadow.high then
+			SoftShadow.wide = Math.max(SoftShadow.wide, Math.ceil((w as float) / 64.0) * 64)
+			SoftShadow.high = Math.max(SoftShadow.high, Math.ceil((h as float) / 64.0) * 64)
+			SoftShadow.scratch = Graphics.newCanvas(SoftShadow.wide, SoftShadow.high)
+		end
+		return SoftShadow.scratch!
+	end
+end

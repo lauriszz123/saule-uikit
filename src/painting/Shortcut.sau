@@ -125,7 +125,7 @@ export class KeyCap extends View
 		TextStyle.castShadow(rim, fn(dx: float, dy: float, colour: Color)
 			colour.apply()
 			Graphics.rectangle("line", x + 0.5 + dx, y + 0.5 + dy, w - 1.0, h - 1.0, corner)
-		end)
+		end, box: Rect(x, y, w, h))
 		rim.apply()
 		Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, corner)
 
@@ -145,7 +145,7 @@ export class KeyCap extends View
 			TextStyle.castShadow(self.color, fn(dx: float, dy: float, colour: Color)
 				colour.apply()
 				self.symbol(cx + dx, cy + dy, h * 0.62)
-			end)
+			end, box: Rect(x, y, w, h))
 			self.color.apply()
 			self.symbol(cx, cy, h * 0.62)
 		end
