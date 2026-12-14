@@ -130,8 +130,19 @@ export class Icon extends View
 		-- its arrow and a date its chevrons.
 		local codepoint: integer = Icons.facing(self.codepoint)
 
+		local ink: Color = self.color ?? Colors.text
+
+		-- Over glass, the shadow text beside it has (`TextStyle.castShadow`).
+		local shaded: boolean = TextStyle.shadowFor(ink) > 0.0
+
 		if handle == nil then
-			IconShapes.draw(codepoint, x, y, el.size.width, el.size.height, self.size, self.color ?? Colors.text)
+			if shaded then
+				TextStyle.castShadow(ink, fn(dx: float, dy: float, colour: Color)
+					IconShapes.draw(codepoint, x + dx, y + dy, el.size.width, el.size.height, self.size, colour)
+				end)
+			end
+
+			IconShapes.draw(codepoint, x, y, el.size.width, el.size.height, self.size, ink)
 
 			return
 		end
@@ -156,6 +167,14 @@ export class Icon extends View
 		local top: float = y + (el.size.height - height) / 2.0
 
 		if scale == 1.0 then
+			if shaded then
+				TextStyle.castShadow(ink, fn(dx: float, dy: float, colour: Color)
+					colour.apply()
+					Graphics.print(glyph, left + dx, top + dy)
+				end)
+				tint.apply()
+			end
+
 			Graphics.print(glyph, left, top)
 			Graphics.setFont(previous)
 
@@ -166,6 +185,15 @@ export class Icon extends View
 
 		Graphics.push()
 		Graphics.origin()
+
+		if shaded then
+			TextStyle.castShadow(ink, fn(dx: float, dy: float, colour: Color)
+				colour.apply()
+				Graphics.print(glyph, px + dx * scale, py + dy * scale)
+			end)
+			tint.apply()
+		end
+
 		Graphics.print(glyph, px, py)
 		Graphics.pop()
 		Graphics.setFont(previous)

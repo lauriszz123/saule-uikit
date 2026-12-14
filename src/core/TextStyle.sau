@@ -381,14 +381,10 @@ export class TextStyle
 	-- transform reset — `transformPoint` rather than a multiply, so it stays
 	-- correct inside a translated or nested transform too.
 	fn draw(text: string, x: float, y: float) -> nil
-		if TextStyle.shadow > 0.0 then
-			self.shadowed(text, x, y)
-		elseif TextStyle.lightGround and self.color.r * 0.3 + self.color.g * 0.59 + self.color.b * 0.11 > 0.6 then
-			-- Light text on a light fill (a selection, a button in a pale
-			-- accent): the same shadow, so that it reads as on glass.
-			TextStyle.shadow = 1.0
-			self.shadowed(text, x, y)
-			TextStyle.shadow = 0.0
+		local strength: float = TextStyle.shadowFor(self.color)
+
+		if strength > 0.0 then
+			self.shadowed(text, x, y, strength)
 		end
 
 		self.apply()
@@ -415,26 +411,68 @@ export class TextStyle
 	-- it has the shadow all the same (`draw`).
 	static lightGround: boolean = false
 
-	-- A soft shadow under `text`, as text has over a wallpaper on a Mac
-	-- (desktop labels, a clear menu bar): a point down, with a faint rim
-	-- round it, dark enough that white text reads over a bright wallpaper
-	-- seen through clear glass.
-	local fn shadowed(text: string, x: float, y: float) -> nil
-		local strength: float = Math.min(TextStyle.shadow, 1.0)
-		local ink: Color = self.color
-		-- Dark text (a light theme's) has a faint light glow instead.
+	-- How strong a shadow what is drawn in `ink` has where it is painted
+	-- now, 0 for none: over a wallpaper or clear glass (`shadow`), and
+	-- light on a light solid fill (a selection, a button in a pale accent),
+	-- so that it reads as on glass. Text, icons and drawn glyphs all ask
+	-- here, so that they have it or lack it together.
+	static fn shadowFor(ink: Color) -> float
+		if TextStyle.shadow > 0.0 then
+			return Math.min(TextStyle.shadow, 1.0)
+		end
+
+		if TextStyle.lightGround and ink.r * 0.3 + ink.g * 0.59 + ink.b * 0.11 > 0.6 then
+			return 1.0
+		end
+
+		return 0.0
+	end
+
+	-- The shadow text has (`shadowed`), under something else drawn in
+	-- `ink`, an icon or a drawn glyph: `drawAt(dx, dy, colour)` draws it
+	-- moved by (`dx`, `dy`) points, in `colour`. Nothing where it has none
+	-- (`shadowFor`). Drawn before the thing itself.
+	static fn castShadow(ink: Color, drawAt: fn(float, float, Color) -> nil) -> nil
+		local strength: float = TextStyle.shadowFor(ink)
+
+		if strength <= 0.0 then
+			return
+		end
+
+		local rim: Color, under: Color = TextStyle.shadowColours(ink, strength)
+		drawAt(-0.75, 0.5, rim)
+		drawAt(0.75, 0.5, rim)
+		drawAt(0.0, -0.5, rim)
+		drawAt(0.0, 1.0, under)
+	end
+
+	-- The faint rim round something drawn in `ink`, and the shadow a point
+	-- under it. Dark ink (a light theme's) has a faint light glow instead.
+	local static fn shadowColours(ink: Color, strength: float) -> (Color, Color)
 		local shade: float = 0.0
 		local much: float = 1.0
+
 		if ink.r * 0.3 + ink.g * 0.59 + ink.b * 0.11 < 0.5 then
 			shade = 1.0
 			much = 0.6
 		end
 
-		self.color = Color(shade, shade, shade, 0.22 * much * strength * ink.a)
+		return Color(shade, shade, shade, 0.22 * much * strength * ink.a), Color(shade, shade, shade, 0.4 * much * strength * ink.a)
+	end
+
+	-- A soft shadow under `text`, as text has over a wallpaper on a Mac
+	-- (desktop labels, a clear menu bar): a point down, with a faint rim
+	-- round it, dark enough that white text reads over a bright wallpaper
+	-- seen through clear glass.
+	local fn shadowed(text: string, x: float, y: float, strength: float) -> nil
+		local ink: Color = self.color
+		local rim: Color, under: Color = TextStyle.shadowColours(ink, strength)
+
+		self.color = rim
 		self.plain(text, x - 0.75, y + 0.5)
 		self.plain(text, x + 0.75, y + 0.5)
 		self.plain(text, x, y - 0.5)
-		self.color = Color(shade, shade, shade, 0.4 * much * strength * ink.a)
+		self.color = under
 		self.plain(text, x, y + 1.0)
 		self.color = ink
 	end
