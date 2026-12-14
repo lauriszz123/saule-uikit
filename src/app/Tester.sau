@@ -270,11 +270,12 @@ export class Tester
 	end
 
 	-- Turn the wheel over what is labelled `text`: `dy` lines down
-	-- (negative: up), `dx` across.
+	-- (negative: up), `dx` across as the wheel reports it. The wheel
+	-- reports a turn up as positive, so `dy` goes the other way round.
 	fn scroll(text: string?, dy: float, dx: float = 0.0, role: AccessRole? = nil) -> nil
 		local x: float, y: float = self.middle(text, role)
 		self.pointTo(x, y)
-		Headless.scroll(dx, dy)
+		Headless.scroll(dx, -dy)
 		self.settle()
 	end
 
