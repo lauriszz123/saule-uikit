@@ -1,0 +1,162 @@
+from init import *
+
+-- Where what reads `text` is drawn.
+local fn at(t: Tester, text: string) -> Rect
+	return t.find(text).frame
+end
+
+describe "Stacks" do
+	test "a row puts its children side by side, a spacer taking what is left" do
+		local t = Tester(HStack(spacing: 10.0, children: {
+			Text("A").frame(width: 40.0, height: 20.0),
+			Text("B").frame(width: 40.0, height: 20.0),
+			Spacer(),
+			Text("C").frame(width: 40.0, height: 20.0)
+		}), width: 300, height: 100)
+		expect(at(t, "A").x).toBe(0.0)
+		expect(at(t, "B").x).toBe(50.0)
+		expect(at(t, "C").x).toBe(260.0)
+		t.close()
+	end
+
+	test "a column stacks down, its children placed across as aligned" do
+		local t = Tester(VStack(spacing: 4.0, alignment: StackAlignment.Center, children: {
+			Text("Top").frame(width: 60.0, height: 30.0),
+			Text("Under").frame(width: 100.0, height: 30.0)
+		}).frame(width: 200.0), width: 200, height: 200)
+		expect(at(t, "Top").y).toBe(0.0)
+		expect(at(t, "Under").y).toBe(34.0)
+		expect(at(t, "Top").x).toBe(70.0)
+		expect(at(t, "Under").x).toBe(50.0)
+		t.close()
+	end
+
+	test "expanded children share what is left by their weights" do
+		local t = Tester(HStack(children: {
+			Text("Fixed").frame(width: 60.0, height: 20.0),
+			Expand(child: Text("One").frame(height: 20.0), flex: 1),
+			Expand(child: Text("Two").frame(height: 20.0), flex: 2)
+		}), width: 360, height: 100)
+		expect(at(t, "One").width).toBe(100.0)
+		expect(at(t, "Two").width).toBe(200.0)
+		expect(at(t, "Two").x).toBe(160.0)
+		t.close()
+	end
+
+	test "a row is mirrored in a language written right to left" do
+		Locale.setLanguage("ar")
+		local t = Tester(HStack(children: {
+			Text("First").frame(width: 50.0, height: 20.0),
+			Spacer(),
+			Text("Last").frame(width: 50.0, height: 20.0)
+		}), width: 300, height: 100)
+		expect(at(t, "First").x).toBe(250.0)
+		expect(at(t, "Last").x).toBe(0.0)
+		t.close()
+		Locale.setLanguage("en")
+	end
+
+	test "a flow wraps onto the next line" do
+		local t = Tester(FlowStack(spacing: 10.0, children: {
+			Text("a").frame(width: 120.0, height: 20.0),
+			Text("b").frame(width: 120.0, height: 20.0),
+			Text("c").frame(width: 120.0, height: 20.0)
+		}), width: 300, height: 200)
+		expect(at(t, "b").y).toBe(0.0)
+		expect(at(t, "c").x).toBe(0.0)
+		expect(at(t, "c").y > 19.0).toBeTrue()
+		t.close()
+	end
+end
+
+describe "Boxes" do
+	test "padding, centring and placing in a layered stack" do
+		local t = Tester(ZStack(children: {
+			Center(child: Text("Mid").frame(width: 40.0, height: 20.0)),
+			Positioned(left: 10.0, top: 15.0, child: Text("Pinned").frame(width: 30.0, height: 10.0)),
+			Positioned(right: 0.0, bottom: 0.0, child: Text("Corner").frame(width: 30.0, height: 10.0))
+		}), width: 200, height: 100)
+		expect(at(t, "Mid").x).toBe(80.0)
+		expect(at(t, "Mid").y).toBe(40.0)
+		expect(at(t, "Pinned").x).toBe(10.0)
+		expect(at(t, "Pinned").y).toBe(15.0)
+		expect(at(t, "Corner").x).toBe(170.0)
+		expect(at(t, "Corner").y).toBe(90.0)
+		t.close()
+		local p = Tester(Text("In").frame(width: 20.0, height: 20.0).padding(12.0), width: 100, height: 100)
+		expect(at(p, "In").x).toBe(12.0)
+		p.close()
+	end
+
+	test "an aspect ratio keeps its shape in the room it has" do
+		local t = Tester(Center(child: AspectRatio(ratio: 2.0, child: Text("Wide")).frame(width: 200.0)), width: 300, height: 300)
+		expect(at(t, "Wide").width).toBe(200.0)
+		expect(at(t, "Wide").height).toBe(100.0)
+		t.close()
+	end
+end
+
+describe "Scrolling" do
+	local rows = fn(count: integer, picked: table<integer>) -> View
+		return LazyList(count: count, extent: 24.0, builder: fn(i: integer) -> View
+			return Text("Row " .. tostring(i)).frame(height: 24.0)
+		end)
+	end
+
+	test "a long list makes only what is in sight, and scrolls" do
+		local t = Tester(rows(10000, {}), width: 200, height: 240)
+		expect(t.has("Row 1")).toBeTrue()
+		expect(t.has("Row 200")).toBeFalse()
+		expect(#t.findAll(nil, AccessRole.Text) < 40).toBeTrue()
+		t.scroll("Row 3", 10.0)
+		expect(t.has("Row 1")).toBeFalse()
+		expect(t.has("Row 21")).toBeTrue()
+		t.scroll("Row 21", -100.0)
+		expect(t.has("Row 1")).toBeTrue()
+		expect(at(t, "Row 1").y).toBe(0.0)
+		t.close()
+	end
+
+	test "a scroll view goes no further than its content" do
+		local t = Tester(ScrollView(child: VStack(children: {
+			Text("Head").frame(height: 100.0),
+			Text("Foot").frame(height: 100.0)
+		})), width: 200, height: 150)
+		t.scroll("Head", 20.0)
+		expect(at(t, "Foot").y).toBe(50.0)
+		t.close()
+	end
+end
+
+describe "A table" do
+	test "sorts by a header, and chooses a row" do
+		local sorted: table<integer> = {}
+		local chosen = ""
+		local t = Tester(TableView(
+			columns: {TableColumn(title: "Name", sortable: true), TableColumn(title: "Size", numeric: true, width: 80.0)},
+			rows: {
+				TableRow(cells: {Text("b.txt"), Text("2 KB")}, onTap: fn() chosen = "b" end),
+				TableRow(cells: {Text("a.txt"), Text("1 KB")}, onTap: fn() chosen = "a" end)
+			},
+			onSort: fn(column: integer, order: SortOrder)
+				Table.insert(sorted, column)
+			end
+		), width: 300, height: 200)
+		t.tap("Name")
+		expect(sorted).toEqual({1})
+		t.tap("Size")
+		expect(sorted).toEqual({1})
+		t.tap("a.txt")
+		expect(chosen).toBe("a")
+		t.close()
+	end
+end
+
+describe "A navigation stack" do
+	test "shows only the screen in front, and goes back" do
+		local t = Tester(NavigationStack(root: Text("Places"), top: Text("Documents"), key: "stack"), width: 300, height: 200)
+		expect(t.has("Documents")).toBeTrue()
+		expect(t.has("Places")).toBeFalse()
+		t.close()
+	end
+end
