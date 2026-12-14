@@ -118,8 +118,16 @@ export class KeyCap extends View
 
 		Graphics.push("all")
 		Graphics.setLineWidth(1.0)
-		self.color.withAlpha(self.color.a * 0.55).apply()
-		Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, Math.min(h * 0.22, 4.0))
+		local rim: Color = self.color.withAlpha(self.color.a * 0.55)
+		local corner: float = Math.min(h * 0.22, 4.0)
+		-- The cap and a drawn key have the shadow the label has, over
+		-- glass (`TextStyle.castShadow`).
+		TextStyle.castShadow(rim, fn(dx: float, dy: float, colour: Color)
+			colour.apply()
+			Graphics.rectangle("line", x + 0.5 + dx, y + 0.5 + dy, w - 1.0, h - 1.0, corner)
+		end)
+		rim.apply()
+		Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, corner)
 
 		local label: string = KeyCap.label(self.name)
 
@@ -132,8 +140,14 @@ export class KeyCap extends View
 				y + (Math.floor((h - size.height) / 2.0) as float)
 			)
 		else
+			local cx: float = x + w / 2.0
+			local cy: float = y + h / 2.0
+			TextStyle.castShadow(self.color, fn(dx: float, dy: float, colour: Color)
+				colour.apply()
+				self.symbol(cx + dx, cy + dy, h * 0.62)
+			end)
 			self.color.apply()
-			self.symbol(x + w / 2.0, y + h / 2.0, h * 0.62)
+			self.symbol(cx, cy, h * 0.62)
 		end
 
 		Graphics.pop()

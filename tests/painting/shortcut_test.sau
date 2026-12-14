@@ -1,0 +1,18 @@
+from init import *
+
+describe "Key caps" do
+	-- Over glass, as in a menu on it: the cap, its label and a drawn
+	-- key have the shadow the text beside them has, all of them alike.
+	test "have the shadow text has over glass, drawn keys too" do
+		local white = Color(1.0, 1.0, 1.0)
+		local row = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+			Text("Lock Screen").font(13.0).foregroundStyle(white)
+			Shortcut({"super", "L"}, color: white.withAlpha(0.6), size: 11.0)
+			Shortcut({"ctrl", "left"}, color: white.withAlpha(0.6), size: 11.0)
+		end
+		local glass = Legible(strength: 1.0, child: row.padding(10.0))
+		local t = Tester(glass.background(Color(0.85, 0.88, 0.9)), width: 260, height: 40)
+		t.snapshot("key caps over glass")
+		t.close()
+	end
+end
