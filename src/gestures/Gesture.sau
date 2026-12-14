@@ -140,6 +140,13 @@ export class GestureArea extends SingleChildView
 	static local tapX: float = 0.0
 	static local tapY: float = 0.0
 
+	-- No click before the next one: for a new window, whose clicks have
+	-- nothing to do with another's (a test's starts its clock again).
+	static fn forgetClicks() -> nil
+		GestureArea.tapTime = nil
+		GestureArea.tapCount = 0
+	end
+
 	local fn checkDoubleTap(el: Element, x: float, y: float) -> nil
 		local double: PointAction? = self.onDoubleTapAt
 		local triple: PointAction? = self.onTripleTapAt

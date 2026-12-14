@@ -10,6 +10,7 @@ from painting.Paint import *
 from overlays.Manager import *
 from painting.LazyView import *
 from scrolling.ScrollView import *
+from gestures.Gesture import GestureArea
 from shell.TitleStrip import TitleStrip
 from app.Loop import *
 from app.Dispatch import *
@@ -65,6 +66,7 @@ export class AppFrame
 	-- while it runs.
 	fn init(root: View, title: string, background: Color? = nil, backgroundOf: (fn() -> Color)? = nil)
 		Display.window = Display.window + 1
+		GestureArea.forgetClicks()
 		self.owner = BuildOwner()
 		self.focus = self.owner.focus()
 		self.background = background

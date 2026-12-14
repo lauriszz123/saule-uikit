@@ -54,3 +54,15 @@ test "two clicks far apart, or slow, are two clicks" do
 	expect(Rows.opened).toHaveLength(0)
 	t.close()
 end
+
+test "a new window does not take a click for the second of one in the window before" do
+	Rows.chosen = 0
+	Rows.opened = {}
+	local first = Tester(Rows(), width: 200, height: 200)
+	first.tap("Row 2", AccessRole.ListItem)
+	first.close()
+	local second = Tester(Rows(), width: 200, height: 200)
+	second.tap("Row 2", AccessRole.ListItem)
+	second.close()
+	expect(Rows.opened).toEqual({})
+end
