@@ -449,10 +449,19 @@ export class TextStyle
 		end
 
 		local rim: Color, under: Color = TextStyle.shadowColours(ink, strength)
-		drawAt(-0.75, 0.5, rim)
-		drawAt(0.75, 0.5, rim)
-		drawAt(0.0, -0.5, rim)
-		drawAt(0.0, 1.0, under)
+		local step = TextStyle.shadowStep
+		drawAt(step(-0.75), step(0.5), rim)
+		drawAt(step(0.75), step(0.5), rim)
+		drawAt(0.0, step(-0.5), rim)
+		drawAt(0.0, step(1.0), under)
+	end
+
+	-- `d` points of a shadow's offset, as whole pixels of the screen: the
+	-- shadow sits the same under every line, whatever fraction of a pixel
+	-- the line is drawn at.
+	static fn shadowStep(d: float) -> float
+		local scale: float = Display.scale()
+		return (Math.floor(d * scale + 0.5) as float) / scale
 	end
 
 	-- The faint rim round something drawn in `ink`, and the shadow a point
@@ -473,16 +482,24 @@ export class TextStyle
 	-- (desktop labels, a clear menu bar): a point down, with a faint rim
 	-- round it, dark enough that white text reads over a bright wallpaper
 	-- seen through clear glass.
+	--
+	-- Moved by whole pixels (`shadowStep`): Shine puts a line of text on
+	-- the nearest whole pixel, so a copy moved by part of one landed under
+	-- the line or a pixel off by turns, and the shadow looked heavier on
+	-- one line than the next.
 	local fn shadowed(text: string, x: float, y: float, strength: float) -> nil
 		local ink: Color = self.color
 		local rim: Color, under: Color = TextStyle.shadowColours(ink, strength)
+		local sx: float = x
+		local sy: float = y
+		local step = TextStyle.shadowStep
 
 		self.color = rim
-		self.plain(text, x - 0.75, y + 0.5)
-		self.plain(text, x + 0.75, y + 0.5)
-		self.plain(text, x, y - 0.5)
+		self.plain(text, sx + step(-0.75), sy + step(0.5))
+		self.plain(text, sx + step(0.75), sy + step(0.5))
+		self.plain(text, sx, sy + step(-0.5))
 		self.color = under
-		self.plain(text, x, y + 1.0)
+		self.plain(text, sx, sy + step(1.0))
 		self.color = ink
 	end
 

@@ -1,0 +1,19 @@
+from init import *
+
+describe "Text over glass" do
+	-- Lines a fraction of a pixel apart in where they fall: each has the
+	-- same shadow, none heavier than the next.
+	test "has the same shadow on every line" do
+		local white = Color(1.0, 1.0, 1.0)
+		local lines: table<View> = {}
+		for i = 0, 4 do
+			Table.insert(lines, Spacer().frame(height: 2.0 + 0.25 * (i as float)))
+			Table.insert(lines, Text("Sleep").font(13.0).foregroundStyle(white))
+		end
+		local list = VStack(alignment: StackAlignment.Leading, spacing: 0.0, children: lines)
+		local glass = Legible(strength: 1.0, child: list.padding(8.0))
+		local t = Tester(glass.background(Color(0.6, 0.62, 0.64)), width: 80, height: 130)
+		t.snapshot("shadow on every line")
+		t.close()
+	end
+end
