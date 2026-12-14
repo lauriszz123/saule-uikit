@@ -1,0 +1,47 @@
+from init import *
+
+-- A count that goes up every frame while it runs, as a stopwatch does.
+class Ticker extends View
+	static frames: integer = 0
+	static running: boolean = false
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if Ticker.running then
+			Ticker.frames += 1
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		return GestureArea(child: Text("Run").padding(20.0), onTap: fn()
+			Ticker.running = true
+		end).accessibility(role: AccessRole.Button, label: "Run")
+	end
+end
+
+test "a window that keeps drawing fails to settle, unless it is meant to" do
+	Ticker.running = false
+	local t = Tester(Ticker(), width: 200, height: 100)
+	expect(fn()
+		t.tap("Run", AccessRole.Button)
+	end).toThrow("animates without end")
+	t.close()
+end
+
+test "a moving window lets half a second pass at each step" do
+	Ticker.running = false
+	Ticker.frames = 0
+	local t = Tester(Ticker(), width: 200, height: 100)
+	t.moving = true
+	t.tap("Run", AccessRole.Button)
+	expect(Ticker.frames).toBeGreaterThan(20)
+	t.close()
+end

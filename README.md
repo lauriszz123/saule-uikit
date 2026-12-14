@@ -1410,6 +1410,7 @@ when there is none, or more than one, and shows the tree as it was.
 | `typeText(text)` | Typed a key at a time, as a keyboard types: each key down and up (Shift held for a capital or `*`, on a US layout), and the character as text |
 | `press(keys)` | `"return"`, `"tab"`, `"cmd+a"`, `"ctrl+shift+s"` |
 | `pump(frames?)`, `wait(seconds)`, `settle()` | Frames of the app; time passing; frames until nothing moves |
+| `moving = true` | For a window meant to keep drawing (a stopwatch running): each step lets half a second pass in place of waiting for it to rest |
 | `snapshot(name, tolerance?)` | The window against `tests/snapshots/<name>.png` |
 | `close()` | Closes the window |
 

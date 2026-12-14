@@ -42,6 +42,11 @@ export class Tester
 	static frameTime: float = 1.0 / 60.0
 	static settleLimit: float = 10.0
 
+	-- Set where the window is meant to keep drawing: a stopwatch running,
+	-- a video playing. Each step then lets half a second pass, time for a
+	-- transition to end, in place of waiting for a rest that never comes.
+	moving: boolean = false
+
 	fn init(root: View, width: integer = 800, height: integer = 600, title: string = "Test")
 		Window.create(width, height, title, true)
 		Keyboard.setKeyRepeat(false)
@@ -81,8 +86,13 @@ export class Tester
 
 	-- Frames until the app is at rest: nothing animating, nothing left to
 	-- build or paint. An app that is never at rest (an endless animation)
-	-- fails the test after `Tester.settleLimit` seconds of its time.
+	-- fails the test after `Tester.settleLimit` seconds of its time, unless
+	-- it is meant to be (`moving`).
 	fn settle() -> nil
+		if self.moving then
+			self.wait(0.5)
+			return
+		end
 		local spent: float = 0.0
 		self.pump()
 		while not self.frame.resting() do
