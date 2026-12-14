@@ -419,6 +419,12 @@ export class Display
 	-- by `runApp` from the window's focus.
 	static active: boolean = true
 
+	-- Which window is open, counted up each time one is (`AppFrame`). The
+	-- fonts, images and shaders made for one window are not the next one's:
+	-- what keeps them (`TextStyle`, `IconFont`, `Images`, `Blur`) makes them
+	-- again when this has changed.
+	static window: integer = 0
+
 	static fn scale() -> float
 		return Display.factor
 	end

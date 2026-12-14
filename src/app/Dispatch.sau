@@ -1,0 +1,169 @@
+from shine import Keyboard, Mouse
+from core.Geometry import *
+from core.Events import *
+from core.Input import *
+from framework.Framework import *
+from scrolling.ScrollView import *
+from framework.Diagnostics import *
+from app.Loop import *
+
+-- ============================================================================
+-- Routing events
+-- ============================================================================
+--
+-- What a frame (`AppFrame`) does with each event the window reports.
+
+-- Route one event into the tree.
+--
+-- Pointer motion is deliberately absent: the frame loop resolves hover once per
+-- frame from the latest position, because a view wants to know where the
+-- pointer ended up, not every step it took getting there.
+--
+-- Tab is handled last, and only if nothing claimed it: a view that wants
+-- literal tabs just returns true from `handleKey`.
+-- Is Command (macOS) / Windows / Super held?
+--
+-- Polled rather than taken off the event: the engine's key events carry shift,
+-- ctrl and alt only, so this is the one modifier that has to be read at level.
+local fn metaDown() -> boolean
+	return Keyboard.isAnyDown({"lgui", "rgui"})
+end
+
+-- Whether `events` are the pointer moving and nothing else (none at all
+-- counts).
+export fn onlyMoves(events: table<Event>) -> boolean
+	for event: Event in events do
+		match event
+			case Event.MouseMoved(_, _, _, _) then nil
+			case _ then return false
+		end
+	end
+
+	return true
+end
+
+-- The pointer's events among `events`, told to `watch` (see
+-- `AppLoop.pointerWatch`).
+export fn watchPointer(events: table<Event>, watch: fn(string, float, float, float) -> nil) -> nil
+	for event: Event in events do
+		match event
+			case Event.MousePressed(x, y, _) then watch("down", x, y, 0.0)
+			case Event.MouseMoved(x, y, _, _) then watch("move", x, y, 0.0)
+			case Event.MouseReleased(x, y, _) then watch("up", x, y, 0.0)
+			case Event.Zoomed(scale, x, y) then watch("zoom", x, y, scale)
+			case _ then nil
+		end
+	end
+end
+
+export fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
+	match event
+		case Event.MousePressed(x, y, button) then
+			local before: Element? = focus.focusedElement()
+			local at: float = Display.toLogical(x)
+			local down: float = Display.toLogical(y)
+
+			root.dispatch(PointerEvent(PointerKind.Down, at, down, 0.0, 0.0, button), 0.0, 0.0)
+			focus.pressedAt(at, down, before)
+
+		case Event.MouseReleased(x, y, button) then root.dispatch(
+			PointerEvent(PointerKind.Up, Display.toLogical(x), Display.toLogical(y), 0.0, 0.0, button),
+			0.0,
+			0.0
+		)
+
+		case Event.Zoomed(scale, x, y) then root.dispatch(
+			PointerEvent(PointerKind.Zoom, Display.toLogical(x), Display.toLogical(y), scale, 0.0),
+			0.0,
+			0.0
+		)
+
+		case Event.WheelMoved(dx, dy) then
+
+			-- The wheel carries no position of its own, so it is routed to
+			-- whatever is under the pointer right now — which is what makes
+			-- nested scroll views work.
+			local rawX: float, rawY: float = Mouse.getPos()
+
+			root.dispatch(
+				PointerEvent(PointerKind.Scroll, Display.toLogical(rawX), Display.toLogical(rawY), dx, dy),
+				0.0,
+				0.0
+			)
+
+		case Event.KeyPressed(key, shift, ctrl, alt) then
+			local handled: boolean = focus.dispatchKey(
+				root,
+				KeyEvent(KeyEventKind.Down, key, "", shift, ctrl, alt, metaDown())
+			)
+
+			-- Tab moves to the next control and Shift+Tab back; an arrow
+			-- nothing took (a list, a field, a slider) does the same, so
+			-- the arrows walk a sidebar or a column of controls. Either
+			-- shows the focus rings (`KeyboardMode`).
+			local towards: integer = 0
+			if not handled and key == "tab" then
+				towards = 1
+				if shift then
+					towards = -1
+				end
+			elseif not handled and not ctrl and not alt and (key == "down" or key == "right") then
+				towards = 1
+			elseif not handled and not ctrl and not alt and (key == "up" or key == "left") then
+				towards = -1
+			end
+			if towards != 0 then
+				if not KeyboardMode.on then
+					KeyboardMode.on = true
+					Repaint.request()
+				end
+				if towards < 0 then
+					focus.focusPrevious()
+				else
+					focus.focusNext()
+				end
+
+				-- Moved to something scrolled out of sight: brought into it.
+				local moved: Element? = focus.focusedElement()
+				if moved != nil then
+					ScrollView.reveal(moved!)
+				end
+			end
+
+		case Event.KeyReleased(key, shift, ctrl, alt) then focus.dispatchKey(
+			root,
+			KeyEvent(KeyEventKind.Up, key, "", shift, ctrl, alt, metaDown())
+		)
+
+		-- Typed text is separate from key presses: it is already modifier- and
+		-- layout-corrected, and one keypress can produce several characters.
+		-- The event carries no modifiers of its own, so they are read at level
+		-- — which is what a handler wants anyway ("was ctrl held as I typed").
+		case Event.TextInput(typed) then focus.dispatchKey(
+			root,
+			KeyEvent(
+				KeyEventKind.Text,
+				"",
+				typed,
+				Keyboard.isAnyDown({"lshift", "rshift"}),
+				Keyboard.isAnyDown({"lctrl", "rctrl"}),
+				Keyboard.isAnyDown({"lalt", "ralt"}),
+				metaDown()
+			)
+		)
+
+
+		-- Asked to close, with the app deciding (`App.onCloseRequest`).
+		case Event.CloseRequested then AppLoop.closeRequested()
+
+		-- The window come to the front or gone behind another: carets shown
+		-- or taken away (`Display.active`), so drawn again.
+		case Event.FocusChanged(focused) then
+			if focused != Display.active then
+				Display.active = focused
+				Repaint.changedEverywhere()
+			end
+
+		case _ then nil
+	end
+end

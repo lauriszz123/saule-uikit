@@ -1,0 +1,359 @@
+from shine import Graphics, Headless, Keyboard, Window
+from core.Geometry import *
+from core.Semantics import *
+from framework.Framework import *
+from framework.Accessibility import *
+from app.Loop import *
+from app.Frame import *
+
+-- ============================================================================
+-- Testing an app
+-- ============================================================================
+--
+-- `Tester` puts a view in a window and does to it what a person would: finds
+-- what is on screen as a screen reader reads it (`Accessibility`), clicks,
+-- drags, scrolls, types and presses keys, lets time pass, and compares what
+-- is drawn with a picture kept beside the tests.
+--
+--     test "adding a city lists it" do
+--         local t: Tester = Tester(Places(Mock.of(Forecasts)))
+--         t.tap("Add City")
+--         t.typeText("Riga")
+--         t.press("return")
+--         expect(t.has("Riga", AccessRole.Button)).toBeTrue()
+--         t.snapshot("places-with-riga")
+--     end
+--
+-- Under `saule test` the window has no screen (Shine's `Headless`): it is
+-- drawn at scale 1 and the same on every machine, and its clock stands still
+-- between steps, so an animation is exactly as far along as the test made it.
+-- Each step is one frame of the app's own loop (`AppFrame`), a sixtieth of
+-- a second long.
+--
+-- What is looked for is matched by its label, its value or its hint (a
+-- field's placeholder) as a screen reader says them, and, where given, its
+-- role. Something not found, or found more
+-- than once where one is meant, fails the test with the tree as it was.
+export class Tester
+	frame: AppFrame
+
+	-- Frames of `1 / 60` s; and how long `settle` lets an app take to come to
+	-- rest before failing.
+	static frameTime: float = 1.0 / 60.0
+	static settleLimit: float = 10.0
+
+	fn init(root: View, width: integer = 800, height: integer = 600, title: string = "Test")
+		Window.create(width, height, title, true)
+		Keyboard.setKeyRepeat(false)
+		Keyboard.setTextInput(false)
+		self.frame = AppFrame(root, title)
+		self.settle()
+	end
+
+	-- The window closed. A test that makes several `Tester`s need not: each
+	-- new one opens the window again.
+	fn close() -> nil
+		if Window.isOpen() then
+			Window.close()
+		end
+	end
+
+	-- --------------------------------------------------------------------
+	-- Time
+	-- --------------------------------------------------------------------
+
+	-- `frames` frames of the app, each a frame's time later.
+	fn pump(frames: integer = 1) -> nil
+		local i: integer = 0
+		while i < frames do
+			if Headless.isOn() then
+				Headless.advance(Tester.frameTime)
+			end
+			self.frame.step()
+			i = i + 1
+		end
+	end
+
+	-- `seconds` of the app's time, a frame at a time.
+	fn wait(seconds: float) -> nil
+		self.pump(Math.max(1, Math.ceil(seconds / Tester.frameTime) ?? 1))
+	end
+
+	-- Frames until the app is at rest: nothing animating, nothing left to
+	-- build or paint. An app that is never at rest (an endless animation)
+	-- fails the test after `Tester.settleLimit` seconds of its time.
+	fn settle() -> nil
+		local spent: float = 0.0
+		self.pump()
+		while not self.frame.resting() do
+			if spent > Tester.settleLimit then
+				throw Error(String.format("the app was still busy after %.1f s of its time: something animates without end", Tester.settleLimit))
+			end
+			self.pump()
+			spent = spent + Tester.frameTime
+		end
+	end
+
+	-- --------------------------------------------------------------------
+	-- Finding
+	-- --------------------------------------------------------------------
+
+	-- What a screen reader would find in the window now.
+	fn tree() -> AccessNode
+		return Accessibility.tree(self.frame.rootElement)
+	end
+
+	-- The tree written out, one thing a line, as a screen reader says it.
+	fn describe() -> string
+		return Accessibility.describe(self.tree())
+	end
+
+	-- Everything labelled `text` (or holding it as its value, or as its
+	-- hint: a field's placeholder), of `role` where given; with no text,
+	-- everything of that role.
+	fn findAll(text: string? = nil, role: AccessRole? = nil) -> table<AccessNode>
+		local found: table<AccessNode> = {}
+		Tester.collect(self.tree(), text, role, found)
+		return found
+	end
+
+	-- The one thing labelled `text`, of `role` where given.
+	fn find(text: string? = nil, role: AccessRole? = nil) -> AccessNode
+		local found: table<AccessNode> = self.findAll(text, role)
+		if #found == 1 then
+			return found[1]!
+		end
+
+		local what: string = Tester.sought(text, role)
+		if #found == 0 then
+			throw Error("no " .. what .. " in the window:\n" .. self.describe())
+		end
+		throw Error(String.format("%d of %s in the window, where one was meant:\n%s", #found, what, self.describe()))
+	end
+
+	-- Whether anything labelled `text` (of `role`) is in the window.
+	fn has(text: string? = nil, role: AccessRole? = nil) -> boolean
+		return #self.findAll(text, role) > 0
+	end
+
+	-- The thing that has the keyboard, if anything does.
+	fn focused() -> AccessNode?
+		return Tester.focusIn(self.tree())
+	end
+
+	static local fn matches(node: AccessNode, text: string?, role: AccessRole?) -> boolean
+		if role != nil and node.semantics.role != role! then
+			return false
+		end
+		if text == nil then
+			return true
+		end
+		local said: Semantics = node.semantics
+		return said.label == text! or said.value == text! or said.hint == text!
+	end
+
+	static local fn collect(node: AccessNode, text: string?, role: AccessRole?, into: table<AccessNode>) -> nil
+		if node.semantics.role != AccessRole.Window and Tester.matches(node, text, role) then
+			Table.insert(into, node)
+		end
+		for child: AccessNode in node.children do
+			Tester.collect(child, text, role, into)
+		end
+	end
+
+	static local fn focusIn(node: AccessNode) -> AccessNode?
+		if node.focused then
+			return node
+		end
+		for child: AccessNode in node.children do
+			local found: AccessNode? = Tester.focusIn(child)
+			if found != nil then
+				return found
+			end
+		end
+		return nil
+	end
+
+	static local fn sought(text: string?, role: AccessRole?) -> string
+		local parts: table<string> = {}
+		if role != nil then
+			local word: string = role!.word()
+			if word == "" then
+				word = tostring(role!)
+			end
+			Table.insert(parts, word)
+		end
+		if text != nil then
+			Table.insert(parts, "\"" .. text! .. "\"")
+		end
+		if #parts == 0 then
+			return "anything"
+		end
+		return Table.concat(parts, " ")
+	end
+
+	-- --------------------------------------------------------------------
+	-- Doing
+	-- --------------------------------------------------------------------
+	--
+	-- Each takes what to act on as `find` does, and each `...At` the point
+	-- in the window, in the app's own units. Each lets the app settle after.
+
+	-- Click the middle of what is labelled `text`.
+	fn tap(text: string, role: AccessRole? = nil, button: integer = 1) -> nil
+		local x: float, y: float = self.middle(text, role)
+		self.tapAt(x, y, button)
+	end
+
+	fn tapAt(x: float, y: float, button: integer = 1) -> nil
+		self.pointTo(x, y)
+		Headless.pressMouse(button)
+		self.pump()
+		Headless.releaseMouse(button)
+		self.settle()
+	end
+
+	-- Click twice, quickly.
+	fn doubleTap(text: string, role: AccessRole? = nil) -> nil
+		local x: float, y: float = self.middle(text, role)
+		self.pointTo(x, y)
+		Headless.pressMouse(1)
+		self.pump()
+		Headless.releaseMouse(1)
+		self.pump()
+		Headless.pressMouse(1)
+		self.pump()
+		Headless.releaseMouse(1)
+		self.settle()
+	end
+
+	-- Press and hold, `seconds` long, then let go.
+	fn longPress(text: string, role: AccessRole? = nil, seconds: float = 0.8) -> nil
+		local x: float, y: float = self.middle(text, role)
+		self.pointTo(x, y)
+		Headless.pressMouse(1)
+		self.wait(seconds)
+		Headless.releaseMouse(1)
+		self.settle()
+	end
+
+	-- Press on what is labelled `text`, move `dx`, `dy` in `steps` steps,
+	-- and let go.
+	fn drag(text: string, dx: float, dy: float, role: AccessRole? = nil, steps: integer = 10) -> nil
+		local x: float, y: float = self.middle(text, role)
+		self.dragAt(x, y, dx, dy, steps)
+	end
+
+	fn dragAt(x: float, y: float, dx: float, dy: float, steps: integer = 10) -> nil
+		self.pointTo(x, y)
+		Headless.pressMouse(1)
+		self.pump()
+		local i: integer = 1
+		while i <= steps do
+			local part: float = (i as float) / (steps as float)
+			self.moveTo(x + dx * part, y + dy * part)
+			self.pump()
+			i = i + 1
+		end
+		Headless.releaseMouse(1)
+		self.settle()
+	end
+
+	-- Turn the wheel over what is labelled `text`: `dy` lines down
+	-- (negative: up), `dx` across.
+	fn scroll(text: string, dy: float, dx: float = 0.0, role: AccessRole? = nil) -> nil
+		local x: float, y: float = self.middle(text, role)
+		self.pointTo(x, y)
+		Headless.scroll(dx, dy)
+		self.settle()
+	end
+
+	-- Rest the pointer over what is labelled `text`.
+	fn hover(text: string, role: AccessRole? = nil) -> nil
+		local x: float, y: float = self.middle(text, role)
+		self.pointTo(x, y)
+		self.settle()
+	end
+
+	-- Type `text` into what has the keyboard.
+	fn typeText(text: string) -> nil
+		Keyboard.typeText(text)
+		self.settle()
+	end
+
+	-- Press keys, as `Shortcut` names them: "return", "tab", "backspace",
+	-- or with modifiers first, "cmd+a", "ctrl+shift+s". Keys alone go
+	-- through the window as a key pressed there does, Tab moving the focus;
+	-- with modifiers, to what has the keyboard (`AppLoop.press`).
+	fn press(keys: string) -> nil
+		local names: table<string> = String.split(keys, "+")
+		if #names == 1 then
+			Keyboard.pressKey(names[1]!)
+		else
+			AppLoop.press(names)
+		end
+		self.settle()
+	end
+
+	-- The middle of what is labelled `text`, in the app's units.
+	fn middle(text: string, role: AccessRole? = nil) -> (float, float)
+		local frame: Rect = self.find(text, role).frame
+		return frame.x + frame.width / 2.0, frame.y + frame.height / 2.0
+	end
+
+	local fn moveTo(x: float, y: float) -> nil
+		Headless.moveMouse(Display.toPhysical(x), Display.toPhysical(y))
+	end
+
+	-- The pointer moved to (`x`, `y`), and a frame for the app to see it
+	-- there before anything is pressed: what is under it is hovered first,
+	-- as with a real mouse.
+	local fn pointTo(x: float, y: float) -> nil
+		self.moveTo(x, y)
+		self.pump()
+	end
+
+	-- --------------------------------------------------------------------
+	-- Pictures
+	-- --------------------------------------------------------------------
+
+	-- Compare the window with the picture kept as `tests/snapshots/<name>.png`.
+	--
+	-- The first time, or under `saule test --update-snapshots`, what is drawn
+	-- now becomes that picture, and the test passes. Otherwise a window that
+	-- differs in more than `tolerance` (0 to 255, in any channel) in any
+	-- pixel fails the test, leaving what was drawn beside the picture as
+	-- `<name>.actual.png`, and where they differ as `<name>.diff.png`.
+	fn snapshot(name: string, tolerance: integer = 0) -> nil
+		self.settle()
+		local root: string = Os.getenv("SAULE_TEST_ROOT") ?? "."
+		local folder: string = root .. "/tests/snapshots"
+		Os.mkdir(folder, true)
+
+		local kept: string = folder .. "/" .. name .. ".png"
+		local actual: string = folder .. "/" .. name .. ".actual.png"
+		local diff: string = folder .. "/" .. name .. ".diff.png"
+		Os.remove(diff)
+		Graphics.captureScreenshot(actual)
+
+		if not Os.exists(kept) or Os.getenv("SAULE_UPDATE_SNAPSHOTS") == "1" then
+			Os.remove(kept)
+			Os.rename(actual, kept)
+			return
+		end
+
+		local differing: integer = Graphics.compareImages(kept, actual, diff, tolerance)
+		if differing == 0 then
+			Os.remove(actual)
+			return
+		end
+
+		throw Error(String.format(
+			"the window differs from snapshot \"%s\" in %d pixels: what was drawn is tests/snapshots/%s.actual.png, where they differ %s.diff.png; `saule test --update-snapshots` takes it as drawn now",
+			name,
+			differing,
+			name,
+			name
+		))
+	end
+end

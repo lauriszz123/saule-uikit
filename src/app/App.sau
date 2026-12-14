@@ -4,6 +4,7 @@ from core.Color import *
 from core.Callbacks import *
 from framework.Framework import *
 from app.Runtime import *
+from app.Loop import *
 from layout.Boxes import *
 
 -- ============================================================================

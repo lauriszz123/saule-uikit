@@ -1,0 +1,461 @@
+from shine import Graphics, Keyboard, Mouse, Window, Timer
+from core.Geometry import *
+from core.Color import *
+from core.Events import *
+from core.Input import *
+from framework.Framework import *
+from framework.Diagnostics import *
+from framework.Accessibility import *
+from painting.Paint import *
+from overlays.Manager import *
+from painting.LazyView import *
+from scrolling.ScrollView import *
+from shell.TitleStrip import TitleStrip
+from app.Loop import *
+from app.Dispatch import *
+from shell.Shell import StripHost
+from shell.WindowGlass import WindowGlass
+
+-- ============================================================================
+-- One frame of the loop
+-- ============================================================================
+--
+-- `AppFrame` holds a tree in the window and moves it on one frame at a time
+-- (`step`): what `runApp` does until the window closes, and what a test
+-- (`Tester`) does once for each thing it does to the app.
+
+-- A tree in the window, moved on a frame at a time.
+--
+-- One frame is: tick animations, flush pending rebuilds, lay the tree out
+-- against the window size, refresh focus, route the mouse and the keyboard,
+-- flush again (a handler may have called `setState`), then paint.
+export class AppFrame
+	owner: BuildOwner
+	focus: FocusManager
+	-- The tree's root: `root` under the overlay host and the title strip.
+	rootElement: Element
+
+	local background: Color?
+	local backgroundOf: (fn() -> Color)?
+	local clear: Color
+
+	-- Repainting is the expensive half of a frame, and most frames change
+	-- nothing: the pointer sits still, no animation is running, and the tree
+	-- would be redrawn pixel for pixel identically. `needsPaint` gates that
+	-- work. It starts true so the first frame always draws.
+	local needsPaint: boolean = true
+	-- The insets laid out within last (`Window.getInsets`): changed, the
+	-- whole window is drawn again, as after a resize.
+	local insetsWere: string = ""
+	-- The scale the last frame was laid out and drawn at.
+	local scaleWas: float = 1.0
+	-- How many frames in a row had no event, rebuilt nothing and painted
+	-- nothing. After a few of them the loop waits for input instead of
+	-- going round at the screen's rate: see the end of the frame.
+	local quiet: integer = 0
+	-- Where the accessibility tree is kept for checking, if anywhere
+	-- (`Accessibility.writeOut`), and when it was last written: twice a
+	-- second at most, after a frame that built something.
+	local accessible: boolean = false
+	local accessAt: float = 0.0
+
+	-- `root` in the open window, titled `title`. `backgroundOf`, where
+	-- given, is asked again whenever everything is built anew
+	-- (`AppLoop.watch`): a colour the app keeps itself, that can change
+	-- while it runs.
+	fn init(root: View, title: string, background: Color? = nil, backgroundOf: (fn() -> Color)? = nil)
+		Display.window = Display.window + 1
+		self.owner = BuildOwner()
+		self.focus = self.owner.focus()
+		self.background = background
+		self.backgroundOf = backgroundOf
+
+		-- The window's top strip, where the display server leaves it to the
+		-- app (`TitleStrip`): asked for, and followed once a frame.
+		TitleStrip.title = title
+		AppLoop.watch(TitleStrip.changed)
+
+		-- Everything runs under the overlay host, so a dialog opened from
+		-- anywhere in the tree has somewhere to go.
+		self.rootElement = self.owner.attachRoot(OverlayHost(StripHost(root), self.owner.overlay()))
+		self.clear = self.fill()
+		self.scaleWas = Display.scale()
+
+		AppLoop.reset()
+
+		if AppLoop.partial then
+			Repaint.listening = true
+		end
+
+		AppLoop.traceFromEnv(title)
+
+		-- `SAULE_IDLE_WAIT`, in seconds, in place of `AppLoop.idleWait`: 0 to
+		-- have the loop go round at the screen's rate whatever happens, for
+		-- telling whether a fault is the waiting's.
+		local asked: float? = (Os.getenv("SAULE_IDLE_WAIT") ?? "") as float?
+
+		if asked != nil and asked! >= 0.0 then
+			AppLoop.idleWait = asked!
+		end
+
+		self.accessible = (Os.getenv("SAULE_ACCESSIBILITY") ?? "") != ""
+	end
+
+	local fn fill() -> Color
+		local of: (fn() -> Color)? = self.backgroundOf
+		if of != nil then
+			return of!()
+		end
+
+		return self.background ?? Colors.surface
+	end
+
+	-- Whether the last two frames had nothing to do: no events came, and
+	-- nothing was built, animated or painted.
+	fn resting() -> boolean
+		return self.quiet >= 2
+	end
+
+	-- One frame. False when the app has ended: the window closed, or
+	-- `AppLoop.quit` asked.
+	fn step() -> boolean
+		if not Window.isOpen() or AppLoop.quitting() then
+			return false
+		end
+
+		-- Timed for `AppLoop.frameWatch` only when there is one.
+		local timing: boolean = AppLoop.frameWatch != nil
+		local times: FrameTimes = AppLoop.frameTimes
+		if timing then
+			times.start = Timer.getTime()
+		end
+		local events: table<Event> = pollEvents()
+		if AppLoop.pointerWatch != nil then
+			watchPointer(events, AppLoop.pointerWatch!)
+		end
+
+		-- Something the whole app is drawn in changed (`AppLoop.watch`):
+		-- everything is built and drawn again.
+		if AppLoop.checkWatched() then
+			self.clear = self.fill()
+			Element.remakes = Element.remakes + 1
+			self.rootElement.markNeedsBuild()
+			Repaint.request()
+		end
+
+		-- Both of these can change while running: the window is resizable, and
+		-- moving it to another monitor can change the density.
+		Display.setScale(Window.getScale())
+		-- Changed, everything is laid out and drawn again at it. The
+		-- window's pixels can stay as many (a display server says how
+		-- large to draw after the app's first frame, at the size it
+		-- opened at), so no resize says so, and a quiet app would keep
+		-- a frame drawn at the old scale.
+		if Display.scale() != self.scaleWas then
+			self.scaleWas = Display.scale()
+			self.rootElement.markNeedsBuild()
+			Repaint.request()
+			self.needsPaint = true
+		end
+
+		self.rootElement.tick(Timer.getDelta())
+		if timing then
+			times.ticked = Timer.getTime()
+		end
+
+		-- A tick may have closed the window; see the same after the
+		-- handlers, below.
+		if not Window.isOpen() then
+			return false
+		end
+
+		-- An animation ticking marks its element dirty, so asking before the
+		-- flush is what catches it — afterwards the list is empty again.
+		if self.owner.hasPendingWork() then
+			self.needsPaint = true
+		end
+
+		self.owner.flush()
+
+		if self.accessible and Timer.getTime() - self.accessAt >= 0.5 then
+			self.accessAt = Timer.getTime()
+			Accessibility.writeOut(self.rootElement)
+		end
+
+		-- A resize hands back a fresh, blank framebuffer, so there is nothing
+		-- left to keep and the frame has to be redrawn.
+		local resized: boolean = false
+		for event: Event in events do
+			match event
+				case Event.Resized(_, _) then
+					self.needsPaint = true
+					resized = true
+					Repaint.changedEverywhere()
+
+				case _ then nil
+			end
+		end
+
+		local windowWidth: integer, windowHeight: integer = Window.getSize()
+		local logical: Size = Size(
+			Display.toLogical(windowWidth as float),
+			Display.toLogical(windowHeight as float)
+		)
+
+		-- Inside the strips a display server draws over (a tablet's status
+		-- bar over the top of the app, `Window.getInsets`): the app's
+		-- buttons and text are kept out of them, its background (`clear`)
+		-- running on under them.
+		local insetTop: float, insetRight: float, insetBottom: float, insetLeft: float = Window.getInsets()
+		local inside: Size = Size(
+			Math.max(logical.width - Display.toLogical(insetLeft + insetRight), 0.0),
+			Math.max(logical.height - Display.toLogical(insetTop + insetBottom), 0.0)
+		)
+
+		local insetsNow: string = tostring(insetTop) .. " " .. tostring(insetRight) .. " " .. tostring(insetBottom) .. " " .. tostring(insetLeft)
+		if insetsNow != self.insetsWere then
+			self.insetsWere = insetsNow
+			self.needsPaint = true
+			Repaint.changedEverywhere()
+		end
+
+		self.rootElement.offset = Offset(Display.toLogical(insetLeft), Display.toLogical(insetTop))
+		self.rootElement.layout(Constraints.tight(inside))
+
+		-- Made smaller round what has the keyboard (the on-screen keyboard
+		-- come up under it, most often): what is typed into is kept in
+		-- sight, as on an iPad.
+		if resized then
+			local typing: Element? = self.focus.focusedElement()
+			if typing != nil then
+				ScrollView.reveal(typing!)
+			end
+		end
+
+		if timing then
+			times.built = Timer.getTime()
+		end
+
+		-- Nothing arrived and nothing was already dirty, so no hit test can have
+		-- changed its answer and no handler has anything to run. Skipping the
+		-- focus walk and the hover pass is most of what an idle frame saves.
+		if #events > 0 or self.needsPaint or #AppLoop.pressed > 0 then
+			-- Focus order follows the tree, so it has to be re-derived after the
+			-- rebuilds above and before anything is routed.
+			self.focus.refresh(self.rootElement)
+
+			-- Hover is resolved once, from where the pointer is now. It runs
+			-- even on a frame with no motion, because a scrolled list or a
+			-- panel that grew moves views under a stationary pointer.
+			--
+			-- Pointer coordinates arrive in physical pixels; the tree is laid
+			-- out in logical ones, so they have to be converted or every hit
+			-- test is off by the scale factor.
+			local rawX: float, rawY: float = Mouse.getPos()
+
+			-- Cursor requests are gathered during the move pass and applied
+			-- after, so the innermost view under the pointer wins.
+			Cursors.beginFrame()
+			self.rootElement.dispatch(
+				PointerEvent(PointerKind.Move, Display.toLogical(rawX), Display.toLogical(rawY)),
+				0.0,
+				0.0
+			)
+			Cursors.apply()
+
+			-- Then everything else, in the order it actually happened. Buttons,
+			-- wheel and keys are interleaved exactly as the OS delivered them,
+			-- which the old per-frame edge queries could not express.
+			for event: Event in events do
+				dispatchEvent(self.focus, self.rootElement, event)
+			end
+
+			-- Then keys the app pressed itself (`AppLoop.press`): a menu's
+			-- item doing what its shortcut does.
+			local pressed: table<KeyEvent> = AppLoop.pressed
+			AppLoop.pressed = {}
+			for e: KeyEvent in pressed do
+				self.focus.dispatchKey(self.rootElement, e)
+			end
+		end
+
+		-- A handler may have closed the window outright (`Window.close()`
+		-- where `App.quit()` was meant). There is nothing left to lay out
+		-- or paint into: the frame ends here, and the loop with it.
+		if not Window.isOpen() then
+			return false
+		end
+
+		if timing then
+			times.handled = Timer.getTime()
+		end
+
+		-- A handler may have called `setState`; rebuild before painting so the
+		-- click is visible on this frame rather than the next one.
+		local rebuilt: boolean = self.owner.hasPendingWork()
+
+		if rebuilt then
+			self.needsPaint = true
+		end
+
+		self.owner.flush()
+
+		-- Then lay out *again*, because that rebuild can have replaced whole
+		-- subtrees — a hover that gives a view a background changes its child's
+		-- class, and the fresh elements have no size yet. Painting them
+		-- unmeasured drew their contents at the parent's origin for one frame,
+		-- which looked like the text jittering to the top-left before settling.
+		--
+		-- Relayout boundaries make this nearly free: with nothing dirty it is one
+		-- comparison at the root.
+		self.rootElement.layout(Constraints.tight(inside))
+
+		-- That rebuild can have taken away what had the keyboard and brought
+		-- a field that wants it (a button clicked, and the next page has a
+		-- text field with `autofocus`). Focus is settled now, not on the next
+		-- frame that happens to have input: by then the first key typed has
+		-- already been read with text input still off, and its character is
+		-- lost. Free when the tree did not change.
+		if rebuilt then
+			self.focus.refresh(self.rootElement)
+		end
+
+		-- A caret or an indeterminate bar animates inside `paint` off the
+		-- clock, with no rebuild behind it. The previous frame's paint is what
+		-- asks for this one.
+		Element.markTimed()
+		if timing then
+			times.rebuilt = Timer.getTime()
+			times.drawn = ""
+		end
+
+		if Repaint.take() then
+			self.needsPaint = true
+		end
+
+		-- The pointer moving over what does not change with it is not
+		-- something happening: the loop goes on to wait (where the next
+		-- move ends the wait), rather than round at the screen's rate for
+		-- as long as the mouse moves.
+		if self.needsPaint or not onlyMoves(events) then
+			self.quiet = 0
+		else
+			self.quiet = self.quiet + 1
+		end
+
+		-- Asked for, but nothing in it is known to have changed: the
+		-- window is as the last frame left it.
+		if self.needsPaint and AppLoop.partial and LazyView.keeping() and Repaint.unchanged() then
+			self.needsPaint = false
+			AppLoop.traced(false, false, 0.0)
+		end
+
+		if self.needsPaint then
+			local density: float = Display.scale()
+			local margin: float = Element.paintMargin
+			local partial: boolean = AppLoop.partial
+				and LazyView.keeping()
+				and Repaint.region(logical.width, logical.height, margin, density)
+
+			Repaint.partial = partial
+			if timing then
+				if partial then
+					times.drawn = "part"
+					times.why = ""
+					times.area = (Repaint.regionRight - Repaint.regionLeft)
+						* (Repaint.regionBottom - Repaint.regionTop)
+						/ (logical.width * logical.height)
+				else
+					times.drawn = "whole"
+					times.area = 1.0
+					times.why = Repaint.whole
+				end
+			end
+
+			if not AppLoop.partial then
+				Repaint.whole = "not asked"
+			end
+
+			if partial then
+				local area: float = (Repaint.regionRight - Repaint.regionLeft)
+					* (Repaint.regionBottom - Repaint.regionTop)
+				AppLoop.traced(false, true, area / (logical.width * logical.height))
+			else
+				AppLoop.traced(true, false, 0.0)
+			end
+
+			-- One transform turns the whole logical tree into physical pixels.
+			Graphics.push()
+			Graphics.scale(density, density)
+
+			if partial then
+				-- Only the part that changed, and what is within a margin of
+				-- it, drawn over what is there.
+				local l: float = Repaint.regionLeft
+				local t: float = Repaint.regionTop
+				local r: float = Repaint.regionRight
+				local b: float = Repaint.regionBottom
+
+				Graphics.setScissor(l, t, r - l, b - t)
+				Graphics.clear(self.clear.r, self.clear.g, self.clear.b)
+				PaintClip.restore(true, l - margin, t - margin, r + margin, b + margin)
+			else
+				Graphics.clear(self.clear.r, self.clear.g, self.clear.b)
+				PaintClip.reset()
+			end
+
+			Repaint.painting = true
+			self.rootElement.paint(0.0, 0.0)
+			Repaint.painting = false
+			WindowGlass.tell(density)
+			Repaint.painted()
+
+			if partial then
+				Graphics.setScissor()
+			end
+			Graphics.pop()
+
+			self.needsPaint = false
+		end
+
+		-- Always present, even on a skipped frame: the framebuffer still holds
+		-- the last one, and this is the loop's only pacing point — without it
+		-- an idle app would spin as fast as the CPU allows.
+		--
+		-- A program nobody is touching has nothing to present and nothing to
+		-- find out by going round again a sixtieth of a second later, and
+		-- going round is not free: polling, ticking and checking the layout
+		-- of a window that has not changed took a fifth of a netbook's
+		-- processor, for every window left open. After a few frames of
+		-- nothing it waits instead: for input, which ends the wait at once
+		-- (`Window.waitEvents`), or for `AppLoop.idleWait`, so that whatever
+		-- only ticks (a folder looked at again, a caret's next blink) still
+		-- gets its turn. A call to a service the program publishes ends
+		-- the wait too (`Looper.fds()`): the program answers calls between
+		-- frames, and its callers wait for the answer.
+		local wait: float = Repaint.within(AppLoop.idleWait)
+
+		local resting: boolean = self.quiet >= AppLoop.quietFrames and wait > 0.0
+
+		AppLoop.tracedTurn(events, resting, wait)
+
+		if timing then
+			times.painted = Timer.getTime()
+			times.events = #events
+			times.rested = resting
+		end
+
+		if resting then
+			Window.waitEvents(AppLoop.watchedWait(wait), AppLoop.watchedFds())
+		else
+			Graphics.present()
+		end
+
+		if timing then
+			times.ended = Timer.getTime()
+			AppLoop.frameWatch!(times)
+		end
+
+		return true
+	end
+end

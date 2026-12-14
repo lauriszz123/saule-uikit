@@ -1,0 +1,309 @@
+from shine import Timer
+from core.Events import *
+from core.Input import *
+from framework.Diagnostics import *
+
+-- ============================================================================
+-- The loop's settings and switches
+-- ============================================================================
+--
+-- What the app and the libraries under it set on the frame loop
+-- (`AppLoop`: quitting, waiting, keys pressed by the app, tracing), and how
+-- one frame of it went (`FrameTimes`). The frame itself is `AppFrame`.
+
+-- How one frame of the loop went, for `AppLoop.frameWatch`: when each part
+-- of it ended, in seconds (`Timer.getTime`). `start` to `ticked` is taking
+-- the events and ticking the tree; to `built`, building and laying out
+-- what changed; to `handled`, handling the events; to `rebuilt`, building
+-- and laying out what they changed; to `painted`, painting; to `ended`,
+-- showing it, or (`rested`) waiting for something to happen.
+export class FrameTimes
+	start: float = 0.0
+	ticked: float = 0.0
+	built: float = 0.0
+	handled: float = 0.0
+	rebuilt: float = 0.0
+	painted: float = 0.0
+	ended: float = 0.0
+	-- "whole", "part" (the share of the window in `area`), or "" when
+	-- nothing was painted; why a frame was painted whole (`Repaint.whole`).
+	drawn: string = ""
+	area: float = 0.0
+	why: string = ""
+	events: integer = 0
+	rested: boolean = false
+
+	fn init()
+	end
+end
+
+-- Ending the app from inside it.
+--
+-- Closing the window in the middle of a frame pulls it out from under the
+-- rest of that frame — the layout and paint after a key handler then have no
+-- window to draw into. `quit` asks instead: the loop finishes the frame it is
+-- in, and stops before the next.
+export class AppLoop
+	static local stopping: boolean = false
+
+	-- What is asked before the window closes: true lets it close, false
+	-- keeps it open (the app is asking about unsaved changes, and quits
+	-- itself once it has its answer). Set with `App.onCloseRequest`.
+	static closing: (fn() -> boolean)? = nil
+
+	-- How long a program nobody is touching waits between turns of its
+	-- loop, in seconds, and how many frames of nothing it takes to count as
+	-- that. Input ends the wait at once, so this is not how late a click is
+	-- seen: it is how late something that happens on its own is, a line a
+	-- command prints into a terminal that was sitting still. 0 never waits.
+	static idleWait: float = 0.1
+	static quietFrames: integer = 3
+
+	-- What else the loop waits on while it rests, besides input and calls
+	-- to the program's services: a library with work of its own, as a web
+	-- engine whose pages answer on sockets. Each says the file descriptors
+	-- whose news ends the wait, and how long the wait may be at most, in
+	-- seconds (negative: no limit), for work it has timed. Its work is
+	-- done where the program does it, on a tick. Added with `wakeOn`.
+	static local wakers: table<fn() -> table<integer>> = {}
+	static local deadlines: table<fn() -> float> = {}
+
+	static fn wakeOn(fds: fn() -> table<integer>, within: fn() -> float) -> nil
+		Table.insert(AppLoop.wakers, fds)
+		Table.insert(AppLoop.deadlines, within)
+	end
+
+	static fn watchedFds() -> table<integer>
+		local fds: table<integer> = Looper.fds()
+		for each: fn() -> table<integer> in AppLoop.wakers do
+			for fd: integer in each() do
+				Table.insert(fds, fd)
+			end
+		end
+		return fds
+	end
+
+	static fn watchedWait(wait: float) -> float
+		local most: float = wait
+		for each: fn() -> float in AppLoop.deadlines do
+			local within: float = each()
+			if within >= 0.0 and within < most then
+				most = within
+			end
+		end
+		return most
+	end
+
+	-- Keys pressed by the app itself, handed to what has the keyboard on
+	-- the next frame as if typed: a menu's item that does what its
+	-- shortcut does presses the shortcut. `keys` as `Shortcut` names
+	-- them, the modifiers first: {"ctrl", "shift", "s"}.
+	static pressed: table<KeyEvent> = {}
+
+	static fn press(keys: table<string>) -> nil
+		local shift: boolean = false
+		local ctrl: boolean = false
+		local alt: boolean = false
+		local meta: boolean = false
+		local key: string = ""
+
+		for name: string in keys do
+			match name
+				case "shift" then shift = true
+				case "ctrl" then ctrl = true
+				case "alt" then alt = true
+				case "super" then meta = true
+				case "cmd" then meta = true
+				case _ then key = name
+			end
+		end
+
+		if key == "" then
+			return
+		end
+
+		Table.insert(AppLoop.pressed, KeyEvent(KeyEventKind.Down, key, "", shift, ctrl, alt, meta))
+		Table.insert(AppLoop.pressed, KeyEvent(KeyEventKind.Up, key, "", shift, ctrl, alt, meta))
+	end
+
+	-- Paint only the part of the window that changed, where that is known
+	-- (`Repaint.region`), over what the last frame left. What paints there
+	-- also has to say what it changes (see `Element.markNeedsPaint`): a
+	-- display server's, which draws other programs' windows and nothing it
+	-- does not know about, is the program this is for. Off where
+	-- `SAULE_LAZY` is `0`.
+	static partial: boolean = false
+
+	-- What the app has asked to be watched, every frame: a function that
+	-- says whether something the whole app is drawn in has changed (its
+	-- colours, say, which the app keeps itself). When one does, every view
+	-- is built again and the window drawn again.
+	static local watched: table<fn() -> boolean> = {}
+
+	static fn watch(changed: fn() -> boolean) -> nil
+		Table.insert(AppLoop.watched, changed)
+	end
+
+	static fn checkWatched() -> boolean
+		local any: boolean = false
+
+		for changed: fn() -> boolean in AppLoop.watched do
+			if changed() then
+				any = true
+			end
+		end
+
+		return any
+	end
+
+	-- `SAULE_TRACE_PAINT`: every two seconds, on standard output, how many
+	-- frames were painted whole, in part (and how much of the window
+	-- that was), or not at all though asked for.
+	static local tracing: boolean = false
+	static local traceSince: float = 0.0
+	static local traceWhole: integer = 0
+	static local tracePart: integer = 0
+	static local traceSkipped: integer = 0
+	static local traceArea: float = 0.0
+	static local traceWhy: table<string, integer> = {}
+	static local traceName: string = ""
+	static local turnsSince: float = 0.0
+	static local turns: integer = 0
+	static local turnsWithEvents: integer = 0
+	static local turnsRested: integer = 0
+	static local turnKinds: table<string, integer> = {}
+	static local shortestWait: float = 10.0
+
+	-- With `SAULE_TRACE_PAINT`: every two seconds, how often the loop went
+	-- round, how many of those turns had events (and of what kinds) and
+	-- how many rested instead of presenting: what keeps a program that
+	-- should be idle awake.
+	-- Told of every frame (`FrameTimes`), and of the pointer (a finger, on
+	-- a touchscreen) as it is taken from the window, before anything
+	-- handles it: what an app that records itself watches, to find what
+	-- made a frame slow or a gesture go wrong. Nothing is timed while
+	-- there is no `frameWatch`. The pointer as `kind` ("down", "move",
+	-- "up", "zoom"), where it is in the window's pixels, and for a zoom
+	-- its scale (else 0). Keys are not told: what is typed is not for
+	-- recording.
+	static frameWatch: (fn(FrameTimes) -> nil)? = nil
+	static pointerWatch: (fn(string, float, float, float) -> nil)? = nil
+	-- One, filled again each frame: a watcher keeps what it wants of it.
+	static frameTimes: FrameTimes = FrameTimes()
+
+	static fn tracedTurn(events: table<Event>, rested: boolean, wait: float) -> nil
+		if not AppLoop.tracing then
+			return
+		end
+		AppLoop.turns = AppLoop.turns + 1
+		if #events > 0 then
+			AppLoop.turnsWithEvents = AppLoop.turnsWithEvents + 1
+			for ev: Event in events do
+				local kind: string = String.split(tostring(ev), "(")[1] ?? "?"
+				AppLoop.turnKinds[kind] = (AppLoop.turnKinds[kind] ?? 0) + 1
+			end
+		end
+		if rested then
+			AppLoop.turnsRested = AppLoop.turnsRested + 1
+			AppLoop.shortestWait = Math.min(AppLoop.shortestWait, wait)
+		end
+		local now: float = Timer.getTime()
+		if now - AppLoop.turnsSince < 2.0 then
+			return
+		end
+		local kinds: table<string> = {}
+		for kind: string, count: integer in AppLoop.turnKinds do
+			Table.insert(kinds, kind .. " " .. tostring(count))
+		end
+		println(String.format(
+			"loop %s: %d turns, %d with events (%s), %d rested (shortest wait %.3f s)",
+			AppLoop.traceName,
+			AppLoop.turns,
+			AppLoop.turnsWithEvents,
+			String.join(", ", kinds),
+			AppLoop.turnsRested,
+			AppLoop.shortestWait
+		))
+		AppLoop.turnsSince = now
+		AppLoop.turns = 0
+		AppLoop.turnsWithEvents = 0
+		AppLoop.turnsRested = 0
+		AppLoop.turnKinds = {}
+		AppLoop.shortestWait = 10.0
+	end
+
+	static fn traceFromEnv(name: string) -> nil
+		AppLoop.traceName = name
+		AppLoop.tracing = (Os.getenv("SAULE_TRACE_PAINT") ?? "") != ""
+	end
+
+	static fn traced(whole: boolean, part: boolean, area: float) -> nil
+		if not AppLoop.tracing then
+			return
+		end
+
+		if whole then
+			AppLoop.traceWhole = AppLoop.traceWhole + 1
+			local why: string = Repaint.whole
+			AppLoop.traceWhy[why] = (AppLoop.traceWhy[why] ?? 0) + 1
+		elseif part then
+			AppLoop.tracePart = AppLoop.tracePart + 1
+			AppLoop.traceArea = AppLoop.traceArea + area
+		else
+			AppLoop.traceSkipped = AppLoop.traceSkipped + 1
+		end
+
+		local now: float = Timer.getTime()
+
+		if now - AppLoop.traceSince >= 2.0 then
+			local share: float = 0.0
+
+			if AppLoop.tracePart > 0 then
+				share = 100.0 * AppLoop.traceArea / (AppLoop.tracePart as float)
+			end
+
+			local whys: table<string> = {}
+			for why: string, count: integer in AppLoop.traceWhy do
+				Table.insert(whys, why .. " " .. tostring(count))
+			end
+
+			println(String.format(
+				"paint %s: %d whole (%s), %d in part (%.0f%% of the window each), %d not needed",
+				AppLoop.traceName,
+				AppLoop.traceWhole,
+				String.join(", ", whys),
+				AppLoop.tracePart,
+				share,
+				AppLoop.traceSkipped
+			))
+			AppLoop.traceWhy = {}
+			AppLoop.traceSince = now
+			AppLoop.traceWhole = 0
+			AppLoop.tracePart = 0
+			AppLoop.traceSkipped = 0
+			AppLoop.traceArea = 0.0
+		end
+	end
+
+	-- The window was asked to close.
+	static fn closeRequested() -> nil
+		local ask = AppLoop.closing
+
+		if ask == nil or ask!() then
+			AppLoop.stopping = true
+		end
+	end
+
+	-- End the app after this frame.
+	static fn quit() -> nil
+		AppLoop.stopping = true
+	end
+
+	static fn quitting() -> boolean
+		return AppLoop.stopping
+	end
+
+	static fn reset() -> nil
+		AppLoop.stopping = false
+	end
+end

@@ -116,5 +116,8 @@ export from shell.Navigation import *
 export from Modifiers import *
 
 -- The entry point sits on top of everything, `runApp` included.
+export from app.Loop import *
+export from app.Frame import *
 export from app.Runtime import *
 export from app.App import *
+export from app.Tester import *

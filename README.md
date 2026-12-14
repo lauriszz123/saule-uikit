@@ -1355,6 +1355,83 @@ sharp on a scaled display.
 A resize invalidates every cached layout, so the frame after it re-runs the whole
 tree and the next one settles back to zero.
 
+## Testing an app
+
+`Tester` puts a view in a window and does to it what a person would. Under
+`saule test` the window has no screen (Shine's `Headless`): it is drawn at
+scale 1, the same on every machine, and its clock stands still between
+steps, so an animation is exactly as far along as the test made it.
+
+```saule
+from uikit import *
+from Places import Places
+from model import Forecasts
+
+describe "Places" do
+    local t: Tester? = nil
+
+    before do
+        local forecasts: Forecasts = Mock.of(Forecasts)
+        Mock.on(forecasts, "today") do
+            return "Sunny"
+        end
+        t = Tester(Places(forecasts), width: 400, height: 300)
+    end
+
+    after do
+        t!.close()
+    end
+
+    test "adding a city lists it" do
+        t!.tap("Add City", AccessRole.Button)
+        t!.typeText("Riga")
+        t!.press("return")
+        expect(t!.has("Riga")).toBeTrue()
+        t!.snapshot("places-with-riga")
+    end
+end
+```
+
+What is on screen is found as a screen reader finds it (`Accessibility`):
+by its label, its value or its hint (a field's placeholder), and, where
+given, its role. `find` fails the test
+when there is none, or more than one, and shows the tree as it was.
+
+| Call | Does |
+|---|---|
+| `Tester(view, width?, height?, title?)` | Opens the window with `view` in it, and lets it settle |
+| `find(text?, role?)`, `findAll(text?, role?)`, `has(text?, role?)` | What is labelled `text`, as an `AccessNode` (its `semantics` and `frame`) |
+| `focused()` | What has the keyboard, if anything |
+| `tree()`, `describe()` | The whole screen-reader tree, or it written out |
+| `tap(text, role?, button?)`, `tapAt(x, y)` | A click in the middle of it, or at a point |
+| `doubleTap(text, role?)`, `longPress(text, role?, seconds?)` | Two quick clicks; a press held, 0.8 s if not said |
+| `drag(text, dx, dy, role?, steps?)`, `dragAt(x, y, dx, dy)` | Press, move, let go |
+| `scroll(text, dy, dx?, role?)`, `hover(text, role?)` | The wheel turned over it; the pointer rested on it |
+| `typeText(text)` | Typed into what has the keyboard |
+| `press(keys)` | `"return"`, `"tab"`, `"cmd+a"`, `"ctrl+shift+s"` |
+| `pump(frames?)`, `wait(seconds)`, `settle()` | Frames of the app; time passing; frames until nothing moves |
+| `snapshot(name, tolerance?)` | The window against `tests/snapshots/<name>.png` |
+| `close()` | Closes the window |
+
+Each action lets the app settle after it: frames of a sixtieth of a second
+each, until nothing is animating or waiting to be built or painted. An app
+that never comes to rest fails the test after `Tester.settleLimit` (10)
+seconds of its time. Keys alone go through the window as a key pressed there
+does, Tab moving the focus; with modifiers they go to what has the keyboard,
+as `AppLoop.press` sends them.
+
+A snapshot is the window as drawn, kept beside the tests. The first time,
+or under `saule test --update-snapshots`, what is drawn becomes the kept
+picture and the test passes. After that a window that differs in any pixel
+by more than `tolerance` (0 to 255 in a channel, 0 if not given) fails it,
+and leaves `<name>.actual.png` and `<name>.diff.png` (the differing pixels
+red) beside the kept one. Commit the `.png`s and leave the other two out of
+version control.
+
+`Tester` runs the app's own frame (`AppFrame`), the one `runApp` repeats
+until the window closes: the same building, layout, event routing and
+painting, one frame per step.
+
 ## Notes and limits
 
 - Constants are static **methods**, not fields (`Alignment.center()`,

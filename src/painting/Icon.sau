@@ -45,6 +45,7 @@ export class IconFont
 	static local path: string = "assets/MaterialIcons-Regular.ttf"
 	static systemPath: string = "/usr/share/fonts/truetype/material/MaterialIcons-Regular.ttf"
 	static local handles: table<string, Font> = {}
+	static local handlesWindow: integer = 0
 	static local missing: boolean = false
 
 	static fn setFontPath(path: string) -> nil
@@ -65,6 +66,10 @@ export class IconFont
 		-- Physical size, like `TextStyle`: an icon magnified by the root
 		-- transform would be as soft as magnified type.
 		local key: string = String.format("%.1f", size * Display.scale())
+		if IconFont.handlesWindow != Display.window then
+			IconFont.handles = {}
+			IconFont.handlesWindow = Display.window
+		end
 		local cached: Font? = handles[key]
 
 		if cached != nil then

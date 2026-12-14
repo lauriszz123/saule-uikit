@@ -34,6 +34,8 @@ export class Blur
 	static local tried: boolean = false
 	static local soften: Shader? = nil
 	static local paste: Shader? = nil
+	-- The window the shaders and images were made for (`Display.window`).
+	static local madeFor: integer = 0
 
 	-- Why there is no blur, when there is none: Shine's words.
 	static problem: string = ""
@@ -115,6 +117,14 @@ export class Blur
 
 	-- Whether there is a blur to be had here: asked of Shine once.
 	static fn ready() -> boolean
+		if Blur.madeFor != Display.window then
+			Blur.madeFor = Display.window
+			Blur.tried = false
+			Blur.soften = nil
+			Blur.paste = nil
+			Blur.kept = {}
+			Blur.wanted = {}
+		end
 		if not Blur.tried then
 			Blur.tried = true
 			Blur.soften = Graphics.newShader(Blur.softenSource())

@@ -19,6 +19,8 @@ from core.Geometry import *
 export class Images
 	static local handles: table<string, Image> = {}
 	static local failed: table = {}
+	-- The window they were loaded for (`Display.window`).
+	static local handlesWindow: integer = 0
 
 	-- The image at `path`, or nil if it could not be loaded. A failed path is
 	-- remembered so a missing file doesn't retry the decode 60 times a second.
@@ -33,6 +35,11 @@ export class Images
 	-- first purely to find out whether it existed — opening it twice, and still
 	-- racing anything that removed it in between.
 	static fn load(path: string) -> Image?
+		if Images.handlesWindow != Display.window then
+			Images.handles = {}
+			Images.failed = {}
+			Images.handlesWindow = Display.window
+		end
 		local cached: Image? = handles[path]
 
 		if cached != nil then

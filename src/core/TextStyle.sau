@@ -92,8 +92,11 @@ export class TextStyle
 	local bound: Font?
 	local boundScale: float
 	local boundFace: string?
+	local boundWindow: integer = 0
 
+	-- The fonts made, and the window they were made for (`Display.window`).
 	static local fonts: table<string, Font> = {}
+	static local fontsWindow: integer = 0
 
 	-- The system's typeface, for every style without one of its own: a
 	-- font file's path, or nil for the engine's. A desktop sets it from
@@ -299,7 +302,12 @@ export class TextStyle
 		-- the font is, so what is laid out round it makes room.
 		local built: float = scale * Touch.text()
 
-		if bound != nil and self.boundScale == built and self.boundFace == face then
+		if TextStyle.fontsWindow != Display.window then
+			TextStyle.fonts = {}
+			TextStyle.fontsWindow = Display.window
+		end
+
+		if bound != nil and self.boundScale == built and self.boundFace == face and self.boundWindow == Display.window then
 			Graphics.setFont(bound!)
 
 			return
@@ -333,6 +341,7 @@ export class TextStyle
 		self.bound = cached
 		self.boundScale = built
 		self.boundFace = face
+		self.boundWindow = Display.window
 		Graphics.setFont(cached!)
 	end
 
