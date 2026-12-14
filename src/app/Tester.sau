@@ -210,7 +210,7 @@ export class Tester
 	-- in the window, in the app's own units. Each lets the app settle after.
 
 	-- Click the middle of what is labelled `text`.
-	fn tap(text: string, role: AccessRole? = nil, button: integer = 1) -> nil
+	fn tap(text: string?, role: AccessRole? = nil, button: integer = 1) -> nil
 		local x: float, y: float = self.middle(text, role)
 		self.tapAt(x, y, button)
 	end
@@ -224,7 +224,7 @@ export class Tester
 	end
 
 	-- Click twice, quickly.
-	fn doubleTap(text: string, role: AccessRole? = nil) -> nil
+	fn doubleTap(text: string?, role: AccessRole? = nil) -> nil
 		local x: float, y: float = self.middle(text, role)
 		self.pointTo(x, y)
 		Headless.pressMouse(1)
@@ -238,7 +238,7 @@ export class Tester
 	end
 
 	-- Press and hold, `seconds` long, then let go.
-	fn longPress(text: string, role: AccessRole? = nil, seconds: float = 0.8) -> nil
+	fn longPress(text: string?, role: AccessRole? = nil, seconds: float = 0.8) -> nil
 		local x: float, y: float = self.middle(text, role)
 		self.pointTo(x, y)
 		Headless.pressMouse(1)
@@ -249,7 +249,7 @@ export class Tester
 
 	-- Press on what is labelled `text`, move `dx`, `dy` in `steps` steps,
 	-- and let go.
-	fn drag(text: string, dx: float, dy: float, role: AccessRole? = nil, steps: integer = 10) -> nil
+	fn drag(text: string?, dx: float, dy: float, role: AccessRole? = nil, steps: integer = 10) -> nil
 		local x: float, y: float = self.middle(text, role)
 		self.dragAt(x, y, dx, dy, steps)
 	end
@@ -271,7 +271,7 @@ export class Tester
 
 	-- Turn the wheel over what is labelled `text`: `dy` lines down
 	-- (negative: up), `dx` across.
-	fn scroll(text: string, dy: float, dx: float = 0.0, role: AccessRole? = nil) -> nil
+	fn scroll(text: string?, dy: float, dx: float = 0.0, role: AccessRole? = nil) -> nil
 		local x: float, y: float = self.middle(text, role)
 		self.pointTo(x, y)
 		Headless.scroll(dx, dy)
@@ -279,7 +279,7 @@ export class Tester
 	end
 
 	-- Rest the pointer over what is labelled `text`.
-	fn hover(text: string, role: AccessRole? = nil) -> nil
+	fn hover(text: string?, role: AccessRole? = nil) -> nil
 		local x: float, y: float = self.middle(text, role)
 		self.pointTo(x, y)
 		self.settle()
@@ -295,14 +295,14 @@ export class Tester
 			local ch: string = String.sub(text, i, i)
 			local key: string, shift: boolean = Tester.keyFor(ch)
 			if key != "" then
+				local held: table<string> = {}
 				if shift then
-					AppLoop.press({"shift", key})
-				else
-					try
-						Keyboard.pressKey(key)
-					catch e: Error
-						-- A key Shine has no name for: its text alone.
-					end
+					held = {"shift"}
+				end
+				try
+					Keyboard.pressKey(key, held)
+				catch e: Error
+					-- A key Shine has no name for: its text alone.
 				end
 			end
 			Keyboard.typeText(ch)
@@ -343,21 +343,29 @@ export class Tester
 	end
 
 	-- Press keys, as `Shortcut` names them: "return", "tab", "backspace",
-	-- or with modifiers first, "cmd+a", "ctrl+shift+s". Keys alone go
-	-- through the window as a key pressed there does, Tab moving the focus;
-	-- with modifiers, to what has the keyboard (`AppLoop.press`).
+	-- or with modifiers first, "ctrl+shift+s", "shift+tab". They go through
+	-- the window as a key pressed there does, Tab moving the focus. With
+	-- Super ("cmd+a", "super+q"), which no key here can hold, to what has
+	-- the keyboard (`AppLoop.press`).
 	fn press(keys: string) -> nil
 		local names: table<string> = String.split(keys, "+")
-		if #names == 1 then
-			Keyboard.pressKey(names[1]!)
-		else
-			AppLoop.press(names)
+		local key: string = names[#names]!
+		local held: table<string> = {}
+		for i = 1, #names - 1 do
+			local name: string = names[i]!
+			if name == "cmd" or name == "super" then
+				AppLoop.press(names)
+				self.settle()
+				return
+			end
+			Table.insert(held, name)
 		end
+		Keyboard.pressKey(key, held)
 		self.settle()
 	end
 
 	-- The middle of what is labelled `text`, in the app's units.
-	fn middle(text: string, role: AccessRole? = nil) -> (float, float)
+	fn middle(text: string?, role: AccessRole? = nil) -> (float, float)
 		local frame: Rect = self.find(text, role).frame
 		return frame.x + frame.width / 2.0, frame.y + frame.height / 2.0
 	end
