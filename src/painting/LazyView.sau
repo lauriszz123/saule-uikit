@@ -4,6 +4,7 @@ from framework.Framework import *
 from framework.Diagnostics import *
 from core.TextStyle import *
 from painting.Edges import *
+from painting.GlassPane import *
 
 -- ============================================================================
 -- LazyView
@@ -39,8 +40,10 @@ from painting.Edges import *
 -- larger than `LazyView.largest` on either side is not kept, only drawn.
 --
 -- What is painted outside the view's own box (a shadow round it, a focus
--- ring past its edge) is cut off at `bleed` past it. Something that reads
--- back what is under it (`Backdrop`) cannot be kept in a picture.
+-- ring past its edge) is cut off at `bleed` past it. Frosted glass in it
+-- (`Backdrop`) has nothing behind it in the picture: its panes are noted
+-- as the picture is drawn, and the screen behind each blurred as the
+-- picture goes on, as `Opacity` does.
 export class LazyView extends SingleChildView
 	bleed: float
 
@@ -156,6 +159,7 @@ export class LazyView extends SingleChildView
 			el.data.scratch.lazyCanvas = nil
 			el.data.scratch.lazySpare = nil
 			el.data.scratch.lazySize = nil
+			el.data.scratch.lazyPanes = nil
 			el.takeNeedsPaint()
 			el.paintChildren(x, y)
 
@@ -294,6 +298,10 @@ export class LazyView extends SingleChildView
 			LazyView.reused = LazyView.reused + 1
 		end
 
+		-- The screen behind the glass in it blurred first, or noted for a
+		-- picture this one is drawn into.
+		LazyView.blurPanes(el, x, y)
+
 		-- Its pixels are already weighed by their alpha (they were drawn over
 		-- nothing), so they go over what is behind as they are.
 		local mode: string = Graphics.getBlendMode()
@@ -303,6 +311,75 @@ export class LazyView extends SingleChildView
 		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
 		Graphics.draw(canvas!, (left + originX) * back, (top + originY) * back, 0.0, back, back)
 		Graphics.setBlendMode(mode)
+	end
+
+	-- The glass `found` in what was just drawn into the picture of the
+	-- view at (`x`, `y`): kept with it, where it is in the view. Drawn
+	-- `fresh`, that is all the glass there is; drawn in part (the band
+	-- from `bandLeft`, `bandTop` to `bandRight`, `bandBottom` of the
+	-- view), the glass that band meets is what was found there now.
+	static fn notePanes(
+		scratch: table,
+		found: table<BackdropArea>,
+		x: float,
+		y: float,
+		fresh: boolean,
+		bandLeft: float,
+		bandTop: float,
+		bandRight: float,
+		bandBottom: float
+	) -> nil
+		local was: table<KeptPane> = scratch.lazyPanes as table<KeptPane>? ?? {}
+		local now: table<KeptPane> = {}
+		if not fresh then
+			for pane: KeptPane in was do
+				local a: BackdropArea = pane.area
+				local met: boolean = a.x < bandRight and a.x + a.w > bandLeft and a.y < bandBottom and a.y + a.h > bandTop
+				if not met then
+					Table.insert(now, pane)
+				end
+			end
+		end
+		for area: BackdropArea in found do
+			local placed: BackdropArea = BackdropArea(area.x - x, area.y - y, area.w, area.h, area.blur, area.radius, area.fade, area.saturation)
+			-- The same pane as before keeps its blur; one met twice (in the
+			-- band and kept beside it) is kept once.
+			local memo: table = {}
+			for pane: KeptPane in was do
+				if pane.same(placed) then
+					memo = pane.memo
+				end
+			end
+			local kept: table<KeptPane> = {}
+			for pane: KeptPane in now do
+				if not pane.same(placed) then
+					Table.insert(kept, pane)
+				end
+			end
+			Table.insert(kept, KeptPane(placed, memo))
+			now = kept
+		end
+		scratch.lazyPanes = now
+	end
+
+	-- The screen behind the glass kept with the picture of the view `el`
+	-- at (`x`, `y`) blurred, as each `Backdrop` blurs it; or, while a
+	-- picture this one is part of is drawn, noted for that one.
+	static fn blurPanes(el: Element, x: float, y: float) -> nil
+		local panes: table<KeptPane>? = el.data.scratch.lazyPanes as table<KeptPane>?
+		if panes == nil then
+			return
+		end
+		for pane: KeptPane in panes! do
+			local a: BackdropArea = pane.area
+			local area: BackdropArea = BackdropArea(x + a.x, y + a.y, a.w, a.h, a.blur, a.radius, a.fade, a.saturation)
+			local recording: table<BackdropArea>? = GlassPanes.recording
+			if recording != nil then
+				Table.insert(recording!, area)
+			else
+				GlassPanes.blur(pane.memo, el, area, true)
+			end
+		end
 	end
 
 	-- From `seenStart` to `seenEnd` along one side of a view `whole` long,
@@ -571,10 +648,17 @@ export class LazyView extends SingleChildView
 			(left + r) * back + m,
 			(top + b) * back + m
 		)
+		local outerPanes: table<BackdropArea>? = GlassPanes.recording
+		GlassPanes.recording = {}
 		el.paintChildren(x, y)
+		local found: table<BackdropArea> = GlassPanes.recording ?? {}
+		GlassPanes.recording = outerPanes
 
 		Graphics.pop()
 		Graphics.setOpacity(faded)
+
+		-- The glass in what was drawn, kept with the picture.
+		LazyView.notePanes(scratch, found, x, y, fresh, (left + l) * back - x, (top + t) * back - y, (left + r) * back - x, (top + b) * back - y)
 
 		if target != nil then
 			Graphics.setCanvas(target!)
@@ -601,5 +685,22 @@ export class LazyView extends SingleChildView
 		end
 
 		Repaint.setAsked(outerNext or next, asked)
+	end
+end
+
+-- Frosted glass kept with a picture (`LazyView.notePanes`): where it is in
+-- the view, and its blur's own table (`GlassPanes.blur`).
+class KeptPane
+	area: BackdropArea
+	memo: table
+
+	fn init(area: BackdropArea, memo: table)
+		self.area = area
+		self.memo = memo
+	end
+
+	fn same(other: BackdropArea) -> boolean
+		local a: BackdropArea = self.area
+		return a.x == other.x and a.y == other.y and a.w == other.w and a.h == other.h
 	end
 end

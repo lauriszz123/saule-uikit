@@ -6,6 +6,7 @@ from framework.Framework import *
 from framework.Diagnostics import *
 from painting.Blur import *
 from painting.LazyView import *
+from painting.GlassPane import *
 
 -- ============================================================================
 -- Frosted glass
@@ -54,11 +55,6 @@ export class Backdrop extends SingleChildView
 	-- motion; the glass itself is left as it is for when it is off.
 	static reduced: boolean = false
 
-	-- While a subtree is drawn into an image: where its panels are.
-	static recording: table<BackdropArea>? = nil
-
-	-- How many panels have had a blur of their own, for naming the next.
-	static local named: integer = 0
 
 	fn init(
 		child: View? = nil,
@@ -89,7 +85,7 @@ export class Backdrop extends SingleChildView
 		local w: float = el.size.width
 		local h: float = el.size.height
 		local area: BackdropArea = BackdropArea(x, y, w, h, self.blur, self.radius, self.fade, self.saturation)
-		local recording: table<BackdropArea>? = Backdrop.recording
+		local recording: table<BackdropArea>? = GlassPanes.recording
 
 		if Backdrop.reduced then
 			Backdrop.tintOver(Backdrop.opaque(self.tint), x, y, w, h, self.radius, self.fade)
@@ -104,40 +100,7 @@ export class Backdrop extends SingleChildView
 		if recording != nil then
 			Table.insert(recording!, area)
 		else
-			-- The blur this panel had the last time the window was painted
-			-- is still right when it is in the same place and nothing under
-			-- it has changed since.
-			Repaint.listening = true
-			Repaint.panel(x, y, x + w, y + h)
-
-			local scratch: table = el.data.scratch
-			local keep: string? = scratch.blurKeep as string?
-
-			if keep == nil then
-				Backdrop.named = Backdrop.named + 1
-				keep = "panel " .. Backdrop.named
-				scratch.blurKeep = keep
-			end
-
-			local place: string = x .. " " .. y .. " " .. w .. " " .. h .. " " .. Display.scale()
-			-- Painted in every frame painted whole since its blur, and in
-			-- every frame since that changed anything under it (where a
-			-- frame paints only what changed, see `AppLoop.partial`).
-			local again: boolean = not LazyView.keeping()
-				or scratch.blurWhole != Repaint.wholeFrames
-				or scratch.blurPlace != place
-				or Repaint.changedUnder(x, y, x + w, y + h, fn(changed: any) -> boolean
-					return Element.drawnBefore(changed, el)
-				end)
-
-			local whole: integer = Repaint.wholeFrames
-			if not Repaint.partial then
-				whole = whole + 1
-			end
-
-			scratch.blurWhole = whole
-			scratch.blurPlace = place
-			area.draw(keep: keep!, again: again)
+			GlassPanes.blur(el.data.scratch, el, area, LazyView.keeping())
 		end
 
 		local tint: Color? = self.tint
@@ -225,68 +188,14 @@ export class Backdrop extends SingleChildView
 	-- From now on, panels are recorded instead of blurring what is behind
 	-- them: a subtree is about to be drawn into an image.
 	static fn record() -> nil
-		Backdrop.recording = {}
+		GlassPanes.recording = {}
 	end
 
 	-- The panels drawn since `record`, and back to blurring at once.
 	static fn recorded() -> table<BackdropArea>
-		local areas: table<BackdropArea> = Backdrop.recording ?? {}
-		Backdrop.recording = nil
+		local areas: table<BackdropArea> = GlassPanes.recording ?? {}
+		GlassPanes.recording = nil
 		return areas
-	end
-end
-
--- Where a `Backdrop` was drawn: its rectangle, how far it blurs and how
--- round its corners are, in the coordinates it was drawn in.
-export class BackdropArea
-	x: float
-	y: float
-	w: float
-	h: float
-	blur: float
-	radius: float
-	fade: float
-	saturation: float
-
-	fn init(x: float, y: float, w: float, h: float, blur: float, radius: float, fade: float = 0.0, saturation: float = 1.0)
-		self.x = x
-		self.y = y
-		self.w = w
-		self.h = h
-		self.blur = blur
-		self.radius = radius
-		self.fade = fade
-		self.saturation = saturation
-	end
-
-	-- Blur what is under it now. Drawn scaled by `scale` about (`aboutX`,
-	-- `aboutY`), as an image of the subtree is, it blurs there instead;
-	-- `opacity` fades the blur in, as the image is faded.
-	--
-	-- `keep` and `again`: as `Blur.draw` has them.
-	fn draw(
-		opacity: float = 1.0,
-		aboutX: float = 0.0,
-		aboutY: float = 0.0,
-		scale: float = 1.0,
-		keep: string = "",
-		again: boolean = true
-	) -> nil
-		local x: float = aboutX + (self.x - aboutX) * scale
-		local y: float = aboutY + (self.y - aboutY) * scale
-		Blur.draw(
-			x,
-			y,
-			self.w * scale,
-			self.h * scale,
-			self.blur * scale,
-			self.radius * scale,
-			opacity,
-			self.fade * scale,
-			keep,
-			again,
-			self.saturation
-		)
 	end
 end
 

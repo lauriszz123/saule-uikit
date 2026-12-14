@@ -1,0 +1,84 @@
+from init import *
+from shine import Graphics
+
+-- A word that turns over when tapped: a change to a small part of what
+-- is around it, which draws only that part again.
+class Flip extends View
+	fn init()
+		self.super(nil)
+	end
+	fn createState() -> State?
+		return FlipState()
+	end
+end
+
+class FlipState extends State
+	local on: boolean = false
+	fn init()
+		self.super()
+	end
+	fn body(context: BuildContext) -> View
+		local word = "Off"
+		if self.on then
+			word = "On"
+		end
+		return GestureArea(
+			child: Text(word).font(15.0).foregroundStyle(Color(1.0, 1.0, 1.0)).frame(width: 40.0, height: 24.0),
+			onTap: fn() self.setState(fn() self.on = not self.on end) end
+		)
+	end
+end
+
+-- Sharp stripes, for a blur to soften.
+fn stripes() -> View
+	return Canvas(painter: fn(x: float, y: float, w: float, h: float)
+		Graphics.setColor(0.95, 0.75, 0.2, 1.0)
+		Graphics.rectangle("fill", x, y, w, h)
+		Graphics.setColor(0.1, 0.3, 0.7, 1.0)
+		local at: float = x
+		while at < x + w do
+			Graphics.rectangle("fill", at, y, 6.0, h)
+			at = at + 12.0
+		end
+	end)
+end
+
+-- Glass in a page that scrolls: the page is kept as a picture
+-- (`LazyView`), the glass in it blurs the screen behind it.
+fn page() -> View
+	local row = HStack(alignment: StackAlignment.Center, spacing: 16.0, children: {
+		Text("One").font(15.0).foregroundStyle(Color(1.0, 1.0, 1.0)),
+		Flip(),
+		Text("Three").font(15.0).foregroundStyle(Color(1.0, 1.0, 1.0)),
+	})
+	local card = Backdrop(child: row.padding(16.0), blur: 16.0, tint: Color(0.1, 0.1, 0.15, 0.45), radius: 12.0)
+	local content = VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: {
+		Frame(height: 30.0),
+		card.padding(insets: EdgeInsets.only(left: 20.0, right: 20.0)),
+		Frame(height: 600.0),
+	})
+	return ZStack(children: {stripes(), ScrollView(child: content)})
+end
+
+-- What only a graphics chip draws. Run with `SHINE_HEADLESS_GPU=1`; on the
+-- processor (as `saule test` draws by default) there is nothing to test.
+describe "Glass in a kept picture" do
+	-- The stripes behind the card come through it blurred; and a change
+	-- to a small part of the card, made and undone, leaves it as it was:
+	-- that part's glass is not blurred from the glass already drawn round
+	-- it, which laid the tint on twice there, a darker patch.
+	test "blurs the screen behind it, the same when part of it is drawn again" do
+		local t = Tester(page(), width: 320, height: 200)
+		if not Blur.ready() then
+			t.close()
+			return
+		end
+		t.snapshot("glass in a picture", tolerance: 3)
+		t.tap("Off")
+		expect(t.has("On")).toBeTrue()
+		t.tap("On")
+		expect(t.has("Off")).toBeTrue()
+		t.snapshot("glass in a picture", tolerance: 3)
+		t.close()
+	end
+end

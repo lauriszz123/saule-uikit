@@ -1,0 +1,116 @@
+from shine import Graphics
+from core.Geometry import *
+from framework.Framework import *
+from framework.Diagnostics import *
+from painting.Blur import *
+
+-- ============================================================================
+-- Glass panes
+-- ============================================================================
+
+-- Where frosted glass (`Backdrop`) is, and the blur of what is behind it
+-- on the screen: kept apart from `Backdrop`, so that a view drawing its
+-- subtree into a picture (`LazyView`, `Opacity`) can note the glass in it
+-- and blur the screen behind each pane as the picture goes on. Glass
+-- drawn into the picture itself has nothing behind it there.
+
+-- Where a `Backdrop` was drawn: its rectangle, how far it blurs and how
+-- round its corners are, in the coordinates it was drawn in.
+export class BackdropArea
+	x: float
+	y: float
+	w: float
+	h: float
+	blur: float
+	radius: float
+	fade: float
+	saturation: float
+
+	fn init(x: float, y: float, w: float, h: float, blur: float, radius: float, fade: float = 0.0, saturation: float = 1.0)
+		self.x = x
+		self.y = y
+		self.w = w
+		self.h = h
+		self.blur = blur
+		self.radius = radius
+		self.fade = fade
+		self.saturation = saturation
+	end
+
+	-- Blur what is under it now. Drawn scaled by `scale` about (`aboutX`,
+	-- `aboutY`), as an image of the subtree is, it blurs there instead;
+	-- `opacity` fades the blur in, as the image is faded.
+	--
+	-- `keep` and `again`: as `Blur.draw` has them.
+	fn draw(
+		opacity: float = 1.0,
+		aboutX: float = 0.0,
+		aboutY: float = 0.0,
+		scale: float = 1.0,
+		keep: string = "",
+		again: boolean = true
+	) -> nil
+		local x: float = aboutX + (self.x - aboutX) * scale
+		local y: float = aboutY + (self.y - aboutY) * scale
+		Blur.draw(
+			x,
+			y,
+			self.w * scale,
+			self.h * scale,
+			self.blur * scale,
+			self.radius * scale,
+			opacity,
+			self.fade * scale,
+			keep,
+			again,
+			self.saturation
+		)
+	end
+end
+
+export class GlassPanes
+	-- While a subtree is drawn into a picture: where its glass is.
+	static recording: table<BackdropArea>? = nil
+
+	-- How many panes have had a blur of their own, for naming the next.
+	static local named: integer = 0
+
+	-- Blur what is on the screen behind `area`, for the view `el` it
+	-- belongs to (drawn after what is behind it), `memo` being that
+	-- view's own table to keep the blur by from one frame to the next.
+	--
+	-- The blur this pane had the last time the window was painted is
+	-- still right when it is in the same place and nothing under it has
+	-- changed since; `keeping` is whether blurs are kept at all.
+	static fn blur(memo: table, el: Element, area: BackdropArea, keeping: boolean) -> nil
+		local x: float = area.x
+		local y: float = area.y
+		local w: float = area.w
+		local h: float = area.h
+		Repaint.listening = true
+		Repaint.panel(x, y, x + w, y + h)
+		local keep: string? = memo.blurKeep as string?
+		if keep == nil then
+			GlassPanes.named = GlassPanes.named + 1
+			keep = "panel " .. GlassPanes.named
+			memo.blurKeep = keep
+		end
+		local place: string = x .. " " .. y .. " " .. w .. " " .. h .. " " .. Display.scale()
+		-- Painted in every frame painted whole since its blur, and in
+		-- every frame since that changed anything under it (where a
+		-- frame paints only what changed, see `AppLoop.partial`).
+		local again: boolean = not keeping
+			or memo.blurWhole != Repaint.wholeFrames
+			or memo.blurPlace != place
+			or Repaint.changedUnder(x, y, x + w, y + h, fn(changed: any) -> boolean
+				return Element.drawnBefore(changed, el)
+			end)
+		local whole: integer = Repaint.wholeFrames
+		if not Repaint.partial then
+			whole = whole + 1
+		end
+		memo.blurWhole = whole
+		memo.blurPlace = place
+		area.draw(keep: keep!, again: again)
+	end
+end

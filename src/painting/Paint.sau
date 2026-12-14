@@ -9,6 +9,7 @@ from framework.Framework import *
 from core.Locale import Locale
 from layout.Boxes import *
 from painting.Backdrop import *
+from painting.GlassPane import *
 from painting.Edges import *
 
 -- ============================================================================
@@ -635,7 +636,7 @@ export class Opacity extends SingleChildView
 		-- pane is noted instead, and the screen behind it blurred as the
 		-- canvas goes on (below). Blurring the empty canvas laid its tint
 		-- on black, and the glass came in black before it was clear.
-		local outer: table<BackdropArea>? = Backdrop.recording
+		local outer: table<BackdropArea>? = GlassPanes.recording
 		Backdrop.record()
 
 		Graphics.setOpacity(1.0)
@@ -651,7 +652,7 @@ export class Opacity extends SingleChildView
 		Graphics.setOpacity(faded)
 
 		local panes: table<BackdropArea> = Backdrop.recorded()
-		Backdrop.recording = outer
+		GlassPanes.recording = outer
 
 		if target != nil then
 			Graphics.setCanvas(target!)
