@@ -117,8 +117,15 @@ export class ZStack extends View
 			height = atLeastZero(size.height - top - bottom)
 		end
 
+		-- With neither, the room from the edge it is placed from to the
+		-- other edge: placed from the top, no further than the bottom.
+		local room: Size = Size(
+			atLeastZero(size.width - (left ?? 0.0) - (right ?? 0.0)),
+			atLeastZero(size.height - (top ?? 0.0) - (bottom ?? 0.0))
+		)
+
 		local childSize: Size = child.layout(
-			Constraints(width ?? 0.0, width ?? size.width, height ?? 0.0, height ?? size.height)
+			Constraints(width ?? 0.0, width ?? room.width, height ?? 0.0, height ?? room.height)
 		)
 
 		local x: float = 0.0
