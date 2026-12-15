@@ -489,17 +489,23 @@ export class Tester
 	-- in the window, in the app's own units. Each lets the app settle after.
 
 	-- Click the middle of what is labelled `text`.
-	fn tap(text: string?, role: AccessRole? = nil, button: integer = 1) -> nil
+	-- `settles: false` leaves what the tap set moving as it is, a frame
+	-- on: for a test that looks at a motion on its way (`pump`, `wait`).
+	fn tap(text: string?, role: AccessRole? = nil, button: integer = 1, settles: boolean = true) -> nil
 		local x: float, y: float = self.middle(text, role)
-		self.tapAt(x, y, button)
+		self.tapAt(x, y, button, settles: settles)
 	end
 
-	fn tapAt(x: float, y: float, button: integer = 1) -> nil
+	fn tapAt(x: float, y: float, button: integer = 1, settles: boolean = true) -> nil
 		self.pointTo(x, y)
 		Headless.pressMouse(button)
 		self.pump()
 		Headless.releaseMouse(button)
-		self.settle()
+		if settles then
+			self.settle()
+		else
+			self.pump()
+		end
 	end
 
 	-- Click twice, quickly.

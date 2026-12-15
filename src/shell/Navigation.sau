@@ -6,90 +6,294 @@
 --     if not browsing then
 --         folder = FolderView(browser)
 --     end
---     NavigationStack(root: PlaceList(browser), top: folder, key: "stack")
+--     NavigationStack(root: PlaceList(browser), top: folder, onBack: fn()
+--         browsing = true
+--     end, key: "stack")
 --
 -- Declarative: the app says what is on top (`top`, nil for the root
 -- alone) and keeps it in its own state; the stack only moves between
 -- them. The way back (a toolbar's Back, a key) is the app's, setting
--- `top` to nil. What comes in slides across (`Durations.slow`), the
--- screen under it going a third of the way the other way; with Reduce
--- motion it fades in place instead. Where the language is written right
--- to left it comes from the left (the layout is mirrored).
+-- `top` to nil; given as `onBack`, a finger drawn in from the left edge
+-- takes it too, the screen following the finger and going back or
+-- staying as it is let go, as on an iPhone.
+--
+-- What comes in slides across on a spring that slows it into place
+-- without going past (iOS's push), a soft shadow along its edge, the
+-- screen under it going a third of the way the other way and dimming a
+-- little. Nothing fades. With Reduce motion it fades in place instead.
+-- Where the language is written right to left it comes from the left
+-- (the layout is mirrored).
+--
+-- The screens are built once as the motion starts and once as it ends:
+-- in between they are only drawn further along (`Motion`), so a page
+-- that is slow to build (a tablet's Atom) still slides smoothly.
 --
 -- Settled, only the screen in front is there: the one under it is not
 -- drawn, read by a screen reader or reached with Tab (it is built again
 -- as it comes back).
 
+from shine import Graphics
 from core.Geometry import *
 from core.Tokens import *
 from core.Tween import *
+from core.Callbacks import *
 from framework.Framework import *
 from animation.Animation import *
 from layout.Boxes import *
+from layout.Stacks import Spacer
+from painting.Motion import Motion
+from gestures.Gesture import GestureArea
 
 export class NavigationStack extends View
 	root: View
 	top: View?
+	onBack: Action?
 
-	fn init(root: View, top: View? = nil, key: string? = nil)
+	fn init(root: View, top: View? = nil, onBack: Action? = nil, key: string? = nil)
 		self.super(key)
 
 		self.root = claimed(root) ?? root
 		self.top = claimed(top)
+		self.onBack = onBack
 	end
+
+	-- About how long the push takes, in seconds: the spring's response,
+	-- as iOS gives its own.
+	static response: float = 0.42
+
+	-- How wide the edge a finger draws back from is.
+	static edge: float = 16.0
+
+	-- How fast, in widths a second, a finger let go of carries the
+	-- screen back even short of half way.
+	static fling: float = 0.8
 
 	fn ticks() -> boolean
 		return true
 	end
 
-	-- How far the top screen has come in, 0 to 1.
-	static local fn motion(scratch: table, on: boolean) -> AnimationController
-		return motionOn(scratch, "pushed", on, Durations.slow, EasingTypes.InOutCubic)
+	-- `at` (how far the top screen is in, 0 to 1) a step of `dt` towards
+	-- `target`: on a critically damped spring, from the speed it has (a
+	-- finger let go of gives it one); with Reduce motion, evenly over a
+	-- cross-fade's time. Whether it moved.
+	static fn step(bag: table, target: float, dt: float) -> boolean
+		local was: float = (bag.at as float?) ?? target
+		local x: float = was
+		local v: float = (bag.speed as float?) ?? 0.0
+
+		if MotionPrefs.reduced then
+			local way: float = dt / atLeast(MotionPrefs.crossFade, 0.01)
+
+			if x < target then
+				x = atMost(x + way, target)
+			else
+				x = atLeast(x - way, target)
+			end
+
+			v = 0.0
+		else
+			local k: float = (2.0 * Math.pi / NavigationStack.response) * (2.0 * Math.pi / NavigationStack.response)
+			local c: float = 2.0 * Math.sqrt(k)
+			local left: float = atMost(dt, 0.1)
+
+			while left > 0.0 do
+				local h: float = atMost(left, 1.0 / 240.0)
+				v = v + (-k * (x - target) - c * v) * h
+				x = x + v * h
+				left = left - h
+			end
+
+			if Math.abs(x - target) < 0.0005 and Math.abs(v) < 0.01 then
+				x = target
+				v = 0.0
+			end
+		end
+
+		bag.at = x
+		bag.speed = v
+
+		return x != was
+	end
+
+	-- Which screens are built for `at`: the root alone, the top alone, or
+	-- both, the top moving over the root.
+	static fn phase(at: float, dragging: boolean) -> string
+		if dragging then
+			return "moving"
+		elseif at <= 0.0 then
+			return "root"
+		elseif at >= 1.0 then
+			return "top"
+		end
+
+		return "moving"
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		if NavigationStack.motion(el.data.scratch, self.top != nil).step(dt) then
+		local bag: table = el.data.scratch
+		local target: float = 0.0
+
+		if self.top != nil then
+			target = 1.0
+		end
+
+		local dragging: boolean = bag.dragging == true
+
+		if dragging then
+			-- How fast the finger moves it, for when it is let go of.
+			local was: float = (bag.dragWas as float?) ?? ((bag.at as float?) ?? target)
+			local now: float = (bag.at as float?) ?? target
+
+			if dt > 0.0 then
+				bag.dragSpeed = ((bag.dragSpeed as float?) ?? 0.0) * 0.5 + ((now - was) / dt) * 0.5
+			end
+
+			bag.dragWas = now
+		else
+			NavigationStack.step(bag, target, dt)
+		end
+
+		local phase: string = NavigationStack.phase((bag.at as float?) ?? target, dragging)
+
+		if phase != ((bag.phase as string?) ?? phase) or (self.top == nil and bag.shownTop != nil and phase == "root") then
 			el.markNeedsBuild()
 		end
 	end
 
 	fn body(context: BuildContext) -> View
-		local scratch: table = context.data().scratch
+		local bag: table = context.data().scratch
 		local on: boolean = self.top != nil
-		local at: float = NavigationStack.motion(scratch, on).value
+
+		-- First built: as it is, not coming in.
+		if bag.at == nil then
+			bag.at = 0.0
+
+			if on then
+				bag.at = 1.0
+			end
+		end
 
 		-- Going back, the screen that was on top is drawn until it is
 		-- off; a new one replaces it.
 		if on then
-			scratch.shownTop = self.top
+			bag.shownTop = self.top
 		end
 
-		local leaving: View? = scratch.shownTop as View
+		local at: float = (bag.at as float?) ?? 0.0
+		local dragging: boolean = bag.dragging == true
+		local phase: string = NavigationStack.phase(at, dragging)
+		local leaving: View? = bag.shownTop as View?
 
-		if not on and at <= 0.0 then
-			scratch.shownTop = nil
+		if not on and phase == "root" then
+			bag.shownTop = nil
 			leaving = nil
 		end
 
-		-- Each in a slot of its own, so that each keeps its place, its
-		-- scrolling and its fields as the other comes and goes.
-		local under: View = StackScreen(self.root, key: "root")
-
-		if leaving == nil or at <= 0.0 then
-			return StackSlide({under}, 0.0, false)
+		if leaving == nil then
+			phase = "root"
 		end
 
-		if at >= 1.0 then
-			return StackSlide({StackScreen(leaving!, key: "top")}, 0.0, false)
+		bag.phase = phase
+
+		local moves: boolean = not MotionPrefs.reduced
+		local wide = fn() -> float
+			return (bag.width as float?) ?? 0.0
+		end
+		local now = fn() -> float
+			return (bag.at as float?) ?? 0.0
 		end
 
-		local over: View = leaving!
+		-- Each in a slot of its own, under its own key whatever is
+		-- shown, so that each keeps its place, its scrolling and its
+		-- fields as the other comes and goes.
+		local under: View = Motion(child: StackScreen(self.root, key: "root"), dx: fn() -> float
+			if not moves then
+				return 0.0
+			end
 
-		if MotionPrefs.reduced then
-			over = over.opacity(at)
+			return -wide() * now() / 3.0
+		end, key: "root")
+
+		if phase == "root" then
+			return StackSlide({under}, bag, false)
 		end
 
-		return StackSlide({under, StackScreen(over, key: "top")}, at, not MotionPrefs.reduced)
+		local over: View = Motion(child: StackScreen(leaving!, key: "top"), dx: fn() -> float
+			if not moves then
+				return 0.0
+			end
+
+			return wide() * (1.0 - now())
+		end, opacity: fn() -> float
+			if moves then
+				return 1.0
+			end
+
+			return now()
+		end, key: "top")
+
+		local screens: table<View> = {}
+
+		if phase == "moving" then
+			Table.insert(screens, under)
+
+			if moves then
+				Table.insert(screens, PushShade(bag, key: "shade"))
+			end
+		end
+
+		Table.insert(screens, over)
+
+		-- The edge a finger draws the screen back from.
+		local back: Action? = self.onBack
+		local edged: boolean = back != nil and on and Touch.on()
+
+		if edged then
+			Table.insert(screens, NavigationStack.edgeArea(bag, back!))
+		end
+
+		return StackSlide(screens, bag, edged)
+	end
+
+	-- The strip along the left edge: pressed, the screen under is built;
+	-- drawn across, the top screen follows the finger; let go of past half
+	-- way or flung, the way back is taken, else it goes back into place.
+	static fn edgeArea(bag: table, back: Action) -> View
+		return GestureArea(child: Spacer(), onTapDown: fn()
+			bag.dragging = true
+			bag.dragFrom = nil
+			bag.dragSpeed = 0.0
+			bag.dragWas = nil
+			bag.speed = 0.0
+		end, onDragTo: fn(x: float, y: float)
+			if bag.dragging != true then
+				return
+			end
+
+			if bag.dragFrom == nil then
+				bag.dragFrom = x
+			end
+
+			local width: float = atLeast((bag.width as float?) ?? 1.0, 1.0)
+			local moved: float = atLeast(x - ((bag.dragFrom as float?) ?? x), 0.0)
+
+			bag.at = Math.clamp(1.0 - moved / width, 0.0, 1.0)
+		end, onTapUp: fn()
+			if bag.dragging != true then
+				return
+			end
+
+			bag.dragging = false
+
+			local speed: float = (bag.dragSpeed as float?) ?? 0.0
+			local at: float = (bag.at as float?) ?? 1.0
+
+			bag.speed = speed
+
+			if at < 1.0 and (at < 0.5 or speed < -NavigationStack.fling) then
+				back()
+			end
+		end, key: "edge")
 	end
 end
 
@@ -108,18 +312,68 @@ class StackScreen extends View
 	end
 end
 
--- The two screens, the top one `at` of the way in.
+-- The dimming of the screen under the one coming in, and the shadow
+-- along the edge of that one: drawn from how far it is in as each frame
+-- is drawn, not built again.
+class PushShade extends View
+	bag: table
+
+	fn init(bag: table, key: string? = nil)
+		self.super(key)
+
+		self.bag = bag
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local at: float = (self.bag.at as float?) ?? 0.0
+
+		if at != ((el.data.scratch.shadeAt as float?) ?? -1.0) then
+			el.data.scratch.shadeAt = at
+			el.markMoved()
+		end
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local at: float = Math.clamp((self.bag.at as float?) ?? 0.0, 0.0, 1.0)
+		local w: float = el.size.width
+		local h: float = el.size.height
+		local edge: float = x + w * (1.0 - at)
+
+		-- The screen under it, a tenth darker once covered.
+		Graphics.setColor(0.0, 0.0, 0.0, 0.1 * at)
+		Graphics.rectangle("fill", x, y, edge - x, h)
+
+		-- The shadow: a dozen points wide, darkest at the edge.
+		local steps: integer = 8
+		local wideBy: float = 12.0 / (steps as float)
+
+		for i = 1, steps do
+			local share: float = (i as float) / (steps as float)
+			Graphics.setColor(0.0, 0.0, 0.0, 0.08 * share * share)
+			Graphics.rectangle("fill", edge - 12.0 + wideBy * ((i - 1) as float), y, wideBy, h)
+		end
+
+		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+	end
+end
+
+-- The screens, laid out over each other, each the stack's size; the edge
+-- a finger draws back from, where there is one, a strip at the left.
 class StackSlide extends View
 	screens: table<View>
-	at: float
-	moves: boolean
+	bag: table
+	edged: boolean
 
-	fn init(screens: table<View>, at: float, moves: boolean, key: string? = nil)
+	fn init(screens: table<View>, bag: table, edged: boolean, key: string? = nil)
 		self.super(key)
 
 		self.screens = claimedAll(screens)
-		self.at = at
-		self.moves = moves
+		self.bag = bag
+		self.edged = edged
 	end
 
 	fn childViews() -> table<View>
@@ -132,21 +386,22 @@ class StackSlide extends View
 		local count: integer = el.childCount()
 		local i: integer = 1
 
+		self.bag.width = size.width
+
 		while i <= count do
 			local child: Element? = el.childAt(i)
 
 			if child != nil then
-				child!.layout(tight)
+				if self.edged and i == count then
+					child!.layout(Constraints.tight(Size(atMost(NavigationStack.edge, size.width), size.height)))
+				else
+					child!.layout(tight)
+				end
+
 				child!.offset = Offset(0.0, 0.0)
 			end
 
 			i = i + 1
-		end
-
-		if count == 2 and self.moves then
-			local w: float = size.width
-			el.childAt(1)!.offset = Offset(-w * self.at / 3.0, 0.0)
-			el.childAt(2)!.offset = Offset(w * (1.0 - self.at), 0.0)
 		end
 
 		return size

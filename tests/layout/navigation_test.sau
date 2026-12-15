@@ -1,0 +1,156 @@
+from init import *
+
+-- A navigation stack pushing its screen in, as an iPhone's: sliding on a
+-- spring with a shadow, nothing faded, not built again as it moves, and
+-- drawn back from the left edge by a finger.
+
+class Shown
+	static top: boolean = false
+	static builds: integer = 0
+	static backs: integer = 0
+end
+
+-- The top screen, counting how often it is built.
+class Page extends View
+	fn body(context: BuildContext) -> View
+		Shown.builds += 1
+		return Text("Documents")
+	end
+end
+
+class Host extends View
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if el.data.scratch.top != Shown.top then
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		context.data().scratch.top = Shown.top
+		local top: View? = nil
+		if Shown.top then
+			top = Page()
+		end
+		return NavigationStack(root: Text("Places"), top: top, onBack: fn() -> nil
+			Shown.backs += 1
+			Shown.top = false
+		end, key: "stack")
+	end
+end
+
+describe "A navigation stack" do
+	before do
+		Shown.top = false
+		Shown.builds = 0
+		Shown.backs = 0
+	end
+
+	after do
+		Touch.setOn(false)
+		MotionPrefs.reduced = false
+	end
+
+	test "slides the next screen in from the right, the one under it going left" do
+		local t = Tester(Host(), width: 300, height: 200)
+		Shown.top = true
+		t.pump(6)
+		local top = t.find("Documents").frame.x
+		local under = t.find("Places").frame.x
+		expect(top > 0.0 and top < 300.0).toBeTrue()
+		expect(under < 0.0 and under > -100.0).toBeTrue()
+		t.wait(1.0)
+		expect(t.find("Documents").frame.x).toBe(0.0)
+		expect(t.has("Places")).toBeFalse()
+		t.close()
+	end
+
+	test "slows into place without going past it" do
+		local t = Tester(Host(), width: 300, height: 200)
+		Shown.top = true
+		t.pump(2)
+		local last = 300.0
+		for i = 1, 60 do
+			t.pump(1)
+			if t.has("Documents") then
+				local x = t.find("Documents").frame.x
+				expect(x <= last).toBeTrue()
+				expect(x >= 0.0).toBeTrue()
+				last = x
+			end
+		end
+		expect(last).toBe(0.0)
+		t.close()
+	end
+
+	test "is not built again for each step of the slide" do
+		local t = Tester(Host(), width: 300, height: 200)
+		Shown.top = true
+		t.wait(1.0)
+		expect(Shown.builds <= 3).toBeTrue()
+		t.close()
+	end
+
+	test "goes back the way it came" do
+		Shown.top = true
+		local t = Tester(Host(), width: 300, height: 200)
+		t.settle()
+		Shown.top = false
+		t.pump(6)
+		local top = t.find("Documents").frame.x
+		expect(top > 0.0 and top < 300.0).toBeTrue()
+		expect(t.has("Places")).toBeTrue()
+		t.wait(1.0)
+		expect(t.has("Documents")).toBeFalse()
+		expect(t.find("Places").frame.x).toBe(0.0)
+		t.close()
+	end
+
+	test "is shown in place when it starts with a screen on top" do
+		Shown.top = true
+		local t = Tester(Host(), width: 300, height: 200)
+		t.pump(1)
+		expect(t.find("Documents").frame.x).toBe(0.0)
+		expect(t.has("Places")).toBeFalse()
+		t.close()
+	end
+
+	test "a finger drawn from the left edge past half way goes back" do
+		Touch.setOn(true)
+		Shown.top = true
+		local t = Tester(Host(), width: 300, height: 200)
+		t.settle()
+		t.dragAt(4.0, 100.0, 200.0, 0.0, steps: 12)
+		expect(Shown.backs).toBe(1)
+		t.wait(1.0)
+		expect(t.has("Documents")).toBeFalse()
+		expect(t.has("Places")).toBeTrue()
+		t.close()
+	end
+
+	test "a finger drawn a little way and let go of slowly stays" do
+		Touch.setOn(true)
+		Shown.top = true
+		local t = Tester(Host(), width: 300, height: 200)
+		t.settle()
+		t.dragAt(4.0, 100.0, 40.0, 0.0, steps: 40)
+		expect(Shown.backs).toBe(0)
+		t.wait(1.0)
+		expect(t.find("Documents").frame.x).toBe(0.0)
+		t.close()
+	end
+
+	test "with Reduce motion, the screen comes in where it stays" do
+		MotionPrefs.reduced = true
+		local t = Tester(Host(), width: 300, height: 200)
+		Shown.top = true
+		t.pump(3)
+		expect(t.find("Documents").frame.x).toBe(0.0)
+		t.wait(1.0)
+		expect(t.has("Places")).toBeFalse()
+		t.close()
+	end
+end
