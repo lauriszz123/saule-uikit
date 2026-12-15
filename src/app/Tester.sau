@@ -166,6 +166,15 @@ export class Tester
 		local root: Element = self.frame.rootElement
 		local wide: integer, high: integer = Window.getSize()
 		local window: table<float> = {0.0, 0.0, Display.toLogical(wide as float), Display.toLogical(high as float)}
+		-- Inside the strips the display server draws over (a tablet's
+		-- status bar and home bar): what does not scroll stays out of them.
+		local top: float, right: float, bottom: float, left: float = Window.getInsets()
+		local clear: table<float> = {
+			Display.toLogical(left),
+			Display.toLogical(top),
+			window[3]! - Display.toLogical(right),
+			window[4]! - Display.toLogical(bottom),
+		}
 		Tester.textsIn(root, false, allow, seen)
 
 		for one: SeenText in seen do
@@ -187,6 +196,8 @@ export class Tester
 			local drawn: boolean = #one.lines > 1 or (#one.lines == 1 and one.lines[1]! != "")
 			if drawn and not scrolls and not Tester.inside(ink, Tester.meet(clip, window)) then
 				Table.insert(found, "cut off: \"" .. said .. "\" " .. where .. " in " .. Tester.box(Tester.meet(clip, window)))
+			elseif drawn and not scrolls and not Tester.inside(ink, clear) then
+				Table.insert(found, "under the bars: \"" .. said .. "\" " .. where .. " outside " .. Tester.box(clear))
 			elseif drawn and not Tester.inside(ink, own) then
 				Table.insert(found, "out of its box: \"" .. said .. "\" " .. where .. " in " .. Tester.box(own))
 			end

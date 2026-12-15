@@ -153,4 +153,22 @@ describe "Layout problems" do
 		expect(found).toHaveLength(1)
 		expect(found[1]!).toContain("cut short: \"/home/someone")
 	end
+
+	test "on a tablet, text that does not scroll is kept out of the home bar" do
+		-- Pinned to the window's foot, below what the app was given.
+		t = Tester(ZStack(children: {
+			Positioned(child: Text("Uptime: 4:55"), left: 10.0, bottom: -12.0),
+		}), device: Device.tabletUpright())
+		local found = t!.layoutProblems()
+		expect(found).toHaveLength(1)
+		expect(found[1]!).toContain("under the bars: \"Uptime")
+	end
+
+	test "text that scrolls under the bars is fine" do
+		t = Tester(ScrollView(child: VStack do
+			Spacer().frame(height: 1200.0)
+			Text("Further down")
+		end), device: Device.tabletUpright())
+		expect(t!.layoutProblems()).toEqual({})
+	end
 end
