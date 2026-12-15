@@ -1,4 +1,4 @@
-from shine import Graphics, Image, Quad
+from shine import Graphics, Image, Quad, Timer
 from core.Assets import *
 from core.Geometry import *
 
@@ -18,12 +18,16 @@ from core.Geometry import *
 -- They are process-wide, matching the engine's own registry.
 export class Images
 	static local handles: table<string, Image> = {}
-	static local failed: table = {}
+	-- When each path failed, by `Timer.getTime`.
+	static local failed: table<string, float> = {}
+	static retryAfter: float = 3.0
 	-- The window they were loaded for (`Display.window`).
 	static local handlesWindow: integer = 0
 
 	-- The image at `path`, or nil if it could not be loaded. A failed path is
-	-- remembered so a missing file doesn't retry the decode 60 times a second.
+	-- remembered so a missing file doesn't retry the decode 60 times a second,
+	-- and tried again after `retryAfter` seconds: a file being written (a
+	-- picture still arriving, one replaced in place) loads once it is whole.
 	--
 	-- Relative paths are read against the project root, not the working
 	-- directory — see `Assets.resolve` for why. Caching is keyed on the path as
@@ -46,21 +50,28 @@ export class Images
 			return cached
 		end
 
-		if failed[path] == true then
-			return nil
+		local failedAt: float? = failed[path]
+		if failedAt != nil then
+			local since: float = Timer.getTime() - failedAt!
+			if since >= 0.0 and since < Images.retryAfter then
+				return nil
+			end
 		end
 
 		local resolved: string = Assets.resolve(path)
 		local handle: Image? = Graphics.loadImage(resolved)
 
 		if handle == nil then
-			failed[path] = true
-			println("Images.load: cannot load " .. resolved)
+			if failedAt == nil then
+				println("Images.load: cannot load " .. resolved)
+			end
+			failed[path] = Timer.getTime()
 
 			return nil
 		end
 
 		handles[path] = handle!
+		Table.removeKey(failed, path)
 
 		return handle
 	end

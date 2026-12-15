@@ -1,0 +1,23 @@
+from init import *
+
+-- A picture that failed to load (still arriving, or replaced in place
+-- as it was read) is tried again a little later, not left blank.
+describe "A picture" do
+  test "that failed to load loads once its file is whole" do
+    local t = Tester(Text("Pictures"), width: 100, height: 100)
+    local path = Os.tmpname() .. ".png"
+    local half = Io.open(path, IoMode.Write)!
+    half.write("PNG, half")
+    half.close()
+    expect(Images.load(path) == nil).toBeTrue()
+    -- Now whole: a real picture copied over it.
+    local root = Os.getenv("SAULE_TEST_ROOT") ?? "."
+    Os.execute("cp '" .. root .. "/tests/snapshots/scroll edge.png' '" .. path .. "'")
+    -- Not straight away: a missing file is not read every frame.
+    expect(Images.load(path) == nil).toBeTrue()
+    t.wait(Images.retryAfter + 0.5)
+    expect(Images.load(path) != nil).toBeTrue()
+    Os.remove(path)
+    t.close()
+  end
+end
