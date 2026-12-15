@@ -65,8 +65,62 @@ export class Date
 		self.day = day
 	end
 
+	-- Today where the computer is (`zoned`).
 	static fn today() -> Date
-		return Date(parseInt(Os.date("%Y")), parseInt(Os.date("%m")), parseInt(Os.date("%d")))
+		return Date.of(Date.zoned(Os.time()))
+	end
+
+	-- Saule's `Os.date` is UTC. Where the computer's time zone is known,
+	-- Saule Linux's init writes what it means now to `timeFile`: "ZONE
+	-- SECONDS-AHEAD CHANGES-AT SECONDS-AHEAD-AFTER". `zoned` moves a moment
+	-- by that, for `Os.date` to show it as the computer's clock does.
+	static timeFile: string = "/run/saule/time"
+	static local aheadReadAt: integer = -1000
+	static local readFrom: string = ""
+	static local ahead: integer = 0
+	static local changesAt: integer = 0
+	static local aheadAfter: integer = 0
+
+	-- `seconds` (Unix time) moved to the computer's time zone: what to
+	-- give `Os.date` and `of`. Unchanged where no zone is known.
+	static fn zoned(seconds: integer) -> integer
+		local now: integer = Os.time()
+		-- Read again every 10 s: a zone just chosen shows soon.
+		if now - Date.aheadReadAt >= 10 or now < Date.aheadReadAt or Date.readFrom != Date.timeFile then
+			Date.readFrom = Date.timeFile
+			Date.aheadReadAt = now
+			Date.readZone()
+		end
+		if Date.changesAt > 0 and seconds >= Date.changesAt then
+			return seconds + Date.aheadAfter
+		end
+		return seconds + Date.ahead
+	end
+
+	static local fn readZone() -> nil
+		Date.ahead = 0
+		Date.changesAt = 0
+		Date.aheadAfter = 0
+		local file = Io.open(Date.timeFile, IoMode.Read)
+		if file == nil then
+			return
+		end
+		local words = String.split(String.trim(file!.read("l") ?? ""), " ")
+		file!.close()
+		if #words < 4 then
+			return
+		end
+		Date.ahead = Date.signed(words[2]!)
+		Date.changesAt = Date.signed(words[3]!)
+		Date.aheadAfter = Date.signed(words[4]!)
+	end
+
+	-- `text` as a whole number, with its sign.
+	static fn signed(text: string) -> integer
+		if String.starts(text, "-") then
+			return -parseInt(String.sub(text, 2))
+		end
+		return parseInt(text)
 	end
 
 	-- The day of the moment `seconds` (Unix time), as `Os.date` has it.

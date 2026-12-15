@@ -138,9 +138,11 @@ export class Locale
 	-- this year "5 December at 09:21" or "December 5 at 09:21", another
 	-- year's with it, "5 December 2025 at 09:21". `now` for a test to say.
 	static fn moment(seconds: integer, now: integer? = nil) -> string
-		local day: Date = Date.of(seconds)
-		local today: Date = Date.of(now ?? Os.time())
-		local time: string = Os.date("%H:%M", seconds)
+		-- Where the computer is, not UTC.
+		local at: integer = Date.zoned(seconds)
+		local day: Date = Date.of(at)
+		local today: Date = Date.of(Date.zoned(now ?? Os.time()))
+		local time: string = Os.date("%H:%M", at)
 
 		if day.equals(today) then
 			return "Today at " .. time

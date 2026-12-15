@@ -90,4 +90,27 @@ describe "The locale" do
     expect(Locale.moment(now - 9 * 86400, now)).toBe("5 December at " .. at(now - 9 * 86400))
     expect(Locale.moment(now - 374 * 86400, now)).toBe("5 December 2025 at " .. at(now - 374 * 86400))
   end
+
+  test "says it in the computer's time zone, not UTC" do
+    local file = Os.tmpname()
+    local out = Io.open(file, IoMode.Write)!
+    -- Vilnius in winter, as init writes it: two hours ahead, then three
+    -- from 2027-03-28 01:00 UTC.
+    out.write("Europe/Vilnius 7200 1806195600 10800\n")
+    out.close()
+    local kept = Date.timeFile
+    Date.timeFile = file
+    -- 2026-12-15 22:09 UTC: 00:09 on the 16th in Vilnius.
+    local now = 1797372581
+    expect(Locale.moment(now - 60, now)).toBe("Today at 00:08")
+    -- 21:30 UTC is 23:30 the day before there.
+    expect(Locale.moment(now - 2340, now)).toBe("Yesterday at 23:30")
+    expect(Date.of(Date.zoned(now)).toString()).toBe("2026-12-16")
+    -- After the change to summer time: three hours ahead.
+    expect(Os.date("%H:%M", Date.zoned(1806195600 + 3600))).toBe("05:00")
+    -- No file (not Saule Linux): UTC.
+    Date.timeFile = "/nowhere/time"
+    expect(Locale.moment(now - 60, now)).toBe("Today at 22:08")
+    Date.timeFile = kept
+  end
 end
