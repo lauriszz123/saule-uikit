@@ -468,6 +468,16 @@ class StackSlide extends View
 		return self.screens
 	end
 
+	-- Inside its own box: a screen going off to the side is drawn up to
+	-- its edge, not over what is beside the stack (a computer's sidebar).
+	fn paint(el: Element, x: float, y: float) -> nil
+		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+
+		Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+		el.paintChildren(x, y)
+		Graphics.setScissor(sx, sy, sw, sh)
+	end
+
 	fn layout(el: Element, constraints: Constraints) -> Size
 		local size: Size = constraints.biggest()
 		local tight: Constraints = Constraints.tight(size)

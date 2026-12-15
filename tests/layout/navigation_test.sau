@@ -95,6 +95,28 @@ class Nested extends Host
 	end
 end
 
+-- A red sidebar 100 points wide, and beside it a stack.
+class Beside extends Host
+	static paper: Color? = nil
+	static kept: boolean = false
+	fn body(context: BuildContext) -> View
+		context.data().scratch.top = Shown.top
+		local top: View? = nil
+		if Shown.top then
+			top = Page()
+		end
+		local stack = NavigationStack(root: Text("Places"), top: top, background: Beside.paper, key: "stack")
+		local shown: View = stack
+		if Beside.kept then
+			shown = LazyView(child: stack)
+		end
+		return HStack(alignment: StackAlignment.Fill) do
+			Spacer().frame(width: 100.0).background(Color.rgb(255, 0, 0))
+			shown.expanded()
+		end
+	end
+end
+
 describe "A navigation stack" do
 	before do
 		Shown.top = false
@@ -107,6 +129,7 @@ describe "A navigation stack" do
 	after do
 		Touch.setOn(false)
 		MotionPrefs.reduced = false
+		AppLoop.partial = false
 	end
 
 	test "slides the next screen in from the right, the one under it going left" do
@@ -278,6 +301,55 @@ describe "A navigation stack" do
 		t.settle()
 		expect(Shown.backs).toBe(1)
 		expect(t.has("Places")).toBeTrue()
+		t.close()
+	end
+
+	-- Settings on a computer: the sidebar beside the pane, and the screen
+	-- drawn again only where it changed. The screen going left under the
+	-- one coming in was drawn over the sidebar, and left behind there.
+	test "draws nothing outside its own box, and leaves nothing behind" do
+		Beside.paper = nil
+		Beside.kept = false
+		NavigationStackChecks.beside()
+	end
+
+	-- On a computer's window of glass, the window's colour see-through,
+	-- inside a kept picture (`LazyView`), as Settings' panes are.
+	test "on a see-through ground in a kept picture, leaves nothing behind" do
+		Beside.paper = Color(0.15, 0.15, 0.17, 0.7)
+		Beside.kept = true
+		NavigationStackChecks.beside()
+	end
+end
+
+class NavigationStackChecks
+	static fn beside() -> nil
+		AppLoop.partial = true
+		local t = Tester(Beside(), width: 400, height: 200)
+		Shown.top = true
+		for i = 1, 12 do
+			t.pump(1)
+			local r, g, b = Tester.rgb(t.pixel(50.0, 100.0))
+			expect(r > 200 and g < 60 and b < 60).toBeTrue()
+		end
+		t.settle()
+		-- Settled: as it is when drawn whole.
+		local seen: table<integer> = {}
+		for y in {5.0, 9.0, 13.0, 100.0} do
+			for x = 101, 399, 3 do
+				Table.insert(seen, t.pixel(x as float, y))
+			end
+		end
+		Repaint.request()
+		t.pump(2)
+		local i = 1
+		for y in {5.0, 9.0, 13.0, 100.0} do
+			for x = 101, 399, 3 do
+				expect(t.pixel(x as float, y)).toBe(seen[i])
+				i += 1
+			end
+		end
+		AppLoop.partial = false
 		t.close()
 	end
 end
