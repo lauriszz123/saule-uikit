@@ -180,6 +180,50 @@ describe "Scrolling" do
 		t.close()
 	end
 
+	-- An app's page with a row of screenshots in it, as a touchpad
+	-- scrolls it (fractions of a notch): up and down over the row moves
+	-- the page, sideways the row; a mouse's wheel turns the row.
+	test "a touchpad gesture goes to the view that scrolls its way" do
+		local shots: table<View> = {}
+		for i = 1, 8 do
+			Table.insert(shots, Text("Shot " .. tostring(i)).frame(width: 120.0, height: 80.0))
+		end
+		local page = ScrollView(child: VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+			Text("Top").frame(height: 100.0)
+			ScrollView(axis: ScrollAxis.Horizontal, child: HStack(spacing: 0.0, children: shots)).frame(height: 80.0)
+			Text("Bottom").frame(height: 600.0)
+		end)
+		local t = Tester(page, width: 300, height: 300)
+		local turn = fn(dx: float, dy: float) -> nil
+			for i = 1, 4 do
+				Headless.scroll(dx, dy)
+				t.pump(2)
+			end
+			t.settle()
+			t.wait(0.5)
+		end
+		t.hover("Shot 1")
+		-- Up and down over the row: the page.
+		turn(0.0, -0.5)
+		expect(at(t, "Top").y < 0.0).toBeTrue()
+		expect(at(t, "Shot 1").x).toBe(0.0)
+		turn(0.0, 0.5)
+		expect(at(t, "Top").y).toBe(0.0)
+		-- Sideways, a little up and down too: the row.
+		t.hover("Shot 1")
+		turn(-0.6, 0.1)
+		expect(at(t, "Shot 1").x < 0.0).toBeTrue()
+		expect(at(t, "Top").y).toBe(0.0)
+		t.close()
+		-- A mouse's wheel over the row: the row, which has no other way.
+		local u = Tester(page, width: 300, height: 300)
+		u.hover("Shot 1")
+		Headless.scroll(0.0, -1.0)
+		u.settle()
+		expect(at(u, "Shot 1").x < 0.0).toBeTrue()
+		u.close()
+	end
+
 	-- Under a heading that is no bar, a row cut at the edge, the list
 	-- scrolled less than the whole fade: nothing of it shows there.
 	test "nothing that has scrolled past an open end shows at its edge" do

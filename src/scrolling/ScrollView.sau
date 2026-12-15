@@ -680,6 +680,14 @@ export class ScrollView extends View
 		return GestureArea(
 			child: viewport,
 			onScroll: fn(dx: float, dy: float)
+				-- A mouse's wheel turns in whole notches; a touchpad's
+				-- fingers in fractions of one, both ways at once.
+				local wheel: boolean = dx == (Math.floor(dx) as float) and dy == (Math.floor(dy) as float)
+				-- Which way the fingers go, as at a gesture's start a Mac
+				-- gives it to a view that scrolls that way: up and down to a
+				-- page, sideways to a row inside it.
+				local across: boolean = Math.abs(dx) > Math.abs(dy)
+
 				-- Wheel up is positive, and scrolling up means a smaller offset.
 				local delta: float = -dy
 
@@ -693,9 +701,9 @@ export class ScrollView extends View
 						delta = dx
 					end
 
-					-- A horizontal view is usually driven by a vertical wheel,
-					-- so fall back to it when there is no sideways movement.
-					if delta == 0.0 then
+					-- A horizontal view is driven by a mouse's wheel, which
+					-- turns only up and down; a touchpad goes sideways.
+					if delta == 0.0 and wheel then
 						delta = -dy
 					end
 				end
@@ -715,6 +723,10 @@ export class ScrollView extends View
 					going = shown != nil and shown!.isMounted() and shown!.owner == context.owner()
 				end
 				if going and ScrollView.latched != controller then
+					return false
+				end
+				-- A new gesture the other way is for a view that scrolls so.
+				if not going and not wheel and across == vertical then
 					return false
 				end
 
