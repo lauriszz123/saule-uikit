@@ -317,9 +317,12 @@ export class TextField extends View
 	end
 
 	-- What it is to a screen reader: the text as it is now, typed or
-	-- given (a field that keeps its own text has it in `scratch`).
-	fn semantics(el: Element) -> Semantics?
-		local shown: string = (el.data.scratch.text as string?) ?? self.value ?? ""
+	-- given (a field that keeps its own text has it in `scratch`). Said
+	-- of its box (`noted`), not of all the room it is given: a field
+	-- given a whole window is a line at the top of it, and a tap where
+	-- the screen reader says it is lands in it.
+	local fn described(scratch: table) -> Semantics
+		local shown: string = (scratch.text as string?) ?? self.value ?? ""
 
 		if self.obscure then
 			shown = String.rep("•", String.len(shown))
@@ -688,7 +691,8 @@ export class TextField extends View
 	-- The field with its error under it, or the line kept for one. Always
 	-- in the same column, so that an error appearing as it is typed in does
 	-- not rebuild the field away from the keyboard.
-	local fn noted(field: View, scratch: table) -> View
+	local fn noted(box: View, scratch: table) -> View
+		local field: View = Accessible(described: self.described(scratch), child: box)
 		local note: View = Frame()
 		local wrong: string? = self.error
 

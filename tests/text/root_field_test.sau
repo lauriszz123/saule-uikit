@@ -1,0 +1,19 @@
+from init import *
+
+describe "A field on its own" do
+	test "a field that is the whole window takes the keyboard when tapped" do
+		local t = Tester(TextField(placeholder: "Name"), width: 300, height: 100)
+		t.tap("Name")
+		expect(t.focused() != nil).toBe(true)
+		t.typeText("Ada")
+		expect(t.has("Ada")).toBe(true)
+		t.close()
+	end
+
+	test "and in a stack, as ever" do
+		local t = Tester(VStack(children: {TextField(placeholder: "Name")}).padding(10.0), width: 300, height: 100)
+		t.tap("Name")
+		expect(t.focused() != nil).toBe(true)
+		t.close()
+	end
+end
