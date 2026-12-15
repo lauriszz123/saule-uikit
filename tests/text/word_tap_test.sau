@@ -1,0 +1,77 @@
+from init import *
+from shine import Headless
+
+-- A word double-tapped in a text editor is chosen whole: by a mouse, and
+-- by a finger, which moves a little as it touches.
+class Typed
+	static words: string = "ybh bybyvtvtvyvy y hhby"
+	static text: string = ""
+end
+
+local fn opened() -> Tester
+	Typed.text = Typed.words
+	local changed = fn(text: string) -> nil
+		Typed.text = text
+	end
+	local editor = TextEditor(value: Typed.words, onChanged: changed, padding: EdgeInsets.all(0.0), width: 560.0)
+	return Tester(editor.padding(20.0), width: 600, height: 200)
+end
+
+-- The point over the middle of the second word, in the window.
+local fn overWord(t: Tester) -> (float, float)
+	local box = t.find(nil, AccessRole.TextArea).frame
+	local style = TextStyle(size: TextRole.Body.size())
+	local x = box.x + style.measure("ybh bybyv").width
+	return x, box.y + style.measure("y").height / 2.0
+end
+
+local fn press(x: float, y: float) -> nil
+	Headless.moveMouse(Display.toPhysical(x), Display.toPhysical(y))
+	Headless.pressMouse(1)
+end
+
+-- A finger's tap: down, a wobble of a point or two, up.
+local fn fingerTap(t: Tester, x: float, y: float) -> nil
+	press(x, y)
+	t.pump()
+	Headless.moveMouse(Display.toPhysical(x + 1.5), Display.toPhysical(y + 1.0))
+	t.pump()
+	Headless.moveMouse(Display.toPhysical(x + 2.5), Display.toPhysical(y + 0.5))
+	t.pump()
+	Headless.releaseMouse(1)
+	t.pump()
+end
+
+describe "A word double-tapped" do
+	test "with a mouse is chosen whole" do
+		local t = opened()
+		local x, y = overWord(t)
+		t.tapAt(x + 200.0, y)
+		t.wait(0.5)
+		press(x, y)
+		t.pump()
+		Headless.releaseMouse(1)
+		t.pump()
+		press(x, y)
+		t.pump()
+		Headless.releaseMouse(1)
+		t.settle()
+		t.typeText("X")
+		expect(Typed.text).toBe("ybh X y hhby")
+		t.close()
+	end
+
+	test "with a finger is chosen whole, the finger's wobble no drag" do
+		local t = opened()
+		t.useFinger()
+		local x, y = overWord(t)
+		fingerTap(t, x + 200.0, y)
+		t.wait(0.5)
+		fingerTap(t, x, y)
+		fingerTap(t, x, y)
+		t.settle()
+		t.typeText("X")
+		expect(Typed.text).toBe("ybh X y hhby")
+		t.close()
+	end
+end
