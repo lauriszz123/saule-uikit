@@ -372,12 +372,24 @@ export class FocusManager
 		self.setFocus(nil)
 	end
 
+	-- A press that leaves the keyboard where it is, wherever it lands:
+	-- said by what was pressed, as the press is routed (an edit menu's
+	-- item, over the text it edits).
+	static local kept: boolean = false
+
+	static fn keepFocus() -> nil
+		FocusManager.kept = true
+	end
+
 	-- A press at `x`, `y` (window coordinates) has been routed; `before`
 	-- had the keyboard when it came. Still having it, with the press
 	-- outside it, a control (a field, a row) lets the keyboard go, as a
 	-- click elsewhere in a Mac's window takes it off a field.
 	fn pressedAt(x: float, y: float, before: Element?) -> nil
-		if before == nil or self.focused != before then
+		local kept: boolean = FocusManager.kept
+		FocusManager.kept = false
+
+		if kept or before == nil or self.focused != before then
 			return
 		end
 

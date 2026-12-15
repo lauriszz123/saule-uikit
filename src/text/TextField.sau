@@ -14,6 +14,7 @@ from core.Input import *
 from core.Callbacks import *
 from framework.Diagnostics import *
 from text.TextEngine import *
+from text.TouchText import *
 from layout.Boxes import *
 from layout.Stacks import *
 
@@ -465,6 +466,27 @@ export class TextField extends View
 			inner = inner.cursor("ibeam")
 		end
 
+		-- Lent to the edit menu and handles a finger has (`TouchText`):
+		-- the line in the middle of the field's height.
+		local touch = fn() -> TouchText
+			return TouchText(editor, fn(index: integer, area: Size) -> Rect
+				local left: float = inset
+				if Locale.rightToLeft() then
+					left = area.width - inset - style.measure(shown).width
+				end
+				local high: float = style.lineHeight()
+
+				return Rect(left + style.caretX(shown, index), (area.height - high) / 2.0, 2.0, high)
+			end, fn(x: float, y: float, area: Size) -> integer
+				local left: float = inset
+				if Locale.rightToLeft() then
+					left = area.width - inset - style.measure(shown).width
+				end
+
+				return style.indexAt(shown, x - left)
+			end, scratch, plain: true)
+		end
+
 		local field: View = Focus(
 			child: GestureArea(
 				child: inner,
@@ -473,6 +495,7 @@ export class TextField extends View
 					-- the app opened, or kept with the keyboard put away):
 					-- the want of text said again, so the system's on-screen
 					-- keyboard comes up for it, as it does for a field tapped.
+					scratch.hadFocus = node.hasFocus()
 					if node.hasFocus() and Mouse.isTouch() then
 						Keyboard.setTextInput(false)
 						Keyboard.setTextInput(true)
@@ -480,10 +503,26 @@ export class TextField extends View
 					node.requestFocus()
 				end,
 				onTapAt: fn(x: float, y: float)
-					editor.placeCaret(style.indexAt(shown, into(x)), false)
+					local index: integer = style.indexAt(shown, into(x))
+					-- A finger's tap on the caret brings the edit menu, and
+					-- leaves the caret where it is.
+					if TouchText.tapped(touch(), index, scratch.hadFocus == true) then
+						return
+					end
+					editor.placeCaret(index, false)
 				end,
 				onDoubleTapAt: fn(x: float, y: float)
 					editor.selectWord(style.indexAt(shown, into(x)))
+					TouchText.chose(touch())
+				end,
+				-- Held by a finger: the caret there and the edit menu; a
+				-- right-click: the menu a Mac has.
+				onSecondaryTapAt: fn(x: float, y: float)
+					if Mouse.isTouch() then
+						TouchText.held(touch(), style.indexAt(shown, into(x)))
+					else
+						TouchText.rightClicked(touch(), context, x, y)
+					end
 				end,
 				onTripleTapAt: fn(x: float, y: float)
 					editor.selectAll()
@@ -511,6 +550,9 @@ export class TextField extends View
 				data.focused = gained
 				if gained and self.selectOnFocus then
 					editor.selectAll()
+				end
+				if not gained then
+					TouchText.lost(scratch)
 				end
 				context.markNeedsBuild()
 			end

@@ -81,6 +81,7 @@ export from text.LineMap import *
 export from text.TextEngine import *
 export from text.TextField import *
 export from text.TextEditor import *
+export from text.TouchText import *
 
 -- Controls.
 export from controls.Support import *

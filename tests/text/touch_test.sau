@@ -1,0 +1,241 @@
+from init import *
+from shine import Clipboard, Headless
+
+-- Text edited with a finger, as on an iPad: the edit menu over what is
+-- chosen or over the caret, handles at a selection's ends; with a mouse,
+-- a right-click's menu instead.
+class Typed
+	static words: string = "ybh bybyvtvtvyvy y hhby"
+	static text: string = ""
+end
+
+fn editor() -> Tester
+	Typed.text = Typed.words
+	local changed = fn(text: string) -> nil
+		Typed.text = text
+	end
+	local view = TextEditor(value: Typed.words, onChanged: changed, padding: EdgeInsets.all(0.0), width: 560.0)
+	local t = Tester(view.padding(20.0).aligned(Alignment.center()), width: 600, height: 400)
+	-- Emptied once the window is open: before, it is the desktop's own.
+	Clipboard.set("")
+	return t
+end
+
+fn field() -> Tester
+	Typed.text = Typed.words
+	local changed = fn(text: string) -> nil
+		Typed.text = text
+	end
+	local view = TextField(value: Typed.words, onChanged: changed, width: 400.0)
+	local t = Tester(view.padding(20.0).aligned(Alignment.center()), width: 600, height: 400)
+	-- Emptied once the window is open: before, it is the desktop's own.
+	Clipboard.set("")
+	return t
+end
+
+-- The point over the middle of the second word.
+fn overWord(t: Tester, role: AccessRole, inset: float) -> (float, float)
+	local box = t.find(nil, role).frame
+	local style = TextStyle(size: TextRole.Body.size())
+	return box.x + inset + style.measure("ybh bybyv").width, box.y + box.height / 2.0
+end
+
+fn editorWord(t: Tester) -> (float, float)
+	local box = t.find(nil, AccessRole.TextArea).frame
+	local style = TextStyle(size: TextRole.Body.size())
+	return box.x + style.measure("ybh bybyv").width, box.y + style.measure("y").height / 2.0
+end
+
+fn press(x: float, y: float) -> nil
+	Headless.moveMouse(Display.toPhysical(x), Display.toPhysical(y))
+	Headless.pressMouse(1)
+end
+
+fn tapAt(t: Tester, x: float, y: float) -> nil
+	press(x, y)
+	t.pump()
+	Headless.releaseMouse(1)
+	t.pump()
+end
+
+fn doubleTapAt(t: Tester, x: float, y: float) -> nil
+	tapAt(t, x, y)
+	tapAt(t, x, y)
+	t.settle()
+end
+
+-- The buttons in `node`, by name, in order.
+fn buttons(node: AccessNode, out: table<string>) -> nil
+	if node.semantics.role == AccessRole.Button and node.semantics.label != nil then
+		Table.insert(out, node.semantics.label!)
+	end
+	for child in node.children do
+		buttons(child, out)
+	end
+end
+
+-- The edit menu's items, by name, as shown.
+fn menu(t: Tester) -> table<string>
+	local out: table<string> = {}
+	for node in t.findAll("Edit", AccessRole.Menu) do
+		buttons(node, out)
+	end
+	return out
+end
+
+describe "Text edited with a finger" do
+	after do
+		TouchText.dismiss()
+	end
+
+	test "a word double-tapped has the edit menu over it, and handles" do
+		local t = editor()
+		t.useFinger()
+		local x, y = editorWord(t)
+		doubleTapAt(t, x, y)
+		expect(menu(t)).toEqual({"Cut", "Copy", "Select All"})
+		expect(t.has("Selection Start", AccessRole.Button)).toBeTrue()
+		expect(t.has("Selection End", AccessRole.Button)).toBeTrue()
+		t.close()
+	end
+
+	test "Copy copies what is chosen, and the menu goes" do
+		local t = editor()
+		t.useFinger()
+		local x, y = editorWord(t)
+		doubleTapAt(t, x, y)
+		t.tap("Copy", AccessRole.Button)
+		expect(Clipboard.get()).toBe("bybyvtvtvyvy")
+		expect(#menu(t)).toBe(0)
+		expect(Typed.text).toBe(Typed.words)
+		t.close()
+	end
+
+	test "Cut takes what is chosen out" do
+		local t = editor()
+		t.useFinger()
+		local x, y = editorWord(t)
+		doubleTapAt(t, x, y)
+		t.tap("Cut", AccessRole.Button)
+		expect(Clipboard.get()).toBe("bybyvtvtvyvy")
+		expect(Typed.text).toBe("ybh  y hhby")
+		t.close()
+	end
+
+	test "a tap on the caret brings Select, Select All and Paste" do
+		local t = editor()
+		Clipboard.set("pasted")
+		t.useFinger()
+		local x, y = editorWord(t)
+		tapAt(t, x, y)
+		t.wait(0.6)
+		expect(#menu(t)).toBe(0)
+		tapAt(t, x, y)
+		t.settle()
+		expect(menu(t)).toEqual({"Select", "Select All", "Paste"})
+		t.tap("Paste", AccessRole.Button)
+		expect(String.contains(Typed.text, "pasted")).toBeTrue()
+		t.close()
+	end
+
+	test "Select All chooses it all, and the menu offers what can be done with it" do
+		local t = editor()
+		t.useFinger()
+		local x, y = editorWord(t)
+		tapAt(t, x, y)
+		t.wait(0.6)
+		tapAt(t, x, y)
+		t.settle()
+		t.tap("Select All", AccessRole.Button)
+		expect(menu(t)).toEqual({"Cut", "Copy"})
+		t.typeText("Z")
+		expect(Typed.text).toBe("Z")
+		t.close()
+	end
+
+	test "typing makes the menu go" do
+		local t = editor()
+		t.useFinger()
+		local x, y = editorWord(t)
+		doubleTapAt(t, x, y)
+		expect(#menu(t) > 0).toBeTrue()
+		t.typeText("Q")
+		expect(#menu(t)).toBe(0)
+		t.close()
+	end
+
+	test "a finger held on the text puts the caret there, with the menu" do
+		local t = editor()
+		t.useFinger()
+		local x, y = editorWord(t)
+		press(x, y)
+		t.wait(0.8)
+		Headless.releaseMouse(1)
+		t.settle()
+		expect(menu(t)).toEqual({"Select", "Select All"})
+		t.typeText("X")
+		expect(Typed.text).toBe("ybh bybyvXtvtvyvy y hhby")
+		t.close()
+	end
+
+	test "the end's handle dragged on takes in more" do
+		local t = editor()
+		t.useFinger()
+		local x, y = editorWord(t)
+		doubleTapAt(t, x, y)
+		local knob = t.find("Selection End", AccessRole.Button).frame
+		local style = TextStyle(size: TextRole.Body.size())
+		local kx = knob.x + knob.width / 2.0
+		local ky = knob.y + knob.height - 6.0
+		press(kx, ky)
+		t.pump()
+		local across = style.measure(" y").width
+		for i = 1, 6 do
+			Headless.moveMouse(Display.toPhysical(kx + across * (i as float) / 6.0), Display.toPhysical(ky))
+			t.pump()
+		end
+		Headless.releaseMouse(1)
+		t.settle()
+		-- Let go of, the menu is back over what is chosen now.
+		expect(menu(t)).toEqual({"Cut", "Copy", "Select All"})
+		t.typeText("X")
+		expect(Typed.text).toBe("ybh X hhby")
+		t.close()
+	end
+
+	test "in a one-line field, a word double-tapped has the menu too" do
+		local t = field()
+		t.useFinger()
+		local x, y = overWord(t, AccessRole.TextField, TextField.inset().left)
+		doubleTapAt(t, x, y)
+		expect(menu(t)).toEqual({"Cut", "Copy", "Select All"})
+		t.tap("Copy", AccessRole.Button)
+		expect(Clipboard.get()).toBe("bybyvtvtvyvy")
+		t.close()
+	end
+end
+
+describe "Text edited with a mouse" do
+	test "has no touch menu for a word double-clicked" do
+		local t = editor()
+		local x, y = editorWord(t)
+		doubleTapAt(t, x, y)
+		expect(#menu(t)).toBe(0)
+		expect(t.has("Selection Start", AccessRole.Button)).toBeFalse()
+		t.close()
+	end
+
+	test "a right-click has Cut, Copy, Paste and Select All" do
+		local t = editor()
+		local x, y = editorWord(t)
+		doubleTapAt(t, x, y)
+		Headless.moveMouse(Display.toPhysical(x), Display.toPhysical(y))
+		Headless.pressMouse(2)
+		t.pump()
+		Headless.releaseMouse(2)
+		t.settle()
+		t.tap("Copy", AccessRole.MenuItem)
+		expect(Clipboard.get()).toBe("bybyvtvtvyvy")
+		t.close()
+	end
+end

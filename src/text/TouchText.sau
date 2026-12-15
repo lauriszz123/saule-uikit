@@ -1,0 +1,666 @@
+from shine import Clipboard, Graphics, Mouse, Window
+from core.Geometry import *
+from core.Tokens import *
+from core.Color import *
+from core.TextStyle import *
+from core.ThemeData import *
+from core.Semantics import *
+from core.ZStackData import *
+from framework.Framework import *
+from Theme import *
+from gestures.Gesture import *
+from layout.Boxes import *
+from layout.Stacks import *
+from layout.ZStack import *
+from overlays.Manager import *
+from overlays.Barrier import *
+from overlays.Menu import *
+from painting.Paint import *
+from painting.Canvas import *
+from painting.Backdrop import *
+from text.TextEngine import *
+
+-- ============================================================================
+-- Text on a touch screen
+-- ============================================================================
+--
+-- What text being edited with a finger has, as on an iPad:
+--
+--   the edit menu   over what is chosen, or over the caret: Cut, Copy,
+--                   Paste, Select, Select All, as fit. It comes for a
+--                   word double-tapped, a finger held on the text, a tap
+--                   on the caret, and a selection's handle let go of; it
+--                   goes on typing, on a tap elsewhere, and on any of its
+--                   items.
+--   the handles     at both ends of a selection, a knob over its start
+--                   and under its end, each dragged to move that end.
+--
+-- A text view lends it what it needs (`TouchText`): its engine, and, in
+-- the points of its tap area (the `GestureArea` whose callback made it),
+-- where the caret is for a place in the text and which place a point is.
+-- Both are drawn in the window's overlay layer, over everything: a
+-- scroll view or the field's own edges do not cut them off. One text at a
+-- time has them; a mouse used again, or the text gone, and they go.
+export class TouchText
+	engine: TextEngine
+	-- The caret's box at a place in the text, and the place a point is,
+	-- in the tap area's points; each told the area's size.
+	caretBox: fn(integer, Size) -> Rect
+	indexAt: fn(float, float, Size) -> integer
+	-- What the text belongs to (its element's scratch): told the focus
+	-- has gone (`lost`), the menu and handles go if they are its.
+	owner: table
+	-- One line: pasted lines are joined.
+	plain: boolean
+	area: Element?
+
+	-- Made in a callback of the text's tap area: that area is the one
+	-- its points are in.
+	fn init(
+		engine: TextEngine,
+		caretBox: fn(integer, Size) -> Rect,
+		indexAt: fn(float, float, Size) -> integer,
+		owner: table,
+		plain: boolean = false
+	)
+		self.engine = engine
+		self.caretBox = caretBox
+		self.indexAt = indexAt
+		self.owner = owner
+		self.plain = plain
+		self.area = GestureArea.currentElement
+	end
+
+	-- The text that has them, and whether its menu is shown.
+	static current: TouchText? = nil
+	static menu: boolean = false
+
+	-- The text and its selection as the menu came: changed by anything
+	-- else (typed, a key), the menu goes.
+	static said: string = ""
+	static local layer: OverlayHandle? = nil
+	-- Whether there is something to paste: asked of the clipboard as the
+	-- menu comes, not each frame it is up.
+	static local pasting: boolean = false
+
+	-- A handle being dragged (1 the start's, 2 the end's, 0 none), the
+	-- end that stays, and the finger's way from the end it moves.
+	static local dragging: integer = 0
+	static local fixed: integer = 0
+	static local grabX: float = 0.0
+	static local grabY: float = 0.0
+
+	-- A tap on the text, at `index`, by a finger or not; `focused` whether
+	-- the text had the focus before it. On the caret, with nothing chosen,
+	-- the menu comes or goes and the caret stays: whether the tap was
+	-- taken so. Anywhere else the menu goes, and the text places its caret.
+	static fn tapped(text: TouchText, index: integer, focused: boolean) -> boolean
+		if not Mouse.isTouch() then
+			TouchText.dismiss()
+			return false
+		end
+
+		local engine: TextEngine = text.engine
+
+		if focused and not engine.hasSelection() and index == engine.caret() then
+			local shown: boolean = TouchText.menu and TouchText.isCurrent(text)
+			TouchText.show(text, not shown)
+
+			return true
+		end
+
+		TouchText.show(text, false)
+
+		return false
+	end
+
+	-- Something chosen by a finger (a word double-tapped): the menu over
+	-- it, the handles at its ends.
+	static fn chose(text: TouchText) -> nil
+		if not Mouse.isTouch() then
+			return
+		end
+
+		TouchText.show(text, true)
+	end
+
+	-- A finger held on the text at `index`: the caret there (or what is
+	-- chosen, held inside it, kept), and the menu over it.
+	static fn held(text: TouchText, index: integer) -> nil
+		local engine: TextEngine = text.engine
+		local inside: boolean = engine.hasSelection()
+			and index >= engine.selectionStart()
+			and index <= engine.selectionEnd()
+
+		if not inside then
+			engine.placeCaret(index, false)
+		end
+
+		TouchText.show(text, true)
+	end
+
+	-- A right-click on the text with a mouse, at (`x`, `y`) in its tap
+	-- area: the menu a Mac has there, of what can be done with it.
+	static fn rightClicked(text: TouchText, context: BuildContext, x: float, y: float) -> nil
+		local engine: TextEngine = text.engine
+		local chosen: boolean = engine.hasSelection()
+		local origin: Offset = Offset(0.0, 0.0)
+
+		if text.area != nil then
+			origin = text.area!.inWindow()
+		end
+
+		showMenu(context, origin.dx + x, origin.dy + y, items: {
+			MenuItem("Cut", fn()
+				engine.cut()
+			end, enabled: chosen),
+			MenuItem("Copy", fn()
+				engine.copy()
+			end, enabled: chosen),
+			MenuItem("Paste", fn()
+				if text.plain then
+					engine.paste()
+				else
+					engine.pasteRaw()
+				end
+			end, enabled: Clipboard.get() != ""),
+			MenuItem("Select All", fn()
+				engine.selectAll()
+			end, enabled: String.len(engine.text()) > 0),
+		})
+	end
+
+	-- The text belonging to `owner` lost the focus.
+	static fn lost(owner: table) -> nil
+		local text: TouchText? = TouchText.current
+
+		if text != nil and text!.owner == owner then
+			TouchText.dismiss()
+		end
+	end
+
+	-- No menu and no handles.
+	static fn dismiss() -> nil
+		TouchText.current = nil
+		TouchText.menu = false
+		TouchText.dragging = 0
+
+		local open: OverlayHandle? = TouchText.layer
+
+		if open != nil then
+			open!.close()
+			TouchText.layer = nil
+		end
+	end
+
+	-- What the menu offers now.
+	static fn items() -> table<string>
+		local text: TouchText? = TouchText.current
+
+		if text == nil then
+			return {}
+		end
+
+		local engine: TextEngine = text!.engine
+		local length: integer = String.len(engine.text())
+		local pasting: boolean = TouchText.pasting
+		local out: table<string> = {}
+
+		if engine.hasSelection() then
+			Table.insert(out, "Cut")
+			Table.insert(out, "Copy")
+			if pasting then
+				Table.insert(out, "Paste")
+			end
+			if engine.selectionEnd() - engine.selectionStart() < length then
+				Table.insert(out, "Select All")
+			end
+		else
+			if length > 0 then
+				Table.insert(out, "Select")
+				Table.insert(out, "Select All")
+			end
+			if pasting then
+				Table.insert(out, "Paste")
+			end
+		end
+
+		return out
+	end
+
+	-- Do what the menu's item `name` says.
+	static fn choose(name: string) -> nil
+		local text: TouchText? = TouchText.current
+
+		if text == nil then
+			return
+		end
+
+		local engine: TextEngine = text!.engine
+
+		match name
+			case "Cut" then
+				engine.cut()
+				TouchText.menu = false
+				TouchText.pasting = true
+			case "Copy" then
+				engine.copy()
+				TouchText.menu = false
+				TouchText.pasting = true
+			case "Paste" then
+				if text!.plain then
+					engine.paste()
+				else
+					engine.pasteRaw()
+				end
+				TouchText.menu = false
+			case "Select" then
+				engine.selectWord(engine.caret())
+				TouchText.show(text!, true)
+			case "Select All" then
+				engine.selectAll()
+				TouchText.show(text!, true)
+			case _ then nil
+		end
+	end
+
+	static fn isCurrent(text: TouchText) -> boolean
+		local now: TouchText? = TouchText.current
+
+		return now != nil and now!.owner == text.owner
+	end
+
+	-- Where the window is, in points.
+	static fn window() -> Size
+		local wide: integer, high: integer = Window.getSize()
+
+		return Size(Display.toLogical(wide as float), Display.toLogical(high as float))
+	end
+
+	-- The caret's box at `index` of the current text, in the window's
+	-- points; nil with none.
+	static fn boxAt(index: integer) -> Rect?
+		local text: TouchText? = TouchText.current
+
+		if text == nil or text!.area == nil then
+			return nil
+		end
+
+		local area: Element = text!.area!
+		local origin: Offset = area.inWindow()
+		local box: Rect = text!.caretBox(index, area.size)
+
+		return Rect(origin.dx + box.x, origin.dy + box.y, box.width, box.height)
+	end
+
+	local static fn show(text: TouchText, menu: boolean) -> nil
+		local was: TouchText? = TouchText.current
+
+		if was != nil and was!.owner != text.owner then
+			TouchText.dismiss()
+		end
+
+		TouchText.current = text
+		TouchText.menu = menu
+		TouchText.said = TouchText.state(text)
+		if menu then
+			TouchText.pasting = Clipboard.get() != ""
+		end
+		TouchText.open(text)
+	end
+
+	-- The text and its selection, in short: its length, not all of it.
+	static fn state(text: TouchText) -> string
+		local engine: TextEngine = text.engine
+
+		return "${String.len(engine.text())}:${engine.anchor()}:${engine.caret()}"
+	end
+
+	local static fn open(text: TouchText) -> nil
+		if TouchText.layer != nil or text.area == nil then
+			return
+		end
+
+		local owner: BuildOwner? = text.area!.owner
+
+		if owner == nil then
+			return
+		end
+
+		local overlay: OverlayRegistry = owner!.overlay()
+		local entry: OverlayEntry = OverlayEntry() do
+			return TouchLayer()
+		end
+
+		TouchText.layer = OverlayHandle(overlay, entry)
+		overlay.insert(entry)
+	end
+
+	-- A handle's finger at (`x`, `y`) in the window: the end it holds
+	-- there, the other end staying.
+	static fn dragHandle(start: boolean, x: float, y: float) -> nil
+		local text: TouchText? = TouchText.current
+
+		if text == nil or text!.area == nil then
+			return
+		end
+
+		local engine: TextEngine = text!.engine
+		local area: Element = text!.area!
+		local origin: Offset = area.inWindow()
+
+		if TouchText.dragging == 0 then
+			local moving: integer = engine.selectionEnd()
+			TouchText.fixed = engine.selectionStart()
+			TouchText.dragging = 2
+			if start then
+				moving = engine.selectionStart()
+				TouchText.fixed = engine.selectionEnd()
+				TouchText.dragging = 1
+			end
+
+			-- From the finger to the middle of the line that end is on: the
+			-- knob is over the line or under it, not on it.
+			local box: Rect = text!.caretBox(moving, area.size)
+			TouchText.grabX = origin.dx + box.x - x
+			TouchText.grabY = origin.dy + box.y + box.height / 2.0 - y
+			TouchText.menu = false
+		end
+
+		local at: integer = text!.indexAt(x + TouchText.grabX - origin.dx, y + TouchText.grabY - origin.dy, area.size)
+		local fixed: integer = TouchText.fixed
+
+		-- Never past the other end: at least a character stays chosen.
+		if start then
+			at = Math.min(at, fixed - 1)
+		else
+			at = Math.max(at, fixed + 1)
+		end
+
+		engine.placeCaret(fixed, false)
+		engine.placeCaret(at, true)
+	end
+
+	-- The handle let go of: the menu over what is chosen now.
+	static fn letGo() -> nil
+		local text: TouchText? = TouchText.current
+
+		if TouchText.dragging == 0 or text == nil then
+			return
+		end
+
+		TouchText.dragging = 0
+		TouchText.show(text!, true)
+	end
+end
+
+-- The edit menu's look: a dark pill of words, as an iPad's.
+class TouchMenu
+	static high: float = 40.0
+	static pad: float = 14.0
+	static gap: float = 10.0
+	static knob: float = 5.0
+
+	static fn style() -> TextStyle
+		return TextStyle(color: Colors.white, size: TextRole.Body.size())
+	end
+
+	static fn width(items: table<string>) -> float
+		local style: TextStyle = TouchMenu.style()
+		local wide: float = 0.0
+
+		for item in items do
+			wide = wide + style.measure(item).width + TouchMenu.pad * 2.0
+		end
+
+		return Math.ceil(wide + ((#items - 1) as float)) as float
+	end
+
+	-- Over the first line of what is chosen (or the caret), in the middle
+	-- of it, on the screen; under its last line where there is no room
+	-- over it.
+	static fn place(width: float) -> ZStackData
+		local text: TouchText? = TouchText.current
+		local away: ZStackData = ZStackData(left: -10000.0, top: -10000.0, width: width, height: TouchMenu.high)
+
+		if text == nil or text!.area == nil then
+			return away
+		end
+
+		local engine: TextEngine = text!.engine
+		local first: Rect? = TouchText.boxAt(engine.selectionStart())
+		local last: Rect? = TouchText.boxAt(engine.selectionEnd())
+
+		if first == nil or last == nil then
+			return away
+		end
+
+		local area: Element = text!.area!
+		local origin: Offset = area.inWindow()
+		local right: float = last!.x
+
+		if Math.abs(first!.y - last!.y) > 0.5 then
+			right = origin.dx + area.size.width
+		end
+
+		local screen: Size = TouchText.window()
+		local middle: float = (first!.x + right) / 2.0
+		local left: float = Math.clamp(middle - width / 2.0, 8.0, Math.max(8.0, screen.width - width - 8.0))
+		local knob: float = 0.0
+
+		if engine.hasSelection() then
+			knob = TouchMenu.knob * 2.0
+		end
+
+		local top: float = first!.y - TouchMenu.high - TouchMenu.gap - knob
+
+		if top < 8.0 then
+			top = last!.y + last!.height + TouchMenu.gap + knob
+		end
+
+		top = Math.clamp(top, 8.0, Math.max(8.0, screen.height - TouchMenu.high - 8.0))
+
+		return ZStackData(left: left, top: top, width: width, height: TouchMenu.high)
+	end
+
+	static fn view(items: table<string>) -> View
+		local style: TextStyle = TouchMenu.style()
+		local row: table<View> = {}
+
+		for item in items do
+			if #row > 0 then
+				Table.insert(row, Frame(width: 1.0, height: 22.0).background(Colors.white.withAlpha(0.25)))
+			end
+
+			local name: string = item
+			Table.insert(row, GestureArea(
+				child: Text(name, style: style)
+					.padding(insets: EdgeInsets.symmetric(horizontal: TouchMenu.pad, vertical: 0.0))
+					.frame(height: TouchMenu.high)
+					.accessibility(role: AccessRole.Button, label: name),
+				-- The text keeps the keyboard: the menu is its own.
+				onTapDown: fn()
+					FocusManager.keepFocus()
+				end,
+				onTap: fn()
+					TouchText.choose(name)
+				end
+			))
+		end
+
+		return Backdrop(
+			blur: Glass.labelBlur,
+			tint: Color(0.1, 0.1, 0.12, 0.88),
+			radius: 10.0,
+			saturation: Glass.labelSaturation,
+			child: HStack(alignment: StackAlignment.Center, spacing: 0.0, children: row)
+		).accessibility(role: AccessRole.Menu, label: "Edit")
+	end
+end
+
+-- A selection's handle: a bar the height of the line its end is on, with
+-- a knob over it (the start's) or under it (the end's), and room round
+-- it for a finger.
+class TouchHandle
+	static wide: float = 36.0
+
+	static fn place(start: boolean) -> ZStackData
+		local text: TouchText? = TouchText.current
+		local away: ZStackData = ZStackData(left: -10000.0, top: -10000.0, width: TouchHandle.wide, height: 10.0)
+
+		if text == nil then
+			return away
+		end
+
+		local engine: TextEngine = text!.engine
+		local index: integer = engine.selectionEnd()
+
+		if start then
+			index = engine.selectionStart()
+		end
+
+		local box: Rect? = TouchText.boxAt(index)
+
+		if box == nil then
+			return away
+		end
+
+		local reach: float = TouchMenu.knob * 2.0 + 8.0
+		local top: float = box!.y
+
+		if start then
+			top = box!.y - reach
+		end
+
+		return ZStackData(left: box!.x - TouchHandle.wide / 2.0, top: top, width: TouchHandle.wide, height: box!.height + reach)
+	end
+
+	static fn view(start: boolean, colour: Color) -> View
+		local reach: float = TouchMenu.knob * 2.0 + 8.0
+		local paint = fn(x: float, y: float, width: float, height: float)
+			local middle: float = x + width / 2.0
+			local line: float = height - reach
+			local top: float = y
+			local knobY: float = y + line + TouchMenu.knob + 1.0
+
+			if start then
+				top = y + reach
+				knobY = y + reach - TouchMenu.knob - 1.0
+			end
+
+			Graphics.setColor(colour.r, colour.g, colour.b, 1.0)
+			Graphics.rectangle("fill", middle - 1.0, top, 2.0, line)
+			Graphics.circle("fill", middle, knobY, TouchMenu.knob)
+		end
+		local area = fn() -> Offset
+			local element: Element? = GestureArea.currentElement
+
+			if element == nil then
+				return Offset(0.0, 0.0)
+			end
+
+			return element!.inWindow()
+		end
+
+		return GestureArea(
+			child: Canvas(painter: paint),
+			onTapDown: fn()
+				FocusManager.keepFocus()
+			end,
+			onDragTo: fn(x: float, y: float)
+				local at: Offset = area()
+				TouchText.dragHandle(start, at.dx + x, at.dy + y)
+			end,
+			onTapUp: fn()
+				TouchText.letGo()
+			end
+		).accessibility(role: AccessRole.Button, label: TouchHandle.named(start))
+	end
+
+	static fn named(start: boolean) -> string
+		if start then
+			return "Selection Start"
+		end
+
+		return "Selection End"
+	end
+end
+
+-- The layer over the window that has them: placed again each frame as
+-- the text moves under them (a scroll), built again when what it shows
+-- changes.
+class TouchLayer extends View
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local text: TouchText? = TouchText.current
+
+		if text == nil then
+			TouchText.dismiss()
+			return
+		end
+
+		local area: Element? = text!.area
+
+		-- A mouse used again, or the text gone: none of it.
+		if area == nil or not area!.isMounted() or not Mouse.isTouch() then
+			TouchText.dismiss()
+			return
+		end
+
+		-- Typed, or moved by a key: the menu goes.
+		if TouchText.menu and TouchText.state(text!) != TouchText.said then
+			TouchText.menu = false
+		end
+
+		local look: string = "${TouchText.menu}:${text!.engine.hasSelection()}:${TouchText.state(text!)}"
+
+		if TouchText.menu then
+			look = look .. ":" .. String.join(",", TouchText.items())
+		end
+
+		if look != ((el.data.scratch.look as string?) ?? "") then
+			el.data.scratch.look = look
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		local text: TouchText? = TouchText.current
+		local children: table<View> = {}
+
+		if text != nil and text!.engine.hasSelection() then
+			local colour: Color = Theme.of(context).primary
+
+			for start in {true, false} do
+				local which: boolean = start
+				Table.insert(children, Placed(
+					child: TouchHandle.view(which, colour),
+					place: fn() -> ZStackData
+						return TouchHandle.place(which)
+					end,
+					key: TouchHandle.named(which)
+				))
+			end
+		end
+
+		if text != nil and TouchText.menu then
+			local items: table<string> = TouchText.items()
+
+			if #items > 0 then
+				local width: float = TouchMenu.width(items)
+				Table.insert(children, Placed(
+					child: TouchMenu.view(items),
+					place: fn() -> ZStackData
+						return TouchMenu.place(width)
+					end,
+					key: "menu"
+				))
+			end
+		end
+
+		return ZStack(mirrored: false, children: children)
+	end
+end

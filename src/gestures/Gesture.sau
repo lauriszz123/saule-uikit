@@ -95,6 +95,9 @@ export class GestureArea extends SingleChildView
 	-- measures from the right edge (a text field mirrored for a language
 	-- written right to left) measures from. Its points are local to it.
 	static current: Size = Size(0.0, 0.0)
+	-- And the area itself: where its points are in the window
+	-- (`Element.inWindow`), for what is placed over it elsewhere.
+	static currentElement: Element? = nil
 
 	fn init(
 		child: View? = nil,
@@ -313,6 +316,7 @@ export class GestureArea extends SingleChildView
 
 	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
 		GestureArea.current = el.size
+		GestureArea.currentElement = el
 
 		if event.kind == PointerKind.Move then
 			local was: boolean = el.data.hovered == true

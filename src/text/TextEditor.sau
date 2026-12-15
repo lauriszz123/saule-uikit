@@ -16,6 +16,7 @@ from animation.Animation import *
 from core.Input import *
 from core.Callbacks import *
 from text.TextEngine import *
+from text.TouchText import *
 from text.LineMap import *
 
 -- Draws multi-line text, a selection that spans lines, and a caret.
@@ -408,6 +409,34 @@ export class TextEditor extends View
 			inner = inner.cursor("ibeam")
 		end
 
+		-- Lent to the edit menu and handles a finger has (`TouchText`):
+		-- where the caret is for a place in the text, and the place a
+		-- point is, in the tap area's points.
+		local lineBox = fn(area: Size) -> (LineMap, float, float)
+			local width: float = self.textWidth(context, padding)
+			local map: LineMap = LineMap(editor.text(), style, width, self.softWrap)
+			local box: float = atMost(style.measure(map.content()).width, width)
+			local left: float = padding.left
+
+			if Locale.rightToLeft() then
+				left = area.width - padding.right - box
+			end
+
+			return map, box, left
+		end
+		local touch = fn() -> TouchText
+			return TouchText(editor, fn(index: integer, area: Size) -> Rect
+				local map: LineMap, box: float, left: float = lineBox(area)
+				local at: Offset = map.pointAt(index, box)
+
+				return Rect(left + at.dx, padding.top + at.dy, 2.0, style.lineHeight())
+			end, fn(x: float, y: float, area: Size) -> integer
+				local map: LineMap, box: float, left: float = lineBox(area)
+
+				return map.indexAtPoint(x - left, y - padding.top, box)
+			end, scratch)
+		end
+
 		return Focus(
 			child: GestureArea(
 				child: inner,
@@ -416,6 +445,7 @@ export class TextEditor extends View
 					-- the app opened, or kept with the keyboard put away):
 					-- the want of text said again, so the system's on-screen
 					-- keyboard comes up for it, as it does for a field tapped.
+					scratch.hadFocus = node.hasFocus()
 					if node.hasFocus() and Mouse.isTouch() then
 						Keyboard.setTextInput(false)
 						Keyboard.setTextInput(true)
@@ -423,6 +453,12 @@ export class TextEditor extends View
 					node.requestFocus()
 				end,
 				onTapAt: fn(x: float, y: float)
+					-- A finger's tap on the caret brings the edit menu, and
+					-- leaves the caret where it is.
+					local lent: TouchText = touch()
+					if TouchText.tapped(lent, lent.indexAt(x, y, GestureArea.current), scratch.hadFocus == true) then
+						return
+					end
 					seek(x, y, false)
 				end,
 				onDoubleTapAt: fn(x: float, y: float)
@@ -434,6 +470,17 @@ export class TextEditor extends View
 					)
 
 					editor.selectWord(self.indexAtClick(map, style, x, y, padding, context))
+					TouchText.chose(touch())
+				end,
+				-- Held by a finger: the caret there and the edit menu; a
+				-- right-click: the menu a Mac has.
+				onSecondaryTapAt: fn(x: float, y: float)
+					local lent: TouchText = touch()
+					if Mouse.isTouch() then
+						TouchText.held(lent, lent.indexAt(x, y, GestureArea.current))
+					else
+						TouchText.rightClicked(lent, context, x, y)
+					end
 				end,
 				onTripleTapAt: fn(x: float, y: float)
 					local map: LineMap = LineMap(
@@ -466,6 +513,9 @@ export class TextEditor extends View
 			end,
 			onFocusChange: fn(gained: boolean)
 				data.focused = gained
+				if not gained then
+					TouchText.lost(scratch)
+				end
 				context.markNeedsBuild()
 			end
 		)
