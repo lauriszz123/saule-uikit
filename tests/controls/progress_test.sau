@@ -1,0 +1,104 @@
+from init import *
+
+local fn near(a: float, b: float) -> boolean
+	return Math.abs(a - b) < 0.0001
+end
+
+-- The lit length, all pieces together.
+local fn lit(pieces: table<float>) -> float
+	local total: float = 0.0
+	local i: integer = 1
+	while i < #pieces do
+		total = total + pieces[i + 1] - pieces[i]
+		i = i + 2
+	end
+	return total
+end
+
+test "a filling bar that goes on endlessly starts as its fill" do
+	local sweep = ProgressSweep(10.0, 0.6, 0.6)
+	local pieces = sweep.pieces(10.0)
+	expect(#pieces).toBe(2)
+	expect(near(pieces[1], 0.0)).toBe(true)
+	expect(near(pieces[2], 0.6)).toBe(true)
+end
+
+test "the fill draws in to the sweep's length as it goes on" do
+	local sweep = ProgressSweep(0.0, 0.6, 0.6)
+	local after = sweep.pieces(ProgressSweep.settle)
+	expect(near(lit(after), ProgressSweep.long)).toBe(true)
+	-- Its leading end only ever goes forward from the fill's.
+	expect(after[2] > 0.6).toBe(true)
+end
+
+test "the sweep goes round the end with no gap" do
+	-- Its leading end past the far end, at 0.1: lit from 0 to 0.1, and
+	-- from 0.8 to the far end.
+	local sweep = ProgressSweep(0.0, 0.9, ProgressSweep.long)
+	local pieces = sweep.pieces(0.2)
+	expect(#pieces).toBe(4)
+	expect(near(pieces[1], 0.0)).toBe(true)
+	expect(near(pieces[2], 0.1)).toBe(true)
+	expect(near(pieces[3], 0.8)).toBe(true)
+	expect(near(pieces[4], 1.0)).toBe(true)
+end
+
+test "the sweep never jumps, frame to frame" do
+	local sweep = ProgressSweep(0.0, 0.6, 0.6)
+	local frame: float = 1.0 / 60.0
+	local before: float = 0.6
+	local t: float = frame
+	while t < 3.0 do
+		local pieces = sweep.pieces(t)
+		-- The leading end is the end of the first piece, or the first's
+		-- end while it goes round.
+		local head: float = pieces[2]
+		local moved: float = head - before
+		if moved < 0.0 then
+			moved = moved + 1.0
+		end
+		expect(moved <= frame / ProgressSweep.period + 0.0001).toBe(true)
+		if t > ProgressSweep.settle then
+			expect(near(lit(pieces), ProgressSweep.long)).toBe(true)
+		end
+		before = head
+		t = t + frame
+	end
+end
+
+-- A download's bar that turns into an installing one, as Software
+-- Update's does: a value, then none, then a value again.
+class Updating extends View
+	static value: float? = 0.5
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		local revision = context.state("revision", 0)
+		return VStack(spacing: 8.0) do
+			ProgressView(value: Updating.value)
+			Button("Next", onPressed: fn()
+				if Updating.value == nil then
+					Updating.value = 0.2
+				else
+					Updating.value = nil
+				end
+				revision.set(revision.int(0) + 1)
+			end)
+		end.padding(20.0)
+	end
+end
+
+test "a bar's value, then none, then a value again, draws" do
+	Updating.value = 0.5
+	local t = Tester(Updating(), width: 300, height: 120)
+	t.moving = true
+	t.tap("Next", AccessRole.Button)
+	t.wait(1.5)
+	t.moving = false
+	t.tap("Next", AccessRole.Button)
+	expect(Updating.value).toBe(0.2)
+	t.close()
+end

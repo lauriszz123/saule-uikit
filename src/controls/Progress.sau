@@ -108,6 +108,11 @@ export class ProgressTrack extends View
 			return
 		end
 
+		-- A value again: the next time it goes on endlessly, it carries on
+		-- from the fill as it is then.
+		el.data.scratch.sweep = nil
+		el.data.scratch.sweepWaits = nil
+
 		if trackerIn(el.data.scratch, "fill", atLeastZero(atMost(value!, 1.0))).step(dt) then
 			el.markNeedsPaint()
 		end
@@ -142,13 +147,35 @@ export class ProgressTrack extends View
 			return
 		end
 
-		-- Indeterminate: a short bar sweeping across once a second, after
-		-- the wait a loader is not shown for (`Waiting`). The sweep comes
-		-- off the clock rather than a rebuild, so it has to ask for the
-		-- next frame itself.
+		-- Indeterminate: a short bar going round once a second. The sweep
+		-- comes off the clock rather than a rebuild, so it has to ask for
+		-- the next frame itself.
 		el.markNeedsPaint()
 
-		local shown: float = Waiting.shown(el.data.scratch, Waiting.threshold)
+		local now: float = Timer.getTime()
+		local scratch: table = el.data.scratch
+		local sweep: ProgressSweep? = scratch.sweep as ProgressSweep?
+
+		if sweep == nil then
+			-- A bar that was filling carries on from its fill: the fill
+			-- draws in to the sweep's length as it goes. One that was
+			-- never filled shows after the wait a loader is not shown
+			-- for (`Waiting`).
+			local fill: Tracker? = scratch.fill as Tracker?
+			if fill != nil then
+				sweep = ProgressSweep(now, fill!.current, fill!.current)
+			else
+				sweep = ProgressSweep(now, ProgressSweep.long, ProgressSweep.long)
+				scratch.sweepWaits = true
+			end
+			scratch.sweep = sweep
+		end
+
+		local shown: float = 1.0
+
+		if scratch.sweepWaits == true then
+			shown = Waiting.shown(scratch, Waiting.threshold)
+		end
 
 		if shown <= 0.0 then
 			return
@@ -156,19 +183,70 @@ export class ProgressTrack extends View
 
 		self.color.withAlpha(self.color.a * shown).apply()
 
-		local phase: float = Timer.getTime() - ((Timer.getTime() as integer) as float)
-		local sweep: float = el.size.width * 0.3
-		local travel: float = (el.size.width + sweep) * phase - sweep
+		local pieces: table<float> = sweep!.pieces(now)
+		local i: integer = 1
 
-		local start: float = atLeast(x, x + travel)
-		local wide: float = atMost(sweep, el.size.width - atLeastZero(travel))
+		while i < #pieces do
+			local near: float = el.size.width * pieces[i]
+			local wide: float = el.size.width * (pieces[i + 1] - pieces[i])
+			local at: float = x + near
 
-		-- Sweeping from the right, in a language written right to left.
-		if Locale.rightToLeft() then
-			start = x + x + el.size.width - start - wide
+			-- Going round the other way, in a language written right to left.
+			if Locale.rightToLeft() then
+				at = x + el.size.width - near - wide
+			end
+
+			Graphics.rectangle("fill", at, y, wide, el.size.height, radius, radius)
+			i = i + 2
+		end
+	end
+end
+
+-- Where an indeterminate bar's sweep is: a stretch of the track, as
+-- fractions of it, going round once every `period` seconds. What runs off
+-- the far end comes in again at the near one, so it never jumps. It
+-- starts where `head` was (a filling bar's fill), `length` long, and draws
+-- in or out to `long` over `settle` seconds.
+export class ProgressSweep
+	static const long: float = 0.3
+	static const period: float = 1.0
+	static const settle: float = 0.4
+
+	since: float
+	head: float
+	length: float
+
+	fn init(since: float, head: float, length: float)
+		self.since = since
+		self.head = atLeastZero(atMost(head, 1.0))
+		self.length = atLeastZero(atMost(length, 1.0))
+	end
+
+	-- The stretches lit at `now`, as pairs of fractions from the near end:
+	-- one, or two while the sweep goes round the end.
+	fn pieces(now: float) -> table<float>
+		local t: float = atLeastZero(now - self.since)
+		-- Eased out (cubic): quick at first, then gently into its length.
+		local left: float = 1.0 - atMost(1.0, t / ProgressSweep.settle)
+		local eased: float = 1.0 - left * left * left
+		local length: float = self.length + (ProgressSweep.long - self.length) * eased
+		local head: float = self.head + t / ProgressSweep.period
+		head = head - (Math.floor(head) as float)
+		local tail: float = head - length
+
+		if length <= 0.0 then
+			return {}
 		end
 
-		Graphics.rectangle("fill", start, y, wide, el.size.height, radius, radius)
+		if tail >= 0.0 then
+			return {tail, head}
+		end
+
+		if head <= 0.0 then
+			return {1.0 + tail, 1.0}
+		end
+
+		return {0.0, head, 1.0 + tail, 1.0}
 	end
 end
 
