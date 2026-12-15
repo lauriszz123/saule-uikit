@@ -28,6 +28,10 @@
 -- in between they are only drawn further along (`Motion`), so a page
 -- that is slow to build (a tablet's Atom) still slides smoothly.
 --
+-- A stack inside another's screen (a pane's own pages in a list's pane)
+-- shares its edge: a finger drawn from it takes back the one in front,
+-- the innermost with a screen on top, as there is one way back at a time.
+--
 -- Each screen is drawn on the stack's background (`background`, else the
 -- theme's), so that the one under it is covered as it comes in.
 --
@@ -75,6 +79,9 @@ export class NavigationStack extends View
 	-- How fast, in widths a second, a finger let go of carries the
 	-- screen back even short of half way.
 	static fling: float = 0.8
+
+	-- Each stack's own number, for the stack around it to know it by.
+	static local made: integer = 0
 
 	fn ticks() -> boolean
 		return true
@@ -177,6 +184,8 @@ export class NavigationStack extends View
 		local on: boolean = self.top != nil
 		local paper: Color = self.background ?? Theme.of(context).background
 
+		NavigationStack.within(context, bag, on, self.onBack)
+
 		-- First built: as it is, not coming in.
 		if bag.at == nil then
 			bag.at = 0.0
@@ -268,17 +277,77 @@ export class NavigationStack extends View
 		return StackSlide(screens, bag, edged)
 	end
 
+	-- This stack, told to the one whose screen it is in (if any): what it
+	-- has on top, and its way back.
+	static fn within(context: BuildContext, bag: table, on: boolean, back: Action?) -> nil
+		local mine: Element? = context.element()
+
+		if mine == nil then
+			return
+		end
+
+		if bag.id == nil then
+			NavigationStack.made = NavigationStack.made + 1
+			bag.id = "stack " .. tostring(NavigationStack.made)
+		end
+
+		local up: Element? = mine!.parent
+
+		while up != nil do
+			if typeof(up!.view) == "NavigationStack" then
+				local outer: table = up!.data.scratch
+
+				local inner: table = (outer.inner as table?) ?? {}
+				outer.inner = inner
+				inner[(bag.id as string?) ?? ""] = { bag: bag, on: on, back: back, element: mine! }
+
+				return
+			end
+
+			up = up!.parent
+		end
+	end
+
+	-- The stack a finger drawn from the edge of `bag`'s takes back: the
+	-- innermost inside it with a screen on top and a way back, else its
+	-- own. Its state, and its way back.
+	static fn front(bag: table, back: Action) -> (table, Action)
+		local inner: table? = bag.inner as table?
+
+		if inner != nil then
+			for id in Table.keys(inner!) do
+				local one: table = (inner![id] as table?) ?? {}
+				local el: Element? = one.element as Element?
+				local way: Action? = one.back as Action?
+
+				if one.on == true and way != nil and el != nil and el!.isMounted() then
+					return NavigationStack.front((one.bag as table?) ?? bag, way!)
+				end
+			end
+		end
+
+		return bag, back
+	end
+
 	-- The strip along the left edge: pressed, the screen under is built;
 	-- drawn across, the top screen follows the finger; let go of past half
 	-- way or flung, the way back is taken, else it goes back into place.
-	static fn edgeArea(bag: table, back: Action) -> View
+	static fn edgeArea(own: table, ownBack: Action) -> View
+		-- The stack the finger has, chosen as it is pressed.
+		local held: table = { bag: own, back: ownBack }
+
 		return GestureArea(child: Spacer(), onTapDown: fn()
+			local bag, back = NavigationStack.front(own, ownBack)
+			held.bag = bag
+			held.back = back
 			bag.dragging = true
 			bag.dragFrom = nil
 			bag.dragSpeed = 0.0
 			bag.dragWas = nil
 			bag.speed = 0.0
 		end, onDragTo: fn(x: float, y: float)
+			local bag: table = (held.bag as table?) ?? own
+
 			if bag.dragging != true then
 				return
 			end
@@ -292,6 +361,8 @@ export class NavigationStack extends View
 
 			bag.at = Math.clamp(1.0 - moved / width, 0.0, 1.0)
 		end, onTapUp: fn()
+			local bag: table = (held.bag as table?) ?? own
+
 			if bag.dragging != true then
 				return
 			end
@@ -304,7 +375,8 @@ export class NavigationStack extends View
 			bag.speed = speed
 
 			if at < 1.0 and (at < 0.5 or speed < -NavigationStack.fling) then
-				back()
+				local go: Action = (held.back as Action?) ?? ownBack
+				go()
 			end
 		end, key: "edge")
 	end

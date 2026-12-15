@@ -55,11 +55,53 @@ class Painted extends Host
 	end
 end
 
+class Nest
+	static page: boolean = false
+	static pageBacks: integer = 0
+end
+
+-- A pane with a stack of its own, pushed over a list.
+class Pane extends View
+	fn body(context: BuildContext) -> View
+		local page: View? = nil
+		if Nest.page then
+			page = Text("Update")
+		end
+		return NavigationStack(root: Text("General"), top: page, onBack: fn() -> nil
+			Nest.pageBacks += 1
+			Nest.page = false
+		end, key: "pane")
+	end
+end
+
+class Nested extends Host
+	fn tick(el: Element, dt: float) -> nil
+		local said = tostring(Shown.top) .. tostring(Nest.page)
+		if el.data.scratch.said != said then
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		context.data().scratch.said = tostring(Shown.top) .. tostring(Nest.page)
+		local top: View? = nil
+		if Shown.top then
+			top = Pane()
+		end
+		return NavigationStack(root: Text("Places"), top: top, onBack: fn() -> nil
+			Shown.backs += 1
+			Shown.top = false
+		end, key: "stack")
+	end
+end
+
 describe "A navigation stack" do
 	before do
 		Shown.top = false
 		Shown.builds = 0
 		Shown.backs = 0
+		Nest.page = false
+		Nest.pageBacks = 0
 	end
 
 	after do
@@ -211,6 +253,31 @@ describe "A navigation stack" do
 		expect(r > 150 and g < 100).toBeFalse()
 		r, g, b = Tester.rgb(t.pixel(x + 80.0, 20.0))
 		expect(r > 150 and g < 100).toBeFalse()
+		t.close()
+	end
+
+	-- Settings on a tablet: the list, a pane pushed over it (General),
+	-- and a page pushed over the pane (Software Update), the pane's stack
+	-- inside the list's. A finger drawn from the edge they share takes the
+	-- page back to the pane, not the pane back to the list.
+	test "inside another, the stack in front is the one a finger takes back" do
+		Touch.setOn(true)
+		local t = Tester(Nested(), width: 300, height: 400)
+		Shown.top = true
+		Nest.page = true
+		t.settle()
+		expect(t.has("Update")).toBeTrue()
+		t.dragAt(2.0, 200.0, 250.0, 0.0)
+		t.settle()
+		expect(Nest.pageBacks).toBe(1)
+		expect(Shown.backs).toBe(0)
+		expect(t.has("General")).toBeTrue()
+		expect(t.has("Update")).toBeFalse()
+		-- Then the pane, back to the list.
+		t.dragAt(2.0, 200.0, 250.0, 0.0)
+		t.settle()
+		expect(Shown.backs).toBe(1)
+		expect(t.has("Places")).toBeTrue()
 		t.close()
 	end
 end
