@@ -193,3 +193,26 @@ describe "A navigation stack" do
 		t.close()
 	end
 end
+
+-- Text allowed smaller fits a box too small for it at its size, whole.
+test "text allowed smaller fits a short box whole" do
+	local number = Text("123456789").font(64.0).lineLimit(1).minimumScaleFactor(0.3)
+	local t = Tester(number.frame(width: 200.0, height: 30.0).padding(20.0), width: 300, height: 100)
+	expect(t.layoutProblems()).toEqual({})
+	t.close()
+end
+
+test "text allowed smaller is its size where it fits" do
+	local number = Text("12").font(64.0).lineLimit(1).minimumScaleFactor(0.3)
+	local t = Tester(number.padding(20.0), width: 300, height: 200)
+	local high: float = t.find("12").frame.height
+	expect(high > 60.0).toBe(true)
+	t.close()
+end
+
+test "text not allowed smaller is found running out of a short box" do
+	local number = Text("123456789").font(64.0).lineLimit(1)
+	local t = Tester(number.frame(width: 200.0, height: 30.0).padding(20.0), width: 300, height: 100)
+	expect(#t.layoutProblems() > 0).toBe(true)
+	t.close()
+end

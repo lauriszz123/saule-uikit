@@ -259,6 +259,10 @@ export class Text extends View
 
 	align: TextAlign
 
+	-- How much smaller it may be drawn to fit its box, as a share of its
+	-- size (`minimumScaleFactor`): 1, never.
+	minimumScale: float = 1.0
+
 	fn init(
 		data: string = "",
 		style: TextStyle? = nil,
@@ -317,6 +321,18 @@ export class Text extends View
 		return self.respun(self.style, self.softWrap, self.maxLines, align)
 	end
 
+	-- Drawn smaller, down to `share` of its size, where it would not fit
+	-- its box at its size, as SwiftUI's: a number in a display that a
+	-- phone turned on its side leaves short. Its lines as they are (a
+	-- line each, as without wrapping), each kept whole.
+	--
+	--     Text(shown).font(64.0).lineLimit(1).minimumScaleFactor(0.4)
+	fn minimumScaleFactor(share: float) -> Text
+		local next: Text = self.respun(self.style, self.softWrap, self.maxLines, self.align)
+		next.minimumScale = Math.clamp(share, 0.05, 1.0)
+		return next
+	end
+
 	local fn restyled(style: TextStyle) -> Text
 		return self.respun(style, self.softWrap, self.maxLines, self.align)
 	end
@@ -327,6 +343,7 @@ export class Text extends View
 	-- them once forgot the `claim` and every label rendered twice.
 	local fn respun(style: TextStyle?, softWrap: boolean, maxLines: integer?, align: TextAlign) -> Text
 		local next: Text = Text(self.data, style, softWrap, maxLines, align, self.key)
+		next.minimumScale = self.minimumScale
 		ViewBuilder.claim(self)
 
 		return next
@@ -338,10 +355,51 @@ export class Text extends View
 		local style: TextStyle = self.style ?? TextStyle()
 
 		if el.tabular and style.features == "" then
-			return style.tabular()
+			style = style.tabular()
+		end
+
+		-- Made smaller to fit its box (`minimumScaleFactor`), at layout.
+		local fit: float = (el.data.scratch.textFit as float?) ?? 1.0
+		local size: float? = style.size
+		if fit < 1.0 and size != nil then
+			style = style.withSize(size! * fit)
 		end
 
 		return style
+	end
+
+	-- How much smaller it is drawn to fit in `constraints`: as much as
+	-- its widest line and all its lines need, down to `minimumScale`.
+	local fn fitted(el: Element, constraints: Constraints) -> float
+		el.data.scratch.textFit = 1.0
+		if self.minimumScale >= 1.0 then
+			return 1.0
+		end
+
+		local style: TextStyle = self.resolved(el)
+		local rows: table<string> = splitOn(self.data, "\n")
+		local share: float = 1.0
+
+		if constraints.maxWidth < Math.huge then
+			local widest: float = 0.0
+			for row: string in rows do
+				widest = atLeast(widest, style.measure(row).width)
+			end
+			if widest > constraints.maxWidth then
+				share = constraints.maxWidth / widest
+			end
+		end
+
+		if constraints.maxHeight < Math.huge then
+			local high: float = style.lineHeight() * ((#rows) as float)
+			if high > constraints.maxHeight then
+				share = atMost(share, constraints.maxHeight / high)
+			end
+		end
+
+		share = atLeast(share, self.minimumScale)
+		el.data.scratch.textFit = share
+		return share
 	end
 
 	-- Read as what it says.
@@ -514,6 +572,7 @@ export class Text extends View
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
+		self.fitted(el, constraints)
 		local style: TextStyle = self.resolved(el)
 		local rows: table<string> = self.lines(el, constraints.maxWidth)
 		local widest: float = 0.0
