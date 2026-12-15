@@ -513,8 +513,8 @@ export class Icons
 	static contentCopy: integer = 57677
 	static contentCut: integer = 57678
 	static contentPaste: integer = 57679
-	static download: integer = 61584
-	static upload: integer = 61595
+	static download: integer = 58052
+	static upload: integer = 58054
 	static share: integer = 59405
 	static filter: integer = 57682
 	static sort: integer = 57700
