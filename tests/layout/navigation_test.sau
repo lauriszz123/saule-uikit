@@ -42,6 +42,19 @@ class Host extends View
 	end
 end
 
+-- A stack whose root is all red, and its top a bare text.
+class Painted extends Host
+	fn body(context: BuildContext) -> View
+		context.data().scratch.top = Shown.top
+		local top: View? = nil
+		if Shown.top then
+			top = Page()
+		end
+		local red: View = Text("Places").frame(width: 300.0, height: 200.0).background(Color.rgb(255, 0, 0))
+		return NavigationStack(root: red, top: top, key: "stack")
+	end
+end
+
 describe "A navigation stack" do
 	before do
 		Shown.top = false
@@ -151,6 +164,53 @@ describe "A navigation stack" do
 		expect(t.find("Documents").frame.x).toBe(0.0)
 		t.wait(1.0)
 		expect(t.has("Places")).toBeFalse()
+		t.close()
+	end
+
+	-- The app's own loop draws only the frames asked for: `settle` stops
+	-- where it says it is at rest, and a stack that did not ask for each
+	-- frame it moves in stayed part of the way in (on a tablet).
+	test "asks for each frame it moves in, all the way in and back out" do
+		local t = Tester(Host(), width: 300, height: 200)
+		Shown.top = true
+		t.settle()
+		expect(t.find("Documents").frame.x).toBe(0.0)
+		expect(t.has("Places")).toBeFalse()
+		Shown.top = false
+		t.settle()
+		expect(t.find("Places").frame.x).toBe(0.0)
+		expect(t.has("Documents")).toBeFalse()
+		t.close()
+	end
+
+	test "the same with Reduce motion" do
+		MotionPrefs.reduced = true
+		local t = Tester(Host(), width: 300, height: 200)
+		Shown.top = true
+		t.settle()
+		expect(t.has("Places")).toBeFalse()
+		Shown.top = false
+		t.settle()
+		expect(t.has("Documents")).toBeFalse()
+		t.close()
+	end
+
+	-- What comes in is drawn on a background, so the screen under it is
+	-- covered: on Settings' panes, which have none of their own, the list
+	-- under them showed through.
+	test "covers the screen under it as it comes in" do
+		local t = Tester(Painted(), width: 300, height: 200)
+		Shown.top = true
+		t.pump(8)
+		local x = t.find("Documents").frame.x
+		expect(x > 0.0 and x < 200.0).toBeTrue()
+		-- Left of its edge, the red under it; right of it, not.
+		local r, g, b = Tester.rgb(t.pixel(x * 0.5, 100.0))
+		expect(r > 150 and g < 100).toBeTrue()
+		r, g, b = Tester.rgb(t.pixel(x + 80.0, 100.0))
+		expect(r > 150 and g < 100).toBeFalse()
+		r, g, b = Tester.rgb(t.pixel(x + 80.0, 20.0))
+		expect(r > 150 and g < 100).toBeFalse()
 		t.close()
 	end
 end

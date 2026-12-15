@@ -692,6 +692,31 @@ export class Tester
 	-- differs in more than `tolerance` (0 to 255, in any channel) in any
 	-- pixel fails the test, leaving what was drawn beside the picture as
 	-- `<name>.actual.png`, and where they differ as `<name>.diff.png`.
+	-- The colour on the window at (`x`, `y`), in points, as drawn now,
+	-- packed `0xAARRGGBB`: what a person sees there, whatever is over what.
+	-- It does not settle first, so it reads a motion on its way (a screen
+	-- sliding in covering the one under it), which neither `has` nor a
+	-- snapshot can.
+	fn pixel(x: float, y: float) -> integer
+		local root: string = Os.getenv("SAULE_TEST_ROOT") ?? "."
+		local folder: string = root .. "/tests/snapshots"
+		Os.mkdir(folder, true)
+		local path: string = folder .. "/.pixel.png"
+		Graphics.captureScreenshot(path)
+		local image = Graphics.loadImage(path)
+		Os.remove(path)
+		if image == nil then
+			throw Error("the window could not be read")
+		end
+		local scale: float = (Graphics.getPixelWidth() as float) / atLeast(Graphics.getWidth() as float, 1.0)
+		return image!.getPixel(Math.floor(x * scale) ?? 0, Math.floor(y * scale) ?? 0)
+	end
+
+	-- The red, green and blue of `pixel`, 0 to 255 each.
+	static fn rgb(argb: integer) -> (integer, integer, integer)
+		return (argb >> 16) & 255, (argb >> 8) & 255, argb & 255
+	end
+
 	fn snapshot(name: string, tolerance: integer = 0) -> nil
 		self.settle()
 		local root: string = Os.getenv("SAULE_TEST_ROOT") ?? "."

@@ -28,6 +28,9 @@
 -- in between they are only drawn further along (`Motion`), so a page
 -- that is slow to build (a tablet's Atom) still slides smoothly.
 --
+-- Each screen is drawn on the stack's background (`background`, else the
+-- theme's), so that the one under it is covered as it comes in.
+--
 -- Settled, only the screen in front is there: the one under it is not
 -- drawn, read by a screen reader or reached with Tab (it is built again
 -- as it comes back).
@@ -37,6 +40,9 @@ from core.Geometry import *
 from core.Tokens import *
 from core.Tween import *
 from core.Callbacks import *
+from core.Color import *
+from core.ThemeData import *
+from Theme import *
 from framework.Framework import *
 from animation.Animation import *
 from layout.Boxes import *
@@ -48,13 +54,15 @@ export class NavigationStack extends View
 	root: View
 	top: View?
 	onBack: Action?
+	background: Color?
 
-	fn init(root: View, top: View? = nil, onBack: Action? = nil, key: string? = nil)
+	fn init(root: View, top: View? = nil, onBack: Action? = nil, background: Color? = nil, key: string? = nil)
 		self.super(key)
 
 		self.root = claimed(root) ?? root
 		self.top = claimed(top)
 		self.onBack = onBack
+		self.background = background
 	end
 
 	-- About how long the push takes, in seconds: the spring's response,
@@ -149,8 +157,12 @@ export class NavigationStack extends View
 			end
 
 			bag.dragWas = now
-		else
-			NavigationStack.step(bag, target, dt)
+		end
+
+		-- Moving, it asks for the next frame itself: the app's loop draws
+		-- only what is asked for, and would stop it where it is.
+		if dragging or NavigationStack.step(bag, target, dt) then
+			el.markMoved()
 		end
 
 		local phase: string = NavigationStack.phase((bag.at as float?) ?? target, dragging)
@@ -163,6 +175,7 @@ export class NavigationStack extends View
 	fn body(context: BuildContext) -> View
 		local bag: table = context.data().scratch
 		local on: boolean = self.top != nil
+		local paper: Color = self.background ?? Theme.of(context).background
 
 		-- First built: as it is, not coming in.
 		if bag.at == nil then
@@ -206,7 +219,7 @@ export class NavigationStack extends View
 		-- Each in a slot of its own, under its own key whatever is
 		-- shown, so that each keeps its place, its scrolling and its
 		-- fields as the other comes and goes.
-		local under: View = Motion(child: StackScreen(self.root, key: "root"), dx: fn() -> float
+		local under: View = Motion(child: StackScreen(self.root, paper, key: "root"), dx: fn() -> float
 			if not moves then
 				return 0.0
 			end
@@ -218,7 +231,7 @@ export class NavigationStack extends View
 			return StackSlide({under}, bag, false)
 		end
 
-		local over: View = Motion(child: StackScreen(leaving!, key: "top"), dx: fn() -> float
+		local over: View = Motion(child: StackScreen(leaving!, paper, key: "top"), dx: fn() -> float
 			if not moves then
 				return 0.0
 			end
@@ -297,18 +310,21 @@ export class NavigationStack extends View
 	end
 end
 
--- One screen of the stack, under its own key.
+-- One screen of the stack, under its own key, on the stack's
+-- background.
 class StackScreen extends View
 	child: View
+	paper: Color
 
-	fn init(child: View, key: string? = nil)
+	fn init(child: View, paper: Color, key: string? = nil)
 		self.super(key)
 
 		self.child = claimed(child) ?? child
+		self.paper = paper
 	end
 
 	fn body(context: BuildContext) -> View
-		return self.child
+		return self.child.background(self.paper)
 	end
 end
 
