@@ -240,7 +240,10 @@ end
 -- What tells where it is drawn across the window (`onPlace`, as it is
 -- painted: how far in from the window's left edge, and from its right):
 -- a toolbar beside a sidebar leaves room only for as much of the
--- window's buttons as reaches over it.
+-- window's buttons as reaches over it. Where it stands at rest: a
+-- `Motion` it is in (a screen sliding in) moves only its drawing, and
+-- told where it was drawn, past the window's edge, it squeezed its
+-- items for buttons that were not over it.
 export class StripPlace extends View
 	child: View
 	onPlace: fn(float, float) -> nil
@@ -259,10 +262,19 @@ export class StripPlace extends View
 	fn paint(el: Element, x: float, y: float) -> nil
 		el.paintChildren(x, y)
 
+		local moved: float = 0.0
+		local up: Element? = el.parent
+
+		while up != nil do
+			moved = moved + up!.shiftX
+			up = up!.parent
+		end
+
+		local at: float = x - moved
 		local told: fn(float, float) -> nil = self.onPlace
 		local wide: integer, _ = Window.getSize()
-		local right: float = (wide as float) / Display.scale() - x - el.size.width
+		local right: float = (wide as float) / Display.scale() - at - el.size.width
 
-		told(x, right)
+		told(at, right)
 	end
 end

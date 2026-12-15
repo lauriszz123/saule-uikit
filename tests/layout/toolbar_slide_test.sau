@@ -1,0 +1,62 @@
+from init import *
+
+-- A toolbar on a screen sliding in (a navigation stack's push) lays its
+-- items out where they will be once it is in: the slide moves only its
+-- drawing. Told where it was drawn, past the window's right edge, it
+-- took that for the window's buttons over it and squeezed its items.
+class Slid
+	static top: boolean = false
+end
+
+class Barred extends View
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if el.data.scratch.top != Slid.top then
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		context.data().scratch.top = Slid.top
+		local top: View? = nil
+		if Slid.top then
+			top = VStack(alignment: StackAlignment.Fill) do
+				Toolbar(windowTitle: false) do
+					Text("Back")
+					Spacer()
+					Text("Edit")
+				end
+				Spacer().expanded()
+			end
+		end
+		return NavigationStack(root: Text("Places"), top: top, key: "stack")
+	end
+end
+
+describe "A toolbar on a screen sliding in" do
+	after do
+		Slid.top = false
+	end
+
+	test "keeps its items where they will be" do
+		local t = Tester(Barred(), device: Device.tabletUpright())
+		Slid.top = true
+		t.settle()
+		-- How far apart its ends are (where it is drawn moves with it).
+		local apart: float = t.find("Edit").frame.x - t.find("Back").frame.x
+		Slid.top = false
+		t.settle()
+		Slid.top = true
+		for i = 1, 10 do
+			t.pump(1)
+			if t.has("Edit") then
+				expect(t.find("Edit").frame.x - t.find("Back").frame.x).toBe(apart)
+			end
+		end
+		t.settle()
+		t.close()
+	end
+end
