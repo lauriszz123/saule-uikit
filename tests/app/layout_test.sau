@@ -172,3 +172,14 @@ describe "Layout problems" do
 		expect(t!.layoutProblems()).toEqual({})
 	end
 end
+
+-- Content under the title strip alone (no toolbar of the app's is the
+-- strip) starts right under it: kept a strip's height from it as well,
+-- it left a band at its top.
+test "nothing is kept from a strip that holds only the title" do
+	local t = Tester(Text("Hello"), device: Device.tabletUpright())
+	expect(TitleStrip.on).toBe(true)
+	expect(TitleStrip.claimed()).toBe(false)
+	expect(TitleStrip.clearance()).toBe(0.0)
+	t.close()
+end

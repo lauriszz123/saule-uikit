@@ -40,17 +40,17 @@ export class TitleStrip
 
 	-- How far down from the window's top what stands beside the strip
 	-- starts, a sidebar running up to the window's top under the window's
-	-- buttons: as high as the strip where the system takes it, else 0.
+	-- buttons: as high as the toolbar that is the strip, where the system
+	-- takes it. 0 where no toolbar is: the strip with only the title
+	-- (`StripHost`) is then above everything, and nothing is beside it
+	-- or under it. Kept from under it as well, content was a strip's
+	-- height lower again, with a band at its top (Weather on a tablet).
 	static fn clearance() -> float
-		if not TitleStrip.on then
+		if not TitleStrip.on or TitleStrip.claims == 0 then
 			return 0.0
 		end
 
-		if TitleStrip.claims > 0 then
-			return TitleStrip.claimedHeight
-		end
-
-		return Sizes.bar()
+		return TitleStrip.claimedHeight
 	end
 
 	-- Whether a toolbar is the window's strip now.

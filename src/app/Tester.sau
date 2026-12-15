@@ -67,6 +67,7 @@ export class Tester
 		if Headless.isOn() then
 			Headless.setInsets(0.0, 0.0, 0.0, 0.0)
 			Headless.setTouch(false)
+			Headless.setTitleBar(false, 0.0, 0.0)
 		end
 		if device != nil then
 			device!.use()

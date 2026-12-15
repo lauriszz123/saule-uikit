@@ -104,6 +104,9 @@ export class Device
 			Headless.setInsets(self.top, 0.0, self.foot, 0.0)
 			-- A finger points on a touchscreen; a mouse on a computer.
 			Headless.setTouch(self.touch)
+			-- A tablet's or phone's window manager takes the window's top
+			-- strip, to show its title in.
+			Headless.setTitleBar(self.touch, 0.0, 0.0)
 		end
 	end
 end
