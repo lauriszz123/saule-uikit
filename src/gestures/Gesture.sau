@@ -53,6 +53,12 @@ export class GestureArea extends SingleChildView
 	onTapUp: Action?
 	onHover: ValueChanged<boolean>?
 
+	-- Hovered by a finger too: what a finger drags over is lit, as a
+	-- menu's items are under a finger held down from its button. Else
+	-- only a mouse or touchpad hovers, as on an iPad: a finger presses,
+	-- and lights nothing it passes over.
+	fingerHover: boolean = false
+
 	-- `fn(x: float, y: float)` — where the tap landed, local to this view.
 	-- Separate from `onTap` because Saule checks lambda arity: handing extra
 	-- arguments to an existing zero-parameter `onTap` would be a compile error.
@@ -310,13 +316,14 @@ export class GestureArea extends SingleChildView
 
 		if event.kind == PointerKind.Move then
 			local was: boolean = el.data.hovered == true
+			local hovering: boolean = inside and (self.fingerHover or not Mouse.isTouch())
 
-			if was != inside then
-				el.data.hovered = inside
+			if was != hovering then
+				el.data.hovered = hovering
 
 				local callback: ValueChanged<boolean>? = self.onHover
 				if callback != nil then
-					callback(inside)
+					callback(hovering)
 				end
 			end
 
@@ -525,14 +532,16 @@ export class CursorArea extends SingleChildView
 			end
 		end
 
+		-- Only a mouse or touchpad is over anything (see `GestureArea`).
+		local over: boolean = inside and not Mouse.isTouch()
 		local was: boolean = el.data.over == true
 
-		if was != inside then
-			el.data.over = inside
+		if was != over then
+			el.data.over = over
 
 			local callback: Action? = self.onExit
 
-			if inside then
+			if over then
 				callback = self.onEnter
 			end
 

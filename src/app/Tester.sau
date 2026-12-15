@@ -66,6 +66,7 @@ export class Tester
 		-- Its form and bars taken on once the window is there to have them.
 		if Headless.isOn() then
 			Headless.setInsets(0.0, 0.0, 0.0, 0.0)
+			Headless.setTouch(false)
 		end
 		if device != nil then
 			device!.use()
@@ -556,8 +557,10 @@ export class Tester
 		self.settle()
 	end
 
-	-- Rest the pointer over what is labelled `text`.
+	-- Rest the pointer over what is labelled `text`: a mouse's, which
+	-- takes the pointer from a finger on a tablet or phone.
 	fn hover(text: string?, role: AccessRole? = nil) -> nil
+		self.useMouse()
 		local x: float, y: float = self.middle(text, role)
 		self.pointTo(x, y)
 		self.settle()
@@ -640,6 +643,17 @@ export class Tester
 		end
 		Keyboard.pressKey(key, held)
 		self.settle()
+	end
+
+	-- Point with a mouse from now on: a tablet with one plugged in.
+	fn useMouse() -> nil
+		Headless.setTouch(false)
+	end
+
+	-- Point with a finger from now on, as a tablet or phone does: what is
+	-- pressed is not hovered.
+	fn useFinger() -> nil
+		Headless.setTouch(true)
 	end
 
 	-- The middle of what is labelled `text`, in the app's units.

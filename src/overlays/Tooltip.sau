@@ -1,4 +1,4 @@
-from shine import Window
+from shine import Mouse, Window
 from core.Geometry import *
 from core.Tokens import *
 from core.Color import *
@@ -70,7 +70,8 @@ export class Tooltip extends SingleChildView
 			return false
 		end
 
-		el.data.hovered = inside
+		-- A finger shows no tooltip: only a mouse or touchpad hovers.
+		el.data.hovered = inside and not Mouse.isTouch()
 		el.data.scratch.pointerX = event.x
 		el.data.scratch.pointerY = event.y
 

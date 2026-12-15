@@ -476,7 +476,7 @@ export class MenuRow extends View
 			row = MenuSpot(places!, self.index, row)
 		end
 
-		return GestureArea(
+		local area = GestureArea(
 			child: row,
 			onTap: fn()
 				self.handle.dismiss()
@@ -500,6 +500,10 @@ export class MenuRow extends View
 				context.markNeedsBuild()
 			end
 		)
+		-- A finger held down from the menu's button lights each item it
+		-- passes over, and the one it lets go on is chosen.
+		area.fingerHover = true
+		return area
 	end
 
 	-- Lit: the keyboard is on it, or the pointer.

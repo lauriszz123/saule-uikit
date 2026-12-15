@@ -1,0 +1,74 @@
+from init import *
+
+-- Three rows, each saying when it is hovered and when it is tapped.
+class Lit extends View
+	static hovered: table<integer> = {}
+	static tapped: table<integer> = {}
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		local row = fn(i: integer) -> View
+			return GestureArea(child: Text("Row " .. i).padding(12.0).frame(width: 200.0), onHover: fn(inside: boolean)
+				if inside then
+					Table.insert(Lit.hovered, i)
+				end
+			end, onTap: fn()
+				Table.insert(Lit.tapped, i)
+			end).accessibility(role: AccessRole.ListItem, label: "Row " .. i)
+		end
+		return VStack(spacing: 0.0) do
+			row(1)
+			row(2)
+			row(3)
+		end
+	end
+end
+
+local fn fresh(device: Device) -> Tester
+	Lit.hovered = {}
+	Lit.tapped = {}
+	return Tester(Lit(), device: device)
+end
+
+test "a mouse hovers what it passes over" do
+	local t = fresh(Device.computer())
+	t.hover("Row 2", AccessRole.ListItem)
+	expect(Lit.hovered[#Lit.hovered]).toBe(2)
+	t.close()
+end
+
+test "nothing is lit where the pointer rests as a tablet starts" do
+	local t = fresh(Device.tabletUpright())
+	t.wait(0.5)
+	expect(Lit.hovered).toHaveLength(0)
+	t.close()
+end
+
+test "a finger dragged down the rows lights none of them" do
+	local t = fresh(Device.tabletUpright())
+	local x: float, y: float = t.middle("Row 1", AccessRole.ListItem)
+	t.dragAt(x, y, 0.0, 120.0)
+	expect(Lit.hovered).toHaveLength(0)
+	t.close()
+end
+
+test "a finger's tap presses the row and hovers nothing" do
+	local t = fresh(Device.phoneUpright())
+	t.tap("Row 3", AccessRole.ListItem)
+	expect(Lit.tapped).toEqual({3})
+	expect(Lit.hovered).toHaveLength(0)
+	t.close()
+end
+
+test "a mouse on a tablet hovers, and a finger after it does not" do
+	local t = fresh(Device.tabletUpright())
+	t.hover("Row 1", AccessRole.ListItem)
+	expect(Lit.hovered).toEqual({1})
+	t.useFinger()
+	t.tap("Row 3", AccessRole.ListItem)
+	expect(Lit.hovered).toEqual({1})
+	t.close()
+end
