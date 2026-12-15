@@ -327,12 +327,24 @@ class NavigationStackChecks
 		AppLoop.partial = true
 		local t = Tester(Beside(), width: 400, height: 200)
 		Shown.top = true
+		-- The sidebar, all the way to its edge by the stack: the shadow
+		-- along the incoming screen's edge is drawn just left of it, and
+		-- at the end of the slide that is beside the stack.
+		local red = fn() -> boolean
+			for x in {50.0, 90.0, 95.0, 98.0, 99.5} do
+				local r, g, b = Tester.rgb(t.pixel(x, 100.0))
+				if not (r > 200 and g < 60 and b < 60) then
+					return false
+				end
+			end
+			return true
+		end
 		for i = 1, 12 do
 			t.pump(1)
-			local r, g, b = Tester.rgb(t.pixel(50.0, 100.0))
-			expect(r > 200 and g < 60 and b < 60).toBeTrue()
+			expect(red()).toBeTrue()
 		end
 		t.settle()
+		expect(red()).toBeTrue()
 		-- Settled: as it is when drawn whole.
 		local seen: table<integer> = {}
 		for y in {5.0, 9.0, 13.0, 100.0} do
