@@ -24,7 +24,11 @@ from shell.TitleStrip import TitleStrip
 -- ============================================================================
 --
 -- A view claims the wheel only when the offset actually moved, which is what
--- makes a nested list hand scrolling back to its parent at either end.
+-- makes a nested list hand scrolling back to its parent at either end; but
+-- only for a new gesture. Once one has moved, the rest of that gesture
+-- (wheel events without a pause of `ScrollView.gesturePause` between them)
+-- is its own, as on a Mac: a sidebar scrolled to its top does not go on to
+-- scroll the page beside it.
 
 -- The viewport: clips to its own box and draws the child shifted by the
 -- controller's offset. `ScrollView` wraps this with the wheel
@@ -252,7 +256,8 @@ end
 --
 -- The wheel scrolls it while the pointer is inside, and it only claims the
 -- wheel when it can actually move — so a list nested inside another one hands
--- scrolling back to its parent once it hits an end, the way every real UI does.
+-- a new gesture to its parent when it is at that end already. A gesture it
+-- has moved stays its own to the gesture's end, past the list's end too.
 --
 -- Nothing about it is stateful from the outside: the offset lives in element
 -- scratch, so it survives rebuilds without a `State` object.
@@ -277,6 +282,12 @@ export class ScrollView extends View
 
 	-- Pixels moved per wheel notch.
 	step: float
+
+	-- The scroll view the wheel's gesture now moves, and when it last
+	-- did: a pause longer than `gesturePause` (seconds) ends the gesture.
+	static latched: ScrollController? = nil
+	static latchedAt: float = -1.0
+	static gesturePause: float = 0.15
 
 	-- Draw a thin indicator when there is something to scroll.
 	showBar: boolean
@@ -693,6 +704,20 @@ export class ScrollView extends View
 					return false
 				end
 
+				-- A gesture another view has moved is that view's.
+				local now: float = Timer.getTime()
+				local since: float = now - ScrollView.latchedAt
+				local going: boolean = false
+				if ScrollView.latched != nil and since >= 0.0 and since <= ScrollView.gesturePause then
+					-- Unless the view the gesture moved has gone, or is in
+					-- another window.
+					local shown: Element? = ScrollView.latched!.viewport
+					going = shown != nil and shown!.isMounted() and shown!.owner == context.owner()
+				end
+				if going and ScrollView.latched != controller then
+					return false
+				end
+
 				controller.glideBy(delta * self.step)
 
 				-- Only claim the wheel if the offset actually moved; at either
@@ -701,7 +726,15 @@ export class ScrollView extends View
 					if not controller.shift() then
 						context.markNeedsBuild()
 					end
+					ScrollView.latched = controller
+					ScrollView.latchedAt = now
 
+					return true
+				end
+
+				-- At its end in its own gesture: still its own.
+				if going then
+					ScrollView.latchedAt = now
 					return true
 				end
 

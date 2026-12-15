@@ -1,4 +1,5 @@
 from init import *
+from shine import Headless, Timer
 
 -- Where what reads `text` is drawn.
 local fn at(t: Tester, text: string) -> Rect
@@ -135,6 +136,47 @@ describe "Scrolling" do
 		})), width: 200, height: 150)
 		t.scroll("Head", 20.0)
 		expect(at(t, "Foot").y).toBe(50.0)
+		t.close()
+	end
+
+	-- A sidebar's list in a page: a gesture that scrolls the list to its
+	-- top goes no further, as on a Mac; the next gesture, begun at its
+	-- top, scrolls the page.
+	test "a gesture stays with the list it scrolled, past its end" do
+		local rows: table<View> = {}
+		for i = 1, 10 do
+			Table.insert(rows, Text("Row " .. tostring(i)).frame(height: 30.0))
+		end
+		local page = ScrollView(child: VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+			Text("Top").frame(height: 100.0)
+			ScrollView(child: VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows)).frame(height: 120.0)
+			Text("Bottom").frame(height: 400.0)
+		end)
+		local t = Tester(page, width: 200, height: 300)
+		t.scroll("Top", 1.0)
+		local top = at(t, "Top").y
+		expect(top < 0.0).toBeTrue()
+		t.wait(0.5)
+		-- One gesture over the list: down, then up past its top.
+		t.hover("Row 2")
+		local turn = fn(lines: float) -> nil
+			Headless.scroll(0.0, lines)
+			t.pump(2)
+		end
+		turn(-1.0)
+		local first = at(t, "Row 1").y
+		expect(first < top + 100.0).toBeTrue()
+		for i = 1, 6 do
+			turn(1.0)
+		end
+		t.settle()
+		expect(at(t, "Top").y).toBe(top)
+		expect(at(t, "Row 1").y).toBe(top + 100.0)
+		-- After a pause, a new gesture at the list's top: the page's.
+		t.wait(0.5)
+		turn(1.0)
+		t.settle()
+		expect(at(t, "Top").y > top).toBeTrue()
 		t.close()
 	end
 
