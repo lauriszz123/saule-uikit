@@ -750,6 +750,15 @@ export class View
 		return true
 	end
 
+	-- Whether a new view of this, handed to its element in place of the
+	-- one it had while something above is built, has its box drawn
+	-- again. False by default: the box is the one above's. A lazy list's
+	-- row made again for what it shows says true, the list itself
+	-- marking nothing when it is built (`damagesWhenBuilt`).
+	fn damagesWhenReplaced() -> boolean
+		return false
+	end
+
 	-- For a view that keeps a picture: whether being built again as part
 	-- of something above makes all of the picture out of date. True by
 	-- default: what is inside was described anew, and may draw anything.
@@ -2060,6 +2069,9 @@ export class Element
 			return
 		end
 		self.view = newWidget
+		if newWidget.damagesWhenReplaced() then
+			self.damageOwn()
+		end
 
 		local s: State? = self.state
 		if s != nil then

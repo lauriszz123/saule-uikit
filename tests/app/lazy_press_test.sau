@@ -1,0 +1,100 @@
+from init import *
+
+-- A list whose rows are made again when one is pressed, as a file list's
+-- are (a press chooses the row): each row has a key of its own, its
+-- name, and is dragged by the press that chose it.
+class Chosen
+	static row: integer = 0
+	static drags: integer = 0
+	static downs: integer = 0
+end
+
+-- One row, with a key of its own: its name.
+class Row extends View
+	index: integer
+	refresh: Action
+
+	fn init(index: integer, refresh: Action)
+		self.super("row " .. index)
+		self.index = index
+		self.refresh = refresh
+	end
+
+	fn body(context: BuildContext) -> View
+		local i = self.index
+		local refresh = self.refresh
+		local fill: Color? = nil
+		if i == Chosen.row then
+			fill = Color(0.1, 0.4, 0.9, 1.0)
+		end
+		return GestureArea(
+			child: Text("Row " .. i).padding(4.0).frame(width: 180.0, height: 30.0).background(fill),
+			onTapDown: fn()
+				Chosen.downs += 1
+				Chosen.row = i
+				refresh()
+			end,
+			onDragTo: fn(x: float, y: float)
+				Chosen.drags += 1
+			end
+		).accessibility(role: AccessRole.ListItem, label: "Row " .. i)
+	end
+end
+
+class Rows extends View
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		local revision = context.state("revision", 0)
+		local refresh = fn()
+			revision.set(revision.int(0) + 1)
+		end
+		local row = fn(i: integer) -> View
+			return Row(i, refresh)
+		end
+		local stamp = fn(i: integer) -> string
+			return tostring(i == Chosen.row)
+		end
+		return LazyList(5, 30.0, row, stamp: stamp)
+	end
+end
+
+local fn reset()
+	Chosen.row = 0
+	Chosen.drags = 0
+	Chosen.downs = 0
+end
+
+describe "A lazy list's row made again by its press" do
+	after do
+		AppLoop.partial = false
+	end
+
+	test "is still dragged by it" do
+		reset()
+		local t = Tester(Rows(), width: 200, height: 200)
+		t.drag("Row 2", 80.0, 0.0, AccessRole.ListItem)
+		expect(Chosen.downs).toBe(1)
+		expect(Chosen.row).toBe(2)
+		expect(Chosen.drags).toBeGreaterThan(5)
+		t.close()
+	end
+
+	test "is drawn again, the others as they were" do
+		reset()
+		Chosen.row = 3
+		local whole = Tester(Rows(), width: 200, height: 200)
+		whole.snapshot("lazy-row-chosen")
+		whole.close()
+
+		reset()
+		AppLoop.partial = true
+		local t = Tester(Rows(), width: 200, height: 200)
+		t.tap("Row 1", AccessRole.ListItem)
+		t.tap("Row 3", AccessRole.ListItem)
+		t.snapshot("lazy-row-chosen")
+		t.close()
+	end
+end

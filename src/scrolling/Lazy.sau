@@ -101,6 +101,12 @@ export class LazyCell extends SingleChildView
 	fn unchanging() -> boolean
 		return true
 	end
+
+	-- Made again for what it shows, in place of the cell it was: its
+	-- box is drawn again, the list marking nothing.
+	fn damagesWhenReplaced() -> boolean
+		return true
+	end
 end
 
 -- The cells in reach, each at the place its number gives it, in a box
@@ -421,11 +427,17 @@ export class LazyBody extends View
 				local shown: View = make(i)
 				local key: string = shown.key ?? ("cell#" .. i)
 
-				-- A row made again for what it shows has a key of its own,
-				-- so it is a new row to layout, which marks its box to be
-				-- drawn again (see `damagesWhenBuilt`).
+				-- A row made again for what it shows is the same row where
+				-- the builder gave it a key: what is held in it (a press
+				-- being dragged, a field being typed in) stays, and its box
+				-- is drawn again (`LazyCell.damagesWhenReplaced`). Without
+				-- one, the place alone says nothing of which row it is: a
+				-- new row to layout, which marks its box to be drawn again
+				-- (see `damagesWhenBuilt`).
 				if said != nil then
-					key = key .. "|" .. said!
+					if shown.key == nil then
+						key = key .. "|" .. said!
+					end
 				else
 					key = key .. "@" .. built.made
 				end
