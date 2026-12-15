@@ -47,6 +47,15 @@ export class Pressable extends View
 	-- no shade, only smaller).
 	shrink: float
 	radius: float?
+	-- How much further it sinks, as a share of its size, while held toward
+	-- its hold: slowly, over `holdFor`, as an iPad's Control Centre module
+	-- does before it opens out. None by default.
+	holdSink: float
+	-- How far through its hold a press is, 0 to 1, as it goes; 0 again
+	-- when let go or once the hold is done. For something larger that
+	-- answers a press on any of its parts (a module of buttons sinking as
+	-- one).
+	onHolding: ValueChanged<float>?
 
 	fn init(
 		child: View,
@@ -61,10 +70,14 @@ export class Pressable extends View
 		holdFor: float = 0.45,
 		shrink: float = 0.94,
 		radius: float? = nil,
+		holdSink: float = 0.0,
+		onHolding: ValueChanged<float>? = nil,
 		key: string? = nil
 	)
 		self.super(key)
 		self.child = claimed(child) ?? child
+		self.holdSink = holdSink
+		self.onHolding = onHolding
 		self.onTap = onTap
 		self.onTapDown = onTapDown
 		self.onTapUp = onTapUp
@@ -85,7 +98,7 @@ export class Pressable extends View
 		local down = self.onTapDown
 		local up = self.onTapUp
 		local tap = self.onTap
-		local face = PressFace(self.child, held, self.shrink, self.radius, hold: self.onHold, holdFor: self.holdFor)
+		local face = PressFace(self.child, held, self.shrink, self.radius, hold: self.onHold, holdFor: self.holdFor, holdSink: self.holdSink, holding: self.onHolding)
 		return GestureArea(
 			child: face,
 			onTap: fn()
@@ -133,6 +146,10 @@ export class PressFace extends View
 	-- Done once held still `holdFor` seconds (`Pressable.onHold`).
 	hold: Action?
 	holdFor: float
+	-- How much further it sinks over the hold (`Pressable.holdSink`).
+	holdSink: float
+	-- Told how far through the hold it is (`Pressable.onHolding`).
+	holding: ValueChanged<float>?
 
 	-- How quickly it sinks, and the spring it comes back on: how stiff,
 	-- and how much each swing is damped.
@@ -148,11 +165,15 @@ export class PressFace extends View
 		flag: string = "down",
 		hold: Action? = nil,
 		holdFor: float = 0.45,
+		holdSink: float = 0.0,
+		holding: ValueChanged<float>? = nil,
 		key: string? = nil
 	)
 		self.super(key)
 		self.hold = hold
 		self.holdFor = holdFor
+		self.holdSink = holdSink
+		self.holding = holding
 		self.child = child
 		self.held = held
 		self.shrink = shrink
@@ -176,12 +197,45 @@ export class PressFace extends View
 		if down and self.hold != nil and not ((self.held.fired as boolean?) ?? false) then
 			local since = ((self.held.heldFor as float?) ?? 0.0) + dt
 			self.held.heldFor = since
+			-- Sinking further the longer it is held, eased in: slow at
+			-- first, so a tap barely shows it.
+			if self.holdSink > 0.0 and not MotionPrefs.reduced then
+				local share = Math.clamp(since / self.holdFor, 0.0, 1.0)
+				state.deep = share * share
+				el.markNeedsPaint()
+			end
+			local told: ValueChanged<float>? = self.holding
+			if told != nil then
+				state.told = true
+				told!(Math.clamp(since / self.holdFor, 0.0, 1.0))
+			end
 			if since >= self.holdFor then
 				self.held.fired = true
 				self.held[self.flag] = false
+				if told != nil then
+					state.told = false
+					told!(0.0)
+				end
 				self.hold!()
 				return
 			end
+		elseif not down and ((state.told as boolean?) ?? false) then
+			-- Let go before the hold.
+			state.told = false
+			local told: ValueChanged<float>? = self.holding
+			if told != nil then
+				told!(0.0)
+			end
+		end
+		-- Let go, or held long enough: the further sinking undone with it.
+		local deep = (state.deep as float?) ?? 0.0
+		if deep > 0.0 and not down then
+			deep = deep * (1.0 - Math.min(dt * PressFace.sink / 2.0, 1.0))
+			if deep < 0.002 then
+				deep = 0.0
+			end
+			state.deep = deep
+			el.markNeedsPaint()
 		end
 		if MotionPrefs.reduced then
 			local next = 0.0
@@ -222,13 +276,14 @@ export class PressFace extends View
 
 	fn paint(el: Element, x: float, y: float) -> nil
 		local at = (el.data.scratch.at as float?) ?? 0.0
-		if at == 0.0 then
+		local deep = (el.data.scratch.deep as float?) ?? 0.0
+		if at == 0.0 and deep == 0.0 then
 			el.paintChildren(x, y)
 			return
 		end
 		local w = el.size.width
 		local h = el.size.height
-		local k = 1.0 - (1.0 - self.shrink) * at
+		local k = 1.0 - (1.0 - self.shrink) * at - self.holdSink * deep
 		local cx = x + w / 2.0
 		local cy = y + h / 2.0
 		Graphics.push()

@@ -1,0 +1,117 @@
+from init import *
+from shine import Graphics, Headless
+
+-- A box that says how wide it was last drawn, in the window's pixels.
+class Measured extends View
+	static drawn: float = 0.0
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return Size(100.0, 100.0)
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local left: float, top: float = Graphics.transformPoint(x, y)
+		local right: float, bottom: float = Graphics.transformPoint(x + 100.0, y + 100.0)
+		Measured.drawn = right - left
+		Graphics.rectangle("fill", x, y, 100.0, 100.0)
+	end
+end
+
+class Held extends View
+	static opened: integer = 0
+	static sink: float = 0.0
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		return Pressable(Measured(), onTap: fn()
+		end, onHold: fn()
+			Held.opened = Held.opened + 1
+		end, holdFor: 0.5, shrink: 0.97, holdSink: Held.sink).accessibility(role: AccessRole.Button, label: "Module").padding(40.0)
+	end
+end
+
+-- Held down `seconds` on the module, and how wide it is drawn then.
+local fn heldFor(sink: float, seconds: float) -> float
+	Held.opened = 0
+	Held.sink = sink
+	local t = Tester(Held(), width: 300, height: 300)
+	t.useFinger()
+	local x: float, y: float = t.middle("Module", AccessRole.Button)
+	Headless.moveMouse(Display.toPhysical(x), Display.toPhysical(y))
+	t.wait(0.05)
+	Headless.pressMouse(1)
+	t.wait(seconds)
+	local wide: float = Measured.drawn / Display.toPhysical(1.0)
+	Headless.releaseMouse(1)
+	t.wait(0.6)
+	t.close()
+	return wide
+end
+
+test "a module held sinks slowly further as the hold goes on" do
+	local early: float = heldFor(0.08, 0.1)
+	local late: float = heldFor(0.08, 0.4)
+	-- Pressed: smaller at once, by `shrink`.
+	expect(early < 100.0).toBe(true)
+	-- Held on: smaller still, short of opening.
+	expect(late < early - 3.0).toBe(true)
+	expect(Held.opened).toBe(0)
+end
+
+test "held long enough it opens, as without the sinking" do
+	heldFor(0.08, 0.7)
+	expect(Held.opened).toBe(1)
+end
+
+test "with no sinking it stays at its pressed size through the hold" do
+	local early: float = heldFor(0.0, 0.15)
+	local late: float = heldFor(0.0, 0.4)
+	expect(Math.abs(late - early) < 0.5).toBe(true)
+end
+
+class Told extends View
+	static said: table<float> = {}
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		return Pressable(Measured(), onTap: fn()
+		end, onHold: fn()
+		end, holdFor: 0.5, onHolding: fn(share: float)
+			Table.insert(Told.said, share)
+		end).accessibility(role: AccessRole.Button, label: "Module").padding(40.0)
+	end
+end
+
+test "a press says how far through its hold it is, and 0 when let go" do
+	Told.said = {}
+	local t = Tester(Told(), width: 300, height: 300)
+	t.useFinger()
+	t.longPress("Module", AccessRole.Button, seconds: 0.3)
+	expect(#Told.said > 3).toBe(true)
+	-- Rising as it is held, short of the hold.
+	expect(Told.said[2] > Told.said[1]).toBe(true)
+	expect(Told.said[#Told.said - 1] < 1.0).toBe(true)
+	-- Let go: 0.
+	expect(Told.said[#Told.said]).toBe(0.0)
+	t.close()
+end
+
+test "a hold held to its end is said as done, then 0" do
+	Told.said = {}
+	local t = Tester(Told(), width: 300, height: 300)
+	t.useFinger()
+	t.longPress("Module", AccessRole.Button, seconds: 0.8)
+	expect(Told.said[#Told.said - 1]).toBe(1.0)
+	expect(Told.said[#Told.said]).toBe(0.0)
+	t.close()
+end
