@@ -677,6 +677,9 @@ export class View
 	-- the size chosen. A child's own size is whatever its `layout` returned.
 	fn layout(el: Element, constraints: Constraints) -> Size
 		local child: Element? = el.childAt(1)
+		-- Laid out as its child is, and no other way: built again, it
+		-- lays out as it did (`Element.update`).
+		el.passes = true
 
 		if child == nil then
 			return constraints.constrain(Size.zero())
@@ -789,6 +792,20 @@ export class View
 	-- back, the same objects, each time scrolling brings a few more rows
 	-- into the list. Rebuilding every row for those few was the cost.
 	fn unchanging() -> boolean
+		return false
+	end
+
+	-- Whether this view, put where `old` stood (the same class and key),
+	-- lays out as `old` did: the same size, and its children in the same
+	-- places, under the same constraints; and nothing else for its parent
+	-- to read (`flexFactor`, `zStackData`). Its element is then laid out
+	-- again for being built again only if something under it changed.
+	-- False by default: true only from a view whose `layout` reads its own
+	-- fields and its children alone, and compares every one of those
+	-- fields. What every view is measured in (the scale, the text size,
+	-- the system's face: `Element.look`) changed, everything is laid out
+	-- again whatever this says.
+	fn laysOutAs(old: View) -> boolean
 		return false
 	end
 
@@ -1939,6 +1956,11 @@ export class Element
 	-- and whether anything since then could have changed the result.
 	local lastConstraints: Constraints?
 	local staleLayout: boolean
+	-- The `Element.look` it was laid out in.
+	local laidIn: string = ""
+	-- Whether its view was last laid out by `View.layout` itself, as its
+	-- child is: one built again of the same class lays out the same.
+	passes: boolean = false
 
 	-- The frame clock's map: how many elements in this subtree (this one
 	-- included) have a tick to run, and whether this one does. A subtree
@@ -2092,8 +2114,11 @@ export class Element
 		end
 
 		-- A new configuration can lay out differently, even when the tree shape
-		-- is identical.
-		self.markNeedsLayout()
+		-- is identical: unless it says it does not (`View.laysOutAs`), and
+		-- nothing it is measured in changed since it was laid out.
+		if self.laidIn != Element.look or not (self.passes or newWidget.laysOutAs(old)) then
+			self.markNeedsLayout()
+		end
 		self.rebuild()
 	end
 
@@ -2371,6 +2396,13 @@ export class Element
 	-- what it built (a lazy list's rows) from keeping it past that.
 	static remakes: integer = 0
 
+	-- What every view is measured in, said in a few words each frame by
+	-- the frame loop: the scale, the size text is drawn at, the system's
+	-- face, the direction of the language, the app built anew. An element
+	-- laid out in another is laid out again when it is next built,
+	-- whatever its view says (`View.laysOutAs`).
+	static look: string = ""
+
 	-- What is waiting for its moment (`markNeedsPaintAt`).
 	static local timed: table<TimedMark> = {}
 
@@ -2575,6 +2607,7 @@ export class Element
 		-- a keyed view is not found where it was, which a list that only
 		-- changed what its rows say never needs.
 		local byKey: table<string, integer>? = nil
+		local changed: boolean = #news != #olds
 
 		i = 1
 
@@ -2605,8 +2638,12 @@ export class Element
 				local fresh: Element = Element(view)
 				fresh.mount(parent, owner)
 				out[#out + 1] = fresh
+				changed = true
 			else
 				out[#out + 1] = reused!
+				if slot != i then
+					changed = true
+				end
 			end
 
 			i = i + 1
@@ -2620,9 +2657,16 @@ export class Element
 
 			if leftover != nil then
 				leftover!.unmount()
+				changed = true
 			end
 
 			j = j + 1
+		end
+
+		-- Children come, gone or moved: the parent is laid out again, its
+		-- own view the same or not (`View.laysOutAs`).
+		if changed then
+			parent.markNeedsLayout()
 		end
 
 		return out
@@ -2780,6 +2824,7 @@ export class Element
 			end
 		end
 
+		self.passes = false
 		self.size = self.view.layout(self, constraints)
 
 		if before != nil then
@@ -2788,6 +2833,7 @@ export class Element
 
 		self.lastConstraints = constraints
 		self.staleLayout = false
+		self.laidIn = Element.look
 
 		if tracked then
 			if renewed then

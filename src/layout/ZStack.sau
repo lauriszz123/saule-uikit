@@ -48,6 +48,14 @@ export class ZStack extends View
 		return self.mirrored
 	end
 
+	fn laysOutAs(old: View) -> boolean
+		if not (old is ZStack) then
+			return false
+		end
+		local was: ZStack = old
+		return was.mirrored == self.mirrored and was.alignment.x == self.alignment.x and was.alignment.y == self.alignment.y
+	end
+
 	fn childViews() -> table<View>
 		return self.children
 	end
@@ -186,6 +194,19 @@ export class Positioned extends SingleChildView
 
 	fn zStackData() -> ZStackData?
 		return ZStackData(self.left, self.top, self.right, self.bottom, self.width, self.height)
+	end
+
+	fn laysOutAs(old: View) -> boolean
+		if not (old is Positioned) then
+			return false
+		end
+		local was: Positioned = old
+		return was.left == self.left
+			and was.top == self.top
+			and was.right == self.right
+			and was.bottom == self.bottom
+			and was.width == self.width
+			and was.height == self.height
 	end
 end
 

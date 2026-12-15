@@ -3,6 +3,8 @@ from core.Geometry import *
 from core.Color import *
 from core.Events import *
 from core.Input import *
+from core.TextStyle import TextStyle
+from core.Locale import Locale
 from framework.Framework import *
 from framework.Diagnostics import *
 from framework.Accessibility import *
@@ -166,6 +168,8 @@ export class AppFrame
 			Repaint.request()
 			self.needsPaint = true
 		end
+
+		Element.look = Element.remakes .. " " .. Display.scale() .. " " .. Touch.text() .. " " .. (TextStyle.systemFace ?? "") .. " " .. tostring(Locale.rightToLeft())
 
 		self.rootElement.tick(Timer.getDelta())
 		if timing then

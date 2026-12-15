@@ -35,6 +35,14 @@ export class Frame extends SingleChildView
 		return Frame(side, side, child)
 	end
 
+	fn laysOutAs(old: View) -> boolean
+		if not (old is Frame) then
+			return false
+		end
+		local was: Frame = old
+		return was.width == self.width and was.height == self.height
+	end
+
 	fn layout(el: Element, constraints: Constraints) -> Size
 		local inner: Constraints = constraints
 		local width: float? = self.width
@@ -75,6 +83,15 @@ export class Padding extends SingleChildView
 		self.padding = padding ?? EdgeInsets.zero()
 	end
 
+	fn laysOutAs(old: View) -> boolean
+		if not (old is Padding) then
+			return false
+		end
+		local was: EdgeInsets = old.padding
+		local pad: EdgeInsets = self.padding
+		return was.left == pad.left and was.top == pad.top and was.right == pad.right and was.bottom == pad.bottom
+	end
+
 	fn layout(el: Element, constraints: Constraints) -> Size
 		local pad: EdgeInsets = self.padding
 		local child: Element? = el.childAt(1)
@@ -106,6 +123,14 @@ export class Align extends SingleChildView
 
 		self.alignment = alignment ?? Alignment.center()
 		self.fit = fit
+	end
+
+	fn laysOutAs(old: View) -> boolean
+		if not (old is Align) then
+			return false
+		end
+		local was: Align = old
+		return was.fit == self.fit and was.alignment.x == self.alignment.x and was.alignment.y == self.alignment.y
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size

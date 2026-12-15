@@ -45,6 +45,11 @@ export class Surface extends SingleChildView
 		self.borderWidth = borderWidth
 	end
 
+	-- Its colours and border are drawn, not laid out.
+	fn laysOutAs(old: View) -> boolean
+		return true
+	end
+
 	fn layout(el: Element, constraints: Constraints) -> Size
 		local child: Element? = el.childAt(1)
 
@@ -569,6 +574,31 @@ export class Text extends View
 		self.lines(el, maxWidth)
 
 		return (el.data.scratch.textWidths as table<float>) ?? {}
+	end
+
+	-- Its colour is drawn; the rest is measured.
+	fn laysOutAs(old: View) -> boolean
+		if not (old is Text) then
+			return false
+		end
+		local was: Text = old
+		if was.data != self.data
+			or was.softWrap != self.softWrap
+			or was.maxLines != self.maxLines
+			or was.align != self.align
+			or was.minimumScale != self.minimumScale
+		then
+			return false
+		end
+		local style: TextStyle? = self.style
+		local before: TextStyle? = was.style
+		if style == nil or before == nil then
+			return style == nil and before == nil
+		end
+		return style!.size == before!.size
+			and style!.face == before!.face
+			and style!.weight == before!.weight
+			and style!.features == before!.features
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size

@@ -1,0 +1,155 @@
+from init import *
+
+-- A screen built again each time "Turn" is tapped, as `Turns.make` says
+-- for the number of taps.
+class Turns extends View
+	static make: fn(integer) -> View = fn(n: integer) -> View
+		return Spacer()
+	end
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn createState() -> State?
+		return TurnsState()
+	end
+end
+
+class TurnsState extends State
+	local n: integer = 0
+
+	fn init()
+		self.super()
+	end
+
+	fn body(context: BuildContext) -> View
+		return VStack(alignment: StackAlignment.Leading, children: {
+			GestureArea(
+				child: Text("Turn").frame(width: 60.0, height: 24.0),
+				onTap: fn()
+					self.setState(fn()
+						self.n = self.n + 1
+					end)
+				end
+			),
+			Turns.make(self.n),
+		})
+	end
+end
+
+-- Rows of text in boxes, in one colour or another by `n`.
+fn rows(n: integer) -> View
+	local color = Color(1.0, 1.0, 1.0)
+	if n % 2 == 1 then
+		color = Color(1.0, 0.5, 0.0)
+	end
+	local list: table<View> = {}
+	for i = 1, 20 do
+		Table.insert(list, HStack(spacing: 4.0, children: {
+			Text("Row " .. tostring(i)).foregroundStyle(color),
+			Spacer(),
+			Text("End").frame(width: 30.0),
+		}).padding(4.0))
+	end
+	return ZStack(children: {
+		Positioned(left: 0.0, top: 0.0, right: 0.0, child: VStack(alignment: StackAlignment.Fill, children: list)),
+	})
+end
+
+-- A word that grows on the first tap, before another word.
+fn growing(n: integer) -> View
+	local word = "On"
+	if n > 0 then
+		word = "Much longer"
+	end
+	return HStack(children: {Text(word).font(13.0), Text("After").font(13.0)})
+end
+
+-- A second line from the first tap on.
+fn adding(n: integer) -> View
+	local list: table<View> = {Text("First").frame(height: 20.0)}
+	if n > 0 then
+		Table.insert(list, Text("Second").frame(height: 20.0))
+	end
+	Table.insert(list, Text("Last").frame(height: 20.0))
+	return VStack(alignment: StackAlignment.Leading, children: list)
+end
+
+-- Padding that grows on the first tap.
+fn padded(n: integer) -> View
+	local pad = 4.0
+	if n > 0 then
+		pad = 20.0
+	end
+	return Text("Inside").frame(width: 60.0, height: 20.0).padding(pad)
+end
+
+-- A row with a word at each end.
+fn ends(n: integer) -> View
+	return HStack(children: {
+		Text("First").frame(width: 50.0, height: 20.0),
+		Spacer(),
+		Text("Last").frame(width: 50.0, height: 20.0),
+	})
+end
+
+describe "Laying out again" do
+	test "a screen built again as it was is not laid out again" do
+		Turns.make = rows
+		local t = Tester(Turns(), width: 300, height: 700)
+		t.settle()
+		LayoutStats.reset()
+		t.tap("Turn")
+		t.settle()
+		-- The tapped area and the stack round it, not the twenty rows.
+		expect(LayoutStats.ran < 8).toBe(true)
+		expect(t.find("Row 20").frame.y).toBe(24.0 + 19.0 * (t.find("Row 1").frame.height + 8.0) + 4.0)
+		t.close()
+	end
+
+	test "a text that changes is measured again, and what is after it moves" do
+		Turns.make = growing
+		local t = Tester(Turns(), width: 300, height: 200)
+		local before = t.find("After").frame.x
+		t.tap("Turn")
+		t.settle()
+		expect(t.find("After").frame.x > before + 20.0).toBe(true)
+		expect(t.find("After").frame.x).toBe(t.find("Much longer").frame.width)
+		t.close()
+	end
+
+	test "a child come between others is laid out, and the next one moves" do
+		Turns.make = adding
+		local t = Tester(Turns(), width: 300, height: 200)
+		expect(t.find("Last").frame.y).toBe(44.0)
+		t.tap("Turn")
+		t.settle()
+		expect(t.find("Second").frame.y).toBe(44.0)
+		expect(t.find("Last").frame.y).toBe(64.0)
+		t.close()
+	end
+
+	test "padding that changes moves what is in it" do
+		Turns.make = padded
+		local t = Tester(Turns(), width: 300, height: 200)
+		expect(t.find("Inside").frame.x).toBe(4.0)
+		t.tap("Turn")
+		t.settle()
+		expect(t.find("Inside").frame.x).toBe(20.0)
+		t.close()
+	end
+
+	test "a row built again in a language written right to left is mirrored" do
+		Turns.make = ends
+		local t = Tester(Turns(), width: 300, height: 200)
+		expect(t.find("First").frame.x).toBe(0.0)
+		Locale.setLanguage("ar")
+		t.tap("Turn")
+		t.settle()
+		local first = t.find("First").frame.x
+		Locale.setLanguage("en")
+		expect(first).toBe(250.0)
+		t.close()
+	end
+end

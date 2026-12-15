@@ -109,6 +109,13 @@ export class Expand extends SingleChildView
 	fn flexFactor() -> integer
 		return self.flex
 	end
+
+	fn laysOutAs(old: View) -> boolean
+		if old is Expand then
+			return old.flex == self.flex
+		end
+		return false
+	end
 end
 
 -- Flexible empty space — an `Expand` with nothing in it.
@@ -127,6 +134,13 @@ export class Spacer extends View
 
 	fn layout(el: Element, constraints: Constraints) -> Size
 		return constraints.smallest()
+	end
+
+	fn laysOutAs(old: View) -> boolean
+		if old is Spacer then
+			return old.flex == self.flex
+		end
+		return false
 	end
 end
 
@@ -164,6 +178,18 @@ export class AxisStack extends View
 
 	fn childViews() -> table<View>
 		return self.children
+	end
+
+	fn laysOutAs(old: View) -> boolean
+		if not (old is AxisStack) then
+			return false
+		end
+		local was: AxisStack = old
+		return was.direction == self.direction
+			and was.distribution == self.distribution
+			and was.alignment == self.alignment
+			and was.sizing == self.sizing
+			and was.spacing == self.spacing
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
