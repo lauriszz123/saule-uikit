@@ -33,6 +33,8 @@ export class SearchField extends View
 	node: FocusNode?
 	width: float
 	placeholder: string
+	-- Return pressed in it, with what is searched for.
+	onSubmitted: ValueChanged<string>?
 
 	fn init(
 		value: string,
@@ -40,6 +42,7 @@ export class SearchField extends View
 		node: FocusNode? = nil,
 		width: float = 160.0,
 		placeholder: string = "Search",
+		onSubmitted: ValueChanged<string>? = nil,
 		key: string? = nil
 	)
 		self.super(key)
@@ -48,6 +51,7 @@ export class SearchField extends View
 		self.node = node
 		self.width = width
 		self.placeholder = placeholder
+		self.onSubmitted = onSubmitted
 	end
 
 	fn body(context: BuildContext) -> View
@@ -64,6 +68,7 @@ export class SearchField extends View
 			radius: Radius.md(),
 			width: self.width,
 			node: self.node,
+			onSubmitted: self.onSubmitted,
 			onChanged: self.onChanged
 		)
 		return field.frame(width: self.width, height: Sizes.control() + 2.0)

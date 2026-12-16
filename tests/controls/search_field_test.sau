@@ -1,0 +1,34 @@
+from init import *
+
+-- A search field, with what it last said it holds and what Return sent.
+class Searching extends View
+	said: table<string>
+
+	fn init(said: table<string>)
+		self.super(nil)
+		self.said = said
+	end
+
+	fn body(context: BuildContext) -> View
+		local said = self.said
+		return SearchField(value: said[1] ?? "", onChanged: fn(text: string)
+			said[1] = text
+			context.markNeedsBuild()
+		end, onSubmitted: fn(text: string)
+			said[2] = text
+		end).padding(10.0)
+	end
+end
+
+describe "A search field" do
+	test "sends what is searched for on Return" do
+		local said: table<string> = {}
+		local t = Tester(Searching(said), width: 300, height: 80)
+		t.tap("Search", AccessRole.TextField)
+		t.typeText("chess")
+		expect(said[2] == nil).toBeTrue()
+		t.press("return")
+		expect(said[2]).toBe("chess")
+		t.close()
+	end
+end
