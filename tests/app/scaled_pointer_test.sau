@@ -1,0 +1,21 @@
+from init import *
+
+-- A window at a scale other than 1 (a laptop at 1.25): the tester's
+-- pointer lands on what it names, not a quarter further on.
+describe "A tester at a scale of 1.25" do
+	test "taps what it names" do
+		Os.setenv("SHINE_HEADLESS_SCALE", "1.25")
+		local tapped: table<string> = {}
+		local column = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+			for _, name in {"First", "Second", "Third", "Fourth", "Fifth"} do
+				show(Button(name, onPressed: fn() Table.insert(tapped, name) end).frame(height: 60.0))
+			end
+		end
+		local t = Tester(column, width: 300, height: 400)
+		Os.unsetenv("SHINE_HEADLESS_SCALE")
+		t.tap("Third")
+		t.close()
+		expect(#tapped).toBe(1)
+		expect(tapped[1]).toBe("Third")
+	end
+end

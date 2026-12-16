@@ -669,8 +669,12 @@ export class Tester
 		return frame.x + frame.width / 2.0, frame.y + frame.height / 2.0
 	end
 
+	-- The headless pointer is in the window's own units, its pixels over
+	-- its scale (`SHINE_HEADLESS_SCALE`): a pixel given as one landed a
+	-- quarter too far at 1.25.
 	local fn moveTo(x: float, y: float) -> nil
-		Headless.moveMouse(Display.toPhysical(x), Display.toPhysical(y))
+		local backing: float = Graphics.getDPIScale()
+		Headless.moveMouse(Display.toPhysical(x) / backing, Display.toPhysical(y) / backing)
 	end
 
 	-- The pointer moved to (`x`, `y`), and a frame for the app to see it
