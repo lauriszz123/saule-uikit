@@ -1,0 +1,43 @@
+from init import *
+
+-- A window whose first bar is taken away (a window's stand-in strip,
+-- given way to the app's own toolbar): the bars left are the ones a list
+-- under them fades by (saule#169, lauriszz123/saule-linux#67).
+class TwoBars extends View
+	static first: boolean = true
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		local revision = context.state("revision", 0)
+		local hide = fn()
+			TwoBars.first = false
+			revision.set(revision.int(0) + 1)
+		end
+		local top: View = Frame(height: 0.0)
+		if TwoBars.first then
+			top = Toolbar(title: "Taller", height: 50.0)
+		end
+		return VStack(alignment: StackAlignment.Fill) do
+			show(top)
+			Toolbar(title: "Own", height: 40.0, rule: false)
+			Button("Hide", onPressed: hide)
+			Text("Content").expanded()
+		end
+	end
+end
+
+describe "Bars" do
+	test "a bar taken away is forgotten" do
+		TwoBars.first = true
+		local t = Tester(TwoBars(), width: 300, height: 300)
+		-- The taller one's foot, with a line under it, and the other's.
+		expect(Bars.footAbove(0.0, 92.0, 300.0, 200.0)).toBe(91.0)
+		t.tap("Hide")
+		-- Only the toolbar left, its foot at 40.
+		expect(Bars.footAbove(0.0, 40.0, 300.0, 200.0)).toBe(40.0)
+		t.close()
+	end
+end
