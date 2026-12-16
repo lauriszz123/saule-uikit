@@ -110,7 +110,7 @@ export class FocusNode
 		if self.hasFocus() then
 			local manager: FocusManager? = self.manager
 			if manager != nil then
-				manager!.setFocus(nil)
+				manager!.unfocus()
 			end
 		end
 	end
@@ -191,8 +191,17 @@ export class FocusManager
 	-- something rebuilds, so a frame with no rebuild reuses it.
 	local seenGeneration: integer
 
+	-- Focus let go of on purpose (`unfocus`: Return on a touch screen,
+	-- done typing): no field takes it by its `autofocus` until something
+	-- is focused again or a sheet comes or goes, or the on-screen keyboard
+	-- could never go away. The sheet that was on top as it was let go.
+	local heldOff: boolean
+	local heldIn: Element?
+
 	fn init()
 		self.focused = nil
+		self.heldOff = false
+		self.heldIn = nil
 		self.order = {}
 		self.scopes = {}
 		self.activeScope = nil
@@ -356,6 +365,10 @@ export class FocusManager
 
 		self.focused = element
 
+		if element != nil then
+			self.heldOff = false
+		end
+
 		if previous != nil then
 			previous!.view.focusChanged(previous!, false)
 		end
@@ -370,6 +383,8 @@ export class FocusManager
 
 	fn unfocus() -> nil
 		self.setFocus(nil)
+		self.heldOff = true
+		self.heldIn = self.activeScope
 	end
 
 	-- A press that leaves the keyboard where it is, wherever it lands:
@@ -582,6 +597,12 @@ export class FocusManager
 	end
 
 	local fn applyAutofocus() -> nil
+		if self.heldOff and self.heldIn == self.activeScope then
+			return
+		end
+
+		self.heldOff = false
+
 		local i: integer = 1
 
 		while i <= #self.order do

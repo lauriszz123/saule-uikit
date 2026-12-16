@@ -547,7 +547,16 @@ export class TextField extends View
 				return true
 			end,
 			onKeyDown: fn(event: KeyEvent)
-				return self.edit(event, editor)
+				local used: boolean = self.edit(event, editor)
+
+				-- On a touch screen Return is done typing, as an iPad's
+				-- Search, Go and Done keys are: whatever was asked for done,
+				-- the field lets go and the on-screen keyboard goes away.
+				if event.key == "return" and Touch.on() then
+					node.unfocus()
+				end
+
+				return used
 			end,
 			onFocusChange: fn(gained: boolean)
 				data.focused = gained

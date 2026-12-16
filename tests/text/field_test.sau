@@ -1,4 +1,5 @@
 from init import *
+from shine import Keyboard
 
 -- A field, with what it last said it holds and what it last sent.
 class Form extends View
@@ -44,6 +45,8 @@ describe "A text field" do
 		expect(said[1]).toBe("Ada")
 		t!.press("return")
 		expect(said[2]).toBe("Ada")
+		-- With a mouse and keyboard, it is still being typed in.
+		expect(t!.focused() != nil).toBeTrue()
 	end
 
 	test "moves the caret and deletes either way" do
@@ -154,5 +157,40 @@ describe "A text area" do
 		t.typeText(">")
 		expect(text).toBe("abcdef|\n>ab|\nabcdef")
 		t.close()
+	end
+end
+
+-- On a touch screen, Return is done typing: the field lets go and the
+-- on-screen keyboard, there while text is asked for, goes away.
+describe "A text field on a touch screen" do
+	local said: table<string> = {}
+	local t: Tester? = nil
+
+	before do
+		said = {}
+		Touch.setOn(true)
+		t = Tester(Form(said), width: 300, height: 120)
+	end
+
+	after do
+		t!.close()
+		Touch.setOn(false)
+	end
+
+	test "sends on Return, then lets go" do
+		t!.typeText("Ada")
+		expect(Keyboard.hasTextInput()).toBeTrue()
+		t!.press("return")
+		expect(said[2]).toBe("Ada")
+		expect(t!.focused() == nil).toBeTrue()
+		expect(Keyboard.hasTextInput()).toBeFalse()
+	end
+
+	test "lets go on Return with nothing to send" do
+		t!.tap("Password", AccessRole.TextField)
+		expect(Keyboard.hasTextInput()).toBeTrue()
+		t!.press("return")
+		expect(t!.focused() == nil).toBeTrue()
+		expect(Keyboard.hasTextInput()).toBeFalse()
 	end
 end
