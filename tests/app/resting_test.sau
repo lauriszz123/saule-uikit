@@ -108,6 +108,65 @@ class Saying extends View
 	end
 end
 
+-- A button hidden over another.
+class Under extends View
+	static shown: boolean = true
+	static pressed: integer = 0
+	static behind: integer = 0
+	static drawn: Element? = nil
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		local fill = fn(view: View) -> View
+			return Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: view)
+		end
+		return ZStack(children: {
+			fill(Button("Below", onPressed: fn()
+				Under.behind += 1
+			end)),
+			fill(Motion(child: Noted(Button("Over", onPressed: fn()
+				Under.pressed += 1
+			end)), opacity: fn() -> float
+				if Under.shown then
+					return 1.0
+				end
+				return 0.0
+			end, still: true)),
+		})
+	end
+end
+
+class Named extends View
+	static shown: boolean = true
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		return Motion(child: Button("Button", onPressed: fn() end).help("What it does"), opacity: fn() -> float
+			if Named.shown then
+				return 1.0
+			end
+			return 0.0
+		end, still: true)
+	end
+end
+
+class Noted extends SingleChildView
+	fn init(child: View? = nil)
+		self.super(child)
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		Under.drawn = el
+		el.paintChildren(x, y)
+	end
+end
+
 class Hiding extends View
 	static shown: boolean = true
 	static still: boolean = true
@@ -231,6 +290,50 @@ describe "What is hidden" do
 		expect(Behind.built).toBe(first + 1)
 		t.wait(Motion.catchUp + 0.2)
 		expect(Behind.built).toBe(first + 2)
+		t.close()
+	end
+
+	test "is not pressed, read out nor drawn for what it changes" do
+		Under.shown = true
+		Under.pressed = 0
+		Under.behind = 0
+		AppLoop.partial = true
+		local t = Tester(Under())
+		t.tap("Over", AccessRole.Button)
+		expect(Under.pressed).toBe(1)
+		Under.shown = false
+		t.pump(3)
+		expect(t.has("Over")).toBe(false)
+		t.tap("Below", AccessRole.Button)
+		expect(Under.pressed).toBe(1)
+		expect(Under.behind).toBe(1)
+		t.wait(1.0)
+		local painted = Repaint.frame
+		Under.drawn!.markNeedsPaint()
+		t.pump(3)
+		expect(Repaint.frame).toBe(painted)
+		Under.shown = true
+		t.pump(2)
+		expect(Repaint.frame > painted).toBe(true)
+		t.tap("Over", AccessRole.Button)
+		expect(Under.pressed).toBe(2)
+		AppLoop.partial = false
+		t.close()
+	end
+
+	test "takes its tooltip with it" do
+		Named.shown = true
+		local t = Tester(Named(), device: Device.computer())
+		t.hover("Button", AccessRole.Button)
+		t.wait(2.0)
+		expect(t.has("What it does")).toBe(true)
+		Named.shown = false
+		t.wait(1.0)
+		expect(t.has("What it does")).toBe(false)
+		-- Back under a pointer that is there: after its wait again.
+		Named.shown = true
+		t.wait(3.0)
+		expect(t.has("What it does")).toBe(true)
 		t.close()
 	end
 

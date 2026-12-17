@@ -113,6 +113,11 @@ export class Accessibility
 	-- description put round it (`Accessible`) still to be laid over the
 	-- next view that says what it is.
 	static local fn gather(el: Element, parent: AccessNode, over: Semantics?, modals: table<AccessNode>) -> nil
+		-- Hidden (`Motion.still`): not there to be read either.
+		if el.still then
+			return
+		end
+
 		local own: Semantics? = el.view.semantics(el)
 		local wrapper: boolean = el.view is Accessible
 		local said: Semantics? = own
@@ -229,6 +234,10 @@ export class Accessibility
 	-- The text drawn under `el`, in order, for the label of something
 	-- read whole.
 	static local fn words(el: Element, out: table<string>) -> nil
+		if el.still then
+			return
+		end
+
 		local own: Semantics? = el.view.semantics(el)
 
 		if own != nil then

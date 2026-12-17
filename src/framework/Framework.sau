@@ -763,6 +763,13 @@ export class View
 	fn tick(el: Element, dt: float) -> nil
 	end
 
+	-- What it is in has been hidden (`Element.still`), and it is not ticked
+	-- until that is seen again: what its tick would have put away goes
+	-- now. Told once as it is hidden, to what still has something to do
+	-- (`Element.rest`).
+	fn concealed(el: Element) -> nil
+	end
+
 	-- Whether this view has a `tick` that needs calling. False by default,
 	-- which is what lets the frame clock skip every part of the tree with
 	-- nothing animating in it: most views are layout and painting only, and
@@ -2012,10 +2019,13 @@ export class Element
 	-- until something happens to it.
 	local resting: boolean
 
-	-- Whether what is in it is not ticked for now, hidden as it is: set by
-	-- its view in its own tick (`Motion.still`). The view itself still is,
-	-- to see when that is over.
+	-- Whether what is in it is not there for now, hidden as it is: not
+	-- ticked, nothing it changes drawn, nor pressed, nor read out. Set by
+	-- its view in its own tick (`Motion.still`). The view itself is
+	-- ticked, to see when that is over.
 	still: boolean
+	-- Whether what is in it was told (`View.concealed`).
+	local toldHidden: boolean
 
 	-- The map of kept pictures (see `View.keepsPicture`): whether this
 	-- element keeps one, the nearest element above it that does, and, for
@@ -2075,6 +2085,7 @@ export class Element
 		self.focusables = 0
 		self.resting = false
 		self.still = false
+		self.toldHidden = false
 		self.engaged = false
 		self.shiftX = 0.0
 		self.shiftY = 0.0
@@ -2300,6 +2311,12 @@ export class Element
 
 		while node != nil do
 			local current: Element = node!
+
+			-- In something hidden (`still`): nothing on the window
+			-- changes, and all of it is drawn as it is seen again.
+			if current.still and current != self then
+				return
+			end
 
 			if pictures and current.keeps then
 				-- To be drawn whole: and whatever holds it was told.
@@ -3113,14 +3130,38 @@ export class Element
 			end
 
 			if self.still then
+				if not self.toldHidden then
+					self.toldHidden = true
+
+					for child: Element in self.kids do
+						child.conceal()
+					end
+				end
+
 				return
 			end
+
+			self.toldHidden = false
 		end
 
 		for child: Element in self.kids do
 			if child.tickers > 0 then
 				child.tick(dt)
 			end
+		end
+	end
+
+	local fn conceal() -> nil
+		if self.tickers == 0 then
+			return
+		end
+
+		if self.ticksItself then
+			self.view.concealed(self)
+		end
+
+		for child: Element in self.kids do
+			child.conceal()
 		end
 	end
 
@@ -3164,6 +3205,18 @@ export class Element
 		local lx: float = event.x - ax
 		local ly: float = event.y - ay
 		local inside: boolean = not covered and lx >= 0.0 and ly >= 0.0 and lx < self.size.width and ly < self.size.height
+
+		-- Hidden (`still`), it is not there to be pressed, nor in the way
+		-- of what is behind it. What was pressed in it before still hears
+		-- the pointer move and let go.
+		if self.still then
+			if event.kind == PointerKind.Down or event.kind == PointerKind.Scroll or event.kind == PointerKind.Zoom then
+				return Hit.Missed
+			end
+
+			covered = true
+			inside = false
+		end
 
 		-- Anything the pointer reaches has to hear the moves that follow it
 		-- out again, presses included: a press can come without a move first.

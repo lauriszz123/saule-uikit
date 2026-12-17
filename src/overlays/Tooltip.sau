@@ -95,6 +95,20 @@ export class Tooltip extends SingleChildView
 		end
 	end
 
+	-- Hidden with what it is in, the pointer is no longer on it: the Dock
+	-- gone from under the pointer left its icon's name on the screen.
+	fn concealed(el: Element) -> nil
+		local open: OverlayHandle? = el.data.scratch.handle as OverlayHandle
+
+		el.data.hovered = false
+		el.data.scratch.waited = 0.0
+
+		if open != nil then
+			open!.dismiss()
+			el.data.scratch.handle = nil
+		end
+	end
+
 	-- It has a tick to run: see `View.ticks`.
 	fn ticks() -> boolean
 		return true
