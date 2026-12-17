@@ -156,6 +156,43 @@ class Named extends View
 	end
 end
 
+-- A hidden button made over another while the window is used.
+class Late extends View
+	static made: boolean = false
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if el.data.scratch.made != Late.made then
+			el.data.scratch.made = Late.made
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		local fill = fn(view: View) -> View
+			return Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: view)
+		end
+		local layers: table<View> = {fill(GestureArea(child: Spacer(), onTap: fn()
+			Under.behind += 1
+		end))}
+		if Late.made then
+			Table.insert(layers, fill(Motion(child: GestureArea(child: Spacer(), onTapDown: fn()
+				Under.pressed += 1
+			end), opacity: fn() -> float
+				return 0.0
+			end, still: true)))
+		end
+		return ZStack(children: layers)
+	end
+end
+
 class Noted extends SingleChildView
 	fn init(child: View? = nil)
 		self.super(child)
@@ -318,6 +355,24 @@ describe "What is hidden" do
 		t.tap("Over", AccessRole.Button)
 		expect(Under.pressed).toBe(2)
 		AppLoop.partial = false
+		t.close()
+	end
+
+	test "is not pressed in the frame it is made, either" do
+		Late.made = false
+		Under.pressed = 0
+		Under.behind = 0
+		local t = Tester(Late(), width: 200, height: 200)
+		t.pump(3)
+		Headless.moveMouse(100.0, 120.0)
+		t.pump(2)
+		Late.made = true
+		Headless.pressMouse(1)
+		t.pump(1)
+		Headless.releaseMouse(1)
+		t.pump(3)
+		expect(Under.pressed).toBe(0)
+		expect(Under.behind).toBe(1)
 		t.close()
 	end
 

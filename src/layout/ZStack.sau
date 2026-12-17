@@ -221,13 +221,20 @@ end
 -- stack laid out again: what is in it is not built again, and is laid
 -- out again only when its size changed. Moved, it is drawn where it was
 -- and where it is (`Element.layout` marks both).
+--
+-- `front` says when it is drawn over its neighbours in the stack that
+-- have a `front` too, its place among them staying as it is: a card
+-- picked up, which the other cards must not cover on its way. Nothing is
+-- built again for it.
 export class Placed extends SingleChildView
 	place: fn() -> ZStackData
+	front: (fn() -> boolean)?
 
-	fn init(child: View? = nil, place: fn() -> ZStackData, key: string? = nil)
+	fn init(child: View? = nil, place: fn() -> ZStackData, front: (fn() -> boolean)? = nil, key: string? = nil)
 		self.super(child, key)
 
 		self.place = place
+		self.front = front
 	end
 
 	fn zStackData() -> ZStackData?
@@ -243,22 +250,33 @@ export class Placed extends SingleChildView
 	fn tick(el: Element, dt: float) -> nil
 		local now: fn() -> ZStackData = self.place
 		local d: ZStackData = now()
-		local said: string = Placed.said(d.left) .. Placed.said(d.top) .. Placed.said(d.right)
-			.. Placed.said(d.bottom) .. Placed.said(d.width) .. Placed.said(d.height)
 		local scratch: table = el.data.scratch
+		local was: ZStackData? = scratch.placed as ZStackData
 
-		if scratch.placed != said then
-			scratch.placed = said
+		if was == nil or not Placed.same(was!, d) then
+			scratch.placed = d
 			el.markNeedsLayout()
 			Repaint.requestMarked()
 		end
+
+		if self.front != nil then
+			local now: fn() -> boolean = self.front!
+			local over: boolean = now()
+
+			el.raisable = true
+			if el.raised != over then
+				el.raised = over
+				el.markNeedsPaint()
+			end
+		end
 	end
 
-	static local fn said(value: float?) -> string
-		if value == nil then
-			return "-,"
-		end
-
-		return value! .. ","
+	static local fn same(a: ZStackData, b: ZStackData) -> boolean
+		return a.left == b.left
+			and a.top == b.top
+			and a.right == b.right
+			and a.bottom == b.bottom
+			and a.width == b.width
+			and a.height == b.height
 	end
 end

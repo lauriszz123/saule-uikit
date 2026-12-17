@@ -1,0 +1,53 @@
+from init import *
+
+-- Cards that overlap, one of them picked up, under a bar over them all.
+class Cards extends View
+	static up: integer = 0
+	static built: integer = 0
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		Cards.built += 1
+		local card = fn(i: integer, color: Color) -> View
+			return Placed(child: Spacer().background(color), place: fn() -> ZStackData
+				return ZStackData(left: 10.0 * (i as float), top: 10.0, width: 60.0, height: 60.0)
+			end, front: fn() -> boolean
+				return Cards.up == i
+			end)
+		end
+		return ZStack(children: {
+			card(1, Color(1.0, 0.0, 0.0)),
+			card(2, Color(0.0, 1.0, 0.0)),
+			card(3, Color(0.0, 0.0, 1.0)),
+			Positioned(left: 0.0, top: 50.0, right: 0.0, height: 40.0, child: Spacer().background(Color(1.0, 1.0, 1.0))),
+		})
+	end
+end
+
+local fn at(t: Tester, x: float, y: float) -> table<integer>
+	local r, g, b = Tester.rgb(t.pixel(x, y))
+	return {r, g, b}
+end
+
+test "a card picked up is over the others, and under what is over them all" do
+	Cards.up = 0
+	local t = Tester(Cards(), width: 200, height: 200)
+	t.pump(2)
+	expect(at(t, 50.0, 30.0)).toEqual({0, 0, 255})
+	local built = Cards.built
+	Cards.up = 1
+	t.pump(2)
+	expect(at(t, 50.0, 30.0)).toEqual({255, 0, 0})
+	expect(at(t, 50.0, 60.0)).toEqual({255, 255, 255})
+	Cards.up = 2
+	t.pump(2)
+	expect(at(t, 50.0, 30.0)).toEqual({0, 255, 0})
+	Cards.up = 0
+	t.pump(2)
+	expect(at(t, 50.0, 30.0)).toEqual({0, 0, 255})
+	expect(Cards.built).toBe(built)
+	t.close()
+end

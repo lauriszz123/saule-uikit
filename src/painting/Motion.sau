@@ -106,6 +106,17 @@ export class Motion extends SingleChildView
 		return true
 	end
 
+	-- Made hidden, it is hidden at once: until its first tick it was there
+	-- to be pressed, and took a finger that came down in that frame.
+	fn mounting(el: Element) -> nil
+		self.hide(el, self.strength())
+	end
+
+	local fn hide(el: Element, opacity: float) -> nil
+		el.unseen = opacity <= 0.0
+		el.still = self.still and opacity <= 0.0
+	end
+
 	-- How long what is hidden goes without being built for a view it was
 	-- handed (seconds): built then, so that it is never long behind, nor
 	-- all to be built as it shows.
@@ -138,7 +149,7 @@ export class Motion extends SingleChildView
 		local opacity: float = self.strength()
 		local scratch: table = el.data.scratch
 
-		el.still = self.still and opacity <= 0.0
+		self.hide(el, opacity)
 
 		if scratch.putOff != nil then
 			local waited: float = ((scratch.putOff as float?) ?? 0.0) + dt

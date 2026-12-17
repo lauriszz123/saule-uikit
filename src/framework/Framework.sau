@@ -750,6 +750,11 @@ export class View
 	fn unmounted(el: Element) -> nil
 	end
 
+	-- `el` was just made for this view, nothing in it yet: what has to be
+	-- true of it before its first tick, which comes a frame later.
+	fn mounting(el: Element) -> nil
+	end
+
 	-- --- frame clock ---------------------------------------------------------
 
 	-- Called once per frame with the elapsed seconds, before layout.
@@ -2024,6 +2029,13 @@ export class Element
 	-- its view in its own tick (`Motion.still`). The view itself is
 	-- ticked, to see when that is over.
 	still: boolean
+	-- Whether none of it is drawn for now, ticked or not: faded out
+	-- (`Motion`), so that a change in it is not one on the window.
+	unseen: boolean
+	-- Whether it can be drawn over its neighbours that can be too, out of
+	-- its turn, and is now (`Placed.front`).
+	raisable: boolean
+	raised: boolean
 	-- Whether what is in it was told (`View.concealed`).
 	local toldHidden: boolean
 
@@ -2085,6 +2097,9 @@ export class Element
 		self.focusables = 0
 		self.resting = false
 		self.still = false
+		self.unseen = false
+		self.raisable = false
+		self.raised = false
 		self.toldHidden = false
 		self.engaged = false
 		self.shiftX = 0.0
@@ -2125,6 +2140,7 @@ export class Element
 			created.initState()
 		end
 
+		self.view.mounting(self)
 		self.rebuild()
 	end
 
@@ -2312,9 +2328,9 @@ export class Element
 		while node != nil do
 			local current: Element = node!
 
-			-- In something hidden (`still`): nothing on the window
-			-- changes, and all of it is drawn as it is seen again.
-			if current.still and current != self then
+			-- In something hidden: nothing on the window changes, and all
+			-- of it is drawn as it is seen again.
+			if current.unseen and current != self then
 				return
 			end
 
@@ -3113,8 +3129,25 @@ export class Element
 	end
 
 	fn paintChildren(x: float, y: float) -> nil
+		-- One raised is drawn after those it is raised among: its
+		-- neighbours that can be as well.
+		local raised: Element? = nil
+
 		for child: Element in self.kids do
-			child.paint(x, y)
+			if raised != nil and not child.raisable then
+				raised!.paint(x, y)
+				raised = nil
+			end
+
+			if child.raised and raised == nil then
+				raised = child
+			else
+				child.paint(x, y)
+			end
+		end
+
+		if raised != nil then
+			raised!.paint(x, y)
 		end
 	end
 
