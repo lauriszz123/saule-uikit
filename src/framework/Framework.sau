@@ -114,6 +114,18 @@ export class FocusNode
 			end
 		end
 	end
+
+	-- Let go of focus for something else to take: a field with
+	-- `autofocus` that has just come takes it, as `unfocus`, which is done
+	-- typing, would not let it.
+	fn letGo() -> nil
+		if self.hasFocus() then
+			local manager: FocusManager? = self.manager
+			if manager != nil then
+				manager!.setFocus(nil)
+			end
+		end
+	end
 end
 
 -- What a view returns from `focusData()` to say "I can hold focus".

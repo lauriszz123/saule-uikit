@@ -1,0 +1,63 @@
+from init import *
+
+-- A window's field holding the keyboard, and a search field with
+-- `autofocus` that comes over it, as an overlay does.
+class Handover extends View
+	window: FocusNode
+
+	fn init(window: FocusNode)
+		self.super(nil)
+		self.window = window
+	end
+
+	fn body(context: BuildContext) -> View
+		local shown = context.state("shown", false)
+		local children: table<View> = {
+			TextField(placeholder: "Window", node: self.window),
+			Button("Open", onPressed: fn()
+				shown.set(true)
+			end)
+		}
+		if shown.flag() then
+			Table.insert(children, TextField(placeholder: "Search", autofocus: true))
+		end
+		return VStack(children: children).padding(10.0)
+	end
+end
+
+describe "Handing over focus" do
+	local window = FocusNode()
+	local t: Tester? = nil
+
+	before do
+		window = FocusNode()
+		t = Tester(Handover(window), width: 300, height: 160)
+	end
+
+	after do
+		t!.close()
+	end
+
+	-- The search field comes while the window's has the keyboard.
+	local open = fn() -> nil
+		t!.tap("Open")
+		window.requestFocus()
+		t!.settle()
+		expect(window.hasFocus()).toBeTrue()
+	end
+
+	test "lets a field that comes take the keyboard" do
+		open()
+		window.letGo()
+		t!.settle()
+		t!.typeText("cal")
+		expect(t!.find("Search", AccessRole.TextField).semantics.value ?? "").toBe("cal")
+	end
+
+	test "keeps it from one when done typing" do
+		open()
+		window.unfocus()
+		t!.settle()
+		expect(t!.focused() == nil).toBeTrue()
+	end
+end
