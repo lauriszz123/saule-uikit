@@ -209,6 +209,23 @@ describe "A navigation stack" do
 		t.close()
 	end
 
+	test "a finger draws it back in an app started as a computer's, and a mouse does not" do
+		Touch.setOn(false)
+		Shown.top = true
+		local t = Tester(Host(), width: 300, height: 200)
+		t.pump(3)
+		t.useMouse()
+		t.dragAt(4.0, 100.0, 200.0, 0.0, steps: 12)
+		t.settle()
+		expect(Shown.top).toBeTrue()
+		t.useFinger()
+		t.dragAt(4.0, 100.0, 200.0, 0.0, steps: 12)
+		t.settle()
+		expect(Shown.top).toBeFalse()
+		t.useMouse()
+		t.close()
+	end
+
 	test "a finger drawn a little way and let go of slowly stays" do
 		Touch.setOn(true)
 		Shown.top = true

@@ -39,7 +39,7 @@
 -- drawn, read by a screen reader or reached with Tab (it is built again
 -- as it comes back).
 
-from shine import Graphics
+from shine import Graphics, Mouse
 from core.Geometry import *
 from core.Tokens import *
 from core.Tween import *
@@ -174,6 +174,12 @@ export class NavigationStack extends View
 
 		local phase: string = NavigationStack.phase((bag.at as float?) ?? target, dragging)
 
+		local fingered: boolean = NavigationStack.fingered()
+
+		if fingered != ((bag.fingered as boolean?) ?? fingered) and not dragging then
+			el.markNeedsBuild()
+		end
+
 		if phase != ((bag.phase as string?) ?? phase) or (self.top == nil and bag.shownTop != nil and phase == "root") then
 			el.markNeedsBuild()
 		end
@@ -268,13 +274,23 @@ export class NavigationStack extends View
 
 		-- The edge a finger draws the screen back from.
 		local back: Action? = self.onBack
-		local edged: boolean = back != nil and on and Touch.on()
+		local edged: boolean = back != nil and on and NavigationStack.fingered()
+		bag.fingered = NavigationStack.fingered()
 
 		if edged then
 			Table.insert(screens, NavigationStack.edgeArea(bag, back!))
 		end
 
 		return StackSlide(screens, bag, edged)
+	end
+
+	-- Whether a finger can draw a screen back: on a tablet or a phone, and
+	-- wherever a finger was last what pointed. An app started as a
+	-- computer's keeps its sizes when the mouse and keyboard are taken
+	-- away, or is on a computer with a touchscreen, and its screens are
+	-- drawn back all the same. A mouse's pointer has the edge to itself.
+	static fn fingered() -> boolean
+		return Touch.on() or Mouse.isTouch()
 	end
 
 	-- This stack, told to the one whose screen it is in (if any): what it
