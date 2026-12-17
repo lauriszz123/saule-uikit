@@ -290,7 +290,7 @@ export class ScrollBar extends View
 			return
 		end
 
-		if self.activeMotion(el).step(dt) then
+		if stepMotions(el, {self.activeMotion(el)}, dt) then
 			el.markNeedsPaint()
 		end
 	end

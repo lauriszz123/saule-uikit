@@ -101,11 +101,7 @@ export class SourceRow extends View
 			self.selected,
 			Durations.fast
 		)
-		local moved = hover.step(dt)
-		if picked.step(dt) then
-			moved = true
-		end
-		if moved then
+		if stepMotions(el, {hover, picked}, dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -175,7 +171,7 @@ export class SourceRow extends View
 			Radius.md()
 		)
 		-- Held, it sinks a little and springs back as it is let go.
-		local sunk = PressFace(laid, data.scratch, Touch.pick(0.97, 0.95), nil, flag: "sunk")
+		local sunk = PressFace(laid, data.scratch, Touch.pick(0.97, 0.95), nil, flag: "sunk", rests: true)
 		-- Reached with Tab too, and chosen with Return or Space.
 		local reached = FocusRing(sunk, onActivate: self.onTap, radius: Radius.md())
 		local shown: View = reached
@@ -214,7 +210,7 @@ export class HoverRow extends View
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		if motionOn(el.data.scratch, "hover", el.data.hovered == true, Durations.hover).step(dt) then
+		if stepMotions(el, {motionOn(el.data.scratch, "hover", el.data.hovered == true, Durations.hover)}, dt) then
 			el.markNeedsBuild()
 		end
 	end

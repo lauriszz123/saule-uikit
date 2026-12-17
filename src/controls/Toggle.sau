@@ -111,15 +111,7 @@ export class ToggleTrack extends View
 	-- 0..1 value, which is the whole reason a switch is worth animating: the
 	-- travel is what tells you which way it was thrown.
 	fn tick(el: Element, dt: float) -> nil
-		local moved: boolean = false
-
-		for motion: AnimationController in self.motions(el.data.scratch) do
-			if motion.step(dt) then
-				moved = true
-			end
-		end
-
-		if moved then
+		if stepMotions(el, self.motions(el.data.scratch), dt) then
 			el.markNeedsPaint()
 		end
 	end

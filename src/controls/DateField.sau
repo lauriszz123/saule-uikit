@@ -329,7 +329,7 @@ export class CalendarStep extends View
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		if motionOn(el.data.scratch, "hover", el.data.hovered == true, Durations.hover).step(dt) then
+		if stepMotions(el, {motionOn(el.data.scratch, "hover", el.data.hovered == true, Durations.hover)}, dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -393,13 +393,7 @@ export class CalendarDay extends View
 		local lit: AnimationController = motionOn(bag, "hover", el.data.hovered == true, Durations.hover)
 		local held: AnimationController = motionOn(bag, "picked", self.selected, Durations.fast, Easings.enter)
 
-		local moved: boolean = lit.step(dt)
-
-		if held.step(dt) then
-			moved = true
-		end
-
-		if moved then
+		if stepMotions(el, {lit, held}, dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -542,17 +536,13 @@ export class DateField extends View
 
 	fn tick(el: Element, dt: float) -> nil
 		local bag: table = el.data.scratch
-		local moved: boolean = motionOn(bag, "focus", self.enabled and el.data.focused, Durations.focus).step(dt)
+		local motions: table<AnimationController> = {
+			motionOn(bag, "focus", self.enabled and el.data.focused, Durations.focus),
+			motionOn(bag, "hover", self.enabled and el.data.hovered == true, Durations.hover),
+			motionOn(bag, "usable", self.enabled, Durations.fast)
+		}
 
-		if motionOn(bag, "hover", self.enabled and el.data.hovered == true, Durations.hover).step(dt) then
-			moved = true
-		end
-
-		if motionOn(bag, "usable", self.enabled, Durations.fast).step(dt) then
-			moved = true
-		end
-
-		if moved then
+		if stepMotions(el, motions, dt) then
 			el.markNeedsBuild()
 		end
 	end

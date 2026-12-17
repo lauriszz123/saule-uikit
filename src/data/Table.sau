@@ -297,7 +297,7 @@ export class TableHeaderCell extends View
 	fn tick(el: Element, dt: float) -> nil
 		local lit: boolean = self.order != SortOrder.None or self.column.sortable and el.data.hovered == true
 
-		if motionOn(el.data.scratch, "ink", lit, Durations.hover).step(dt) then
+		if stepMotions(el, {motionOn(el.data.scratch, "ink", lit, Durations.hover)}, dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -371,7 +371,7 @@ export class TableRowView extends View
 	fn tick(el: Element, dt: float) -> nil
 		local lit: boolean = self.row.onTap != nil and el.data.hovered == true
 
-		if motionOn(el.data.scratch, "hover", lit, Durations.hover).step(dt) then
+		if stepMotions(el, {motionOn(el.data.scratch, "hover", lit, Durations.hover)}, dt) then
 			el.markNeedsBuild()
 		end
 	end

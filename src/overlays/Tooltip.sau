@@ -135,6 +135,13 @@ export class Tooltip extends SingleChildView
 				el.data.scratch.handle = nil
 			end
 
+			-- Until the pointer comes back. The clicks meanwhile are not
+			-- its own.
+			if not hovered then
+				el.data.scratch.presses = nil
+				el.rest()
+			end
+
 			return
 		end
 

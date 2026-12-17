@@ -394,6 +394,32 @@ export fn motionOn(
 	return made
 end
 
+-- Every one of `motions` a frame on, for the tick of a view whose motions
+-- follow flags of its own (`motionOn`): true where one moved, and the view
+-- has to be drawn or built again. Once they have all come to rest, so does
+-- `el` (`Element.rest`): it is not asked again until the pointer, the
+-- keyboard or a rebuild may have changed one of those flags.
+export fn stepMotions(el: Element, motions: table<AnimationController>, dt: float) -> boolean
+	local moved: boolean = false
+	local running: boolean = false
+
+	for motion: AnimationController in motions do
+		if motion.step(dt) then
+			moved = true
+		end
+
+		if motion.isRunning() then
+			running = true
+		end
+	end
+
+	if not moved and not running then
+		el.rest()
+	end
+
+	return moved
+end
+
 -- Follows a number that keeps moving, which a 0..1 controller cannot do on its
 -- own: a progress bar is handed a new value while the last change is still
 -- easing, and it has to bend towards the new one from wherever it got to.

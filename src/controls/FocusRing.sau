@@ -57,7 +57,7 @@ export class FocusRing extends View
 		local bag: table = el.data.scratch
 		local ring: AnimationController = motionOn(bag, "ring", bag.focused == true, Durations.focus)
 
-		if ring.step(dt) then
+		if stepMotions(el, {ring}, dt) then
 			el.markNeedsPaint()
 		end
 	end

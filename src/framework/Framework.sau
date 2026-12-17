@@ -370,10 +370,12 @@ export class FocusManager
 		end
 
 		if previous != nil then
+			previous!.wakeUp()
 			previous!.view.focusChanged(previous!, false)
 		end
 
 		if element != nil then
+			element!.wakeUp()
 			element!.view.focusChanged(element!, true)
 		end
 
@@ -484,7 +486,11 @@ export class FocusManager
 			else
 				chain[#chain + 1] = target!
 
+				target!.wake()
+
 				if target!.view.handleKey(target!, event) then
+					target!.wakeUp()
+
 					return true
 				end
 
@@ -502,6 +508,8 @@ export class FocusManager
 			-- would close the screen under the dialog.
 			if data != nil and data!.global and self.reachable(i) and not contains(chain, element) then
 				if element.view.handleKey(element, event) then
+					element.wakeUp()
+
 					return true
 				end
 			end
@@ -527,16 +535,12 @@ export class FocusManager
 			end
 		end
 
-		local i: integer = 1
+		for i = 1, element.childCount() do
+			local child: Element = element.childAt(i)!
 
-		while i <= element.childCount() do
-			local child: Element? = element.childAt(i)
-
-			if child != nil then
-				self.collect(child!, inner)
+			if child.focusables > 0 then
+				self.collect(child, inner)
 			end
-
-			i = i + 1
 		end
 	end
 
@@ -1987,8 +1991,22 @@ export class Element
 	-- included) have a tick to run, and whether this one does. A subtree
 	-- counting zero is skipped whole. Kept current by `recount` after every
 	-- rebuild, the only place children change.
-	local tickers: integer
+	tickers: integer
 	local ticksItself: boolean
+
+	-- How many elements in this subtree can take the keyboard or hear keys
+	-- (`View.focusData`): `FocusManager` goes only where there are some.
+	-- Kept as `tickers` is.
+	focusables: integer
+
+	-- Whether its view rests (`rest`): it has a tick, with nothing to do
+	-- until something happens to it.
+	local resting: boolean
+
+	-- Whether what is in it is not ticked for now, hidden as it is: set by
+	-- its view in its own tick (`Motion.still`). The view itself still is,
+	-- to see when that is over.
+	still: boolean
 
 	-- The map of kept pictures (see `View.keepsPicture`): whether this
 	-- element keeps one, the nearest element above it that does, and, for
@@ -2045,6 +2063,9 @@ export class Element
 		self.staleLayout = true
 		self.tickers = 0
 		self.ticksItself = false
+		self.focusables = 0
+		self.resting = false
+		self.still = false
 		self.engaged = false
 		self.shiftX = 0.0
 		self.shiftY = 0.0
@@ -2546,37 +2567,87 @@ export class Element
 		self.building = true
 		self.kids = Element.reconcile(self, self.kids, self.describeChildren(), self.owner)
 		self.building = false
+		self.resting = false
 		self.recount()
 	end
 
-	-- Bring `tickers` up to date after this element's view or children
+	-- Nothing to do until something happens to it: its view is not ticked
+	-- again until it is built anew, the pointer comes to it or does
+	-- something in it, or it gains or loses the keyboard (it or anything in
+	-- it) or is sent a key. What a view's tick calls once its motions have
+	-- come to rest, where those are all that can start them again; one
+	-- started by anything else (a clock, what the app keeps) calls `wake`
+	-- there, or does not rest.
+	--
+	-- A window is mostly controls that nobody is touching, and every one
+	-- of them was asked each frame whether it had moved: most of what a
+	-- frame cost a small processor.
+	fn rest() -> nil
+		if self.resting or self.state != nil then
+			return
+		end
+
+		self.resting = true
+		self.recount()
+	end
+
+	fn wake() -> nil
+		if self.resting then
+			self.resting = false
+			self.recount()
+		end
+	end
+
+	-- It and everything it is in: the keyboard came to it or left it, or a
+	-- key was pressed. What shows that (a ring) may be any of them.
+	fn wakeUp() -> nil
+		local node: Element? = self
+
+		while node != nil do
+			node!.wake()
+			node = node!.parent
+		end
+	end
+
+	-- Bring `tickers` and `focusables` up to date after this element's view or children
 	-- changed, and carry the difference up to every ancestor, so each count
 	-- stays the sum of its subtree.
 	--
 	-- A `State` counts as ticking whatever it does: there are few of them,
 	-- and a state's `tick` has no `ticks()` to ask.
 	local fn recount() -> nil
-		self.ticksItself = self.state != nil or self.view.ticks()
+		self.ticksItself = self.state != nil or (not self.resting and self.view.ticks())
 
 		local count: integer = 0
 		if self.ticksItself then
 			count = 1
 		end
 
+		local takers: integer = 0
+		if self.view.focusData() != nil then
+			takers = 1
+		end
+
 		for child: Element in self.kids do
 			count = count + child.tickers
+			takers = takers + child.focusables
 		end
 
 		local delta: integer = count - self.tickers
-		if delta == 0 then
+		local more: integer = takers - self.focusables
+		if delta == 0 and more == 0 then
 			return
 		end
 
 		self.tickers = count
+		self.focusables = takers
 
+		-- Up to one that is being built: it counts its children itself once
+		-- they all are, and carries the difference on.
 		local node: Element? = self.parent
-		while node != nil do
+		while node != nil and not node!.building do
 			node!.tickers = node!.tickers + delta
+			node!.focusables = node!.focusables + more
 			node = node!.parent
 		end
 	end
@@ -2612,6 +2683,16 @@ export class Element
 	-- scratch and scroll position — along with it. Unkeyed views are matched
 	-- by position, which is what makes a plain list of children cheap.
 	static fn reconcile(parent: Element, olds: table<Element>, news: table<View>, owner: BuildOwner?) -> table<Element>
+		-- Described again with each child where it was, as nearly every
+		-- rebuild is: each takes its new view, and nothing is matched.
+		if Element.inPlace(olds, news) then
+			for i = 1, #news do
+				olds[i].update(news[i])
+			end
+
+			return olds
+		end
+
 		local out: table<Element> = {}
 
 		-- Old elements still available for reuse; a slot is cleared as soon as
@@ -2691,6 +2772,22 @@ export class Element
 		end
 
 		return out
+	end
+
+	-- Whether each of `news` can go on in the element in its place in
+	-- `olds`, and there are no others.
+	static local fn inPlace(olds: table<Element>, news: table<View>) -> boolean
+		if #olds != #news then
+			return false
+		end
+
+		for i = 1, #news do
+			if not Element.canUpdate(olds[i].view, news[i]) then
+				return false
+			end
+		end
+
+		return true
 	end
 
 	-- Which pool slot `view` should reuse where it stands, or 0.
@@ -3000,6 +3097,10 @@ export class Element
 			if s != nil then
 				s.tick(dt)
 			end
+
+			if self.still then
+				return
+			end
 		end
 
 		for child: Element in self.kids do
@@ -3054,6 +3155,10 @@ export class Element
 		-- out again, presses included: a press can come without a move first.
 		if inside then
 			self.engaged = true
+		end
+
+		if self.resting and self.engaged then
+			self.wake()
 		end
 
 		if event.kind == PointerKind.Down or event.kind == PointerKind.Scroll or event.kind == PointerKind.Zoom then

@@ -175,24 +175,11 @@ export class Button extends View
 		bag.waited = waited
 		local spin: AnimationController = motionOn(bag, "spin", waited >= Waiting.threshold, Durations.fast)
 
-		-- Each has to be stepped, so the results are collected rather than
-		-- being `or`-ed inline, which would skip the later ones.
-		local moved: boolean = hover.step(dt)
+		local moved: boolean = stepMotions(el, {hover, press, ring, usable, spin}, dt)
 
-		if press.step(dt) then
-			moved = true
-		end
-
-		if ring.step(dt) then
-			moved = true
-		end
-
-		if usable.step(dt) then
-			moved = true
-		end
-
-		if spin.step(dt) then
-			moved = true
+		-- The wait is timed here, whether anything moves or not.
+		if self.loading then
+			el.wake()
 		end
 
 		if moved then

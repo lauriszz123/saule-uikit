@@ -41,6 +41,12 @@ export class Motion extends SingleChildView
 	dy: (fn() -> float)?
 	opacity: (fn() -> float)?
 	over: boolean
+	-- Nothing in it ticks while it is not seen (`opacity` 0): for a screen
+	-- kept built under another that covers it, whose every clock, icon and
+	-- button went on being asked each frame whether it had moved. What is
+	-- in it catches up on the frame it is seen again, before it is drawn.
+	-- Not for something whose own tick is what brings it back.
+	still: boolean
 
 	fn init(
 		child: View? = nil,
@@ -48,6 +54,7 @@ export class Motion extends SingleChildView
 		dy: (fn() -> float)? = nil,
 		opacity: (fn() -> float)? = nil,
 		over: boolean = false,
+		still: boolean = false,
 		key: string? = nil
 	)
 		self.super(child, key)
@@ -56,6 +63,7 @@ export class Motion extends SingleChildView
 		self.dy = dy
 		self.opacity = opacity
 		self.over = over
+		self.still = still
 	end
 
 	-- How far along and down it is now, in whole pixels at `density`.
@@ -103,6 +111,8 @@ export class Motion extends SingleChildView
 		local sx: float, sy: float = self.shift(Display.scale())
 		local opacity: float = self.strength()
 		local scratch: table = el.data.scratch
+
+		el.still = self.still and opacity <= 0.0
 		local was: float? = scratch.motionOpacity as float?
 
 		scratch.motionOpacity = opacity

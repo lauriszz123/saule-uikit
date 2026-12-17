@@ -265,6 +265,8 @@ export class GestureArea extends SingleChildView
 		local scratch = el.data.scratch
 		local since = scratch.holdSince as float?
 		if since == nil then
+			-- A press starts it (`startHold`), and wakes this.
+			el.rest()
 			return
 		end
 		if TouchScroll.taken then

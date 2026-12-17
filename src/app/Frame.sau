@@ -49,7 +49,17 @@ export class AppFrame
 	local needsPaint: boolean = true
 	-- The insets laid out within last (`Window.getInsets`): changed, the
 	-- whole window is drawn again, as after a resize.
-	local insetsWere: string = ""
+	local insetTopWas: float = -1.0
+	local insetRightWas: float = -1.0
+	local insetBottomWas: float = -1.0
+	local insetLeftWas: float = -1.0
+	-- What `Element.look` was last made of: made again only when one of
+	-- them is another, not a piece of text put together every frame.
+	local lookRemakes: integer = -1
+	local lookScale: float = -1.0
+	local lookText: float = -1.0
+	local lookFace: string? = nil
+	local lookMirrored: boolean = false
 	-- The scale the last frame was laid out and drawn at.
 	local scaleWas: float = 1.0
 	-- How many frames in a row had no event, rebuilt nothing and painted
@@ -127,6 +137,30 @@ export class AppFrame
 		return self.quiet >= 2
 	end
 
+	-- What everything is measured in (`Element.look`), as it is now.
+	local fn lookOver() -> nil
+		local scale: float = Display.scale()
+		local text: float = Touch.text()
+		local face: string? = TextStyle.systemFace
+		local mirrored: boolean = Locale.rightToLeft()
+
+		if Element.remakes == self.lookRemakes
+			and scale == self.lookScale
+			and text == self.lookText
+			and face == self.lookFace
+			and mirrored == self.lookMirrored
+		then
+			return
+		end
+
+		self.lookRemakes = Element.remakes
+		self.lookScale = scale
+		self.lookText = text
+		self.lookFace = face
+		self.lookMirrored = mirrored
+		Element.look = Element.remakes .. " " .. scale .. " " .. text .. " " .. (face ?? "") .. " " .. tostring(mirrored)
+	end
+
 	-- One frame. False when the app has ended: the window closed, or
 	-- `AppLoop.quit` asked.
 	fn step() -> boolean
@@ -169,7 +203,7 @@ export class AppFrame
 			self.needsPaint = true
 		end
 
-		Element.look = Element.remakes .. " " .. Display.scale() .. " " .. Touch.text() .. " " .. (TextStyle.systemFace ?? "") .. " " .. tostring(Locale.rightToLeft())
+		self.lookOver()
 
 		self.rootElement.tick(Timer.getDelta())
 		if timing then
@@ -225,9 +259,11 @@ export class AppFrame
 			Math.max(logical.height - Display.toLogical(insetTop + insetBottom), 0.0)
 		)
 
-		local insetsNow: string = tostring(insetTop) .. " " .. tostring(insetRight) .. " " .. tostring(insetBottom) .. " " .. tostring(insetLeft)
-		if insetsNow != self.insetsWere then
-			self.insetsWere = insetsNow
+		if insetTop != self.insetTopWas or insetRight != self.insetRightWas or insetBottom != self.insetBottomWas or insetLeft != self.insetLeftWas then
+			self.insetTopWas = insetTop
+			self.insetRightWas = insetRight
+			self.insetBottomWas = insetBottom
+			self.insetLeftWas = insetLeft
 			self.needsPaint = true
 			Repaint.changedEverywhere()
 		end

@@ -108,22 +108,17 @@ export class BarButton extends View
 
 	-- Hover, press and lit each fade. Their controllers live on the
 	-- element, beside the flags they follow, and are aimed again at them
-	-- every frame: a pointer crossing faster than the fade turns back from
+	-- every frame while one moves: a pointer crossing faster than the fade turns back from
 	-- where it got to. Built again only on a frame where one moved.
 	fn tick(el: Element, dt: float) -> nil
 		local bag: table = el.data.scratch
-		local moved = false
-		for motion in BarButton.motions(
+		local motions = BarButton.motions(
 			bag,
 			el.data.hovered == true,
 			el.data.pressed == true,
 			self.on
-		) do
-			if motion.step(dt) then
-				moved = true
-			end
-		end
-		if moved then
+		)
+		if stepMotions(el, motions, dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -201,7 +196,7 @@ export class BarButton extends View
 		end
 		-- Held, it sinks a little, and springs back as it is let go: a
 		-- finger hides the colour change, not the movement.
-		local sinking = PressFace(pill, data.scratch, Touch.pick(0.94, 0.9), nil, flag: "sunk")
+		local sinking = PressFace(pill, data.scratch, Touch.pick(0.94, 0.9), nil, flag: "sunk", rests: true)
 		local tapped: Action? = self.onPressed
 		local activated: Action = self.onPressed
 		if self.menu != nil then

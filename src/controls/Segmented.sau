@@ -172,7 +172,7 @@ class SegmentLabel extends View
 			el.data.hovered == true,
 			Durations.hover
 		)
-		if hover.step(dt) then
+		if stepMotions(el, {hover}, dt) then
 			el.markNeedsBuild()
 		end
 	end
@@ -234,6 +234,9 @@ class SegmentThumb extends SingleChildView
 		if bag.sliding == true then
 			bag.slid = ((bag.slid as float?) ?? 0.0) + Math.min(dt, 0.05)
 			el.markNeedsPaint()
+		else
+			-- Until it is drawn under another segment (`paint`).
+			el.rest()
 		end
 	end
 
@@ -271,6 +274,7 @@ class SegmentThumb extends SingleChildView
 			bag.goalW = toW
 			bag.slid = 0.0
 			bag.sliding = true
+			el.wake()
 			Repaint.request()
 		end
 

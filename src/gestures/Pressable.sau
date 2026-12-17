@@ -98,7 +98,7 @@ export class Pressable extends View
 		local down = self.onTapDown
 		local up = self.onTapUp
 		local tap = self.onTap
-		local face = PressFace(self.child, held, self.shrink, self.radius, hold: self.onHold, holdFor: self.holdFor, holdSink: self.holdSink, holding: self.onHolding)
+		local face = PressFace(self.child, held, self.shrink, self.radius, hold: self.onHold, holdFor: self.holdFor, holdSink: self.holdSink, holding: self.onHolding, rests: true)
 		return GestureArea(
 			child: face,
 			onTap: fn()
@@ -150,6 +150,11 @@ export class PressFace extends View
 	holdSink: float
 	-- Told how far through the hold it is (`Pressable.onHolding`).
 	holding: ValueChanged<float>?
+	-- Whether it may rest (`Element.rest`) while it is not held: where the
+	-- press that sets its flag always lands on it. A view that keeps the
+	-- flag for a finger somewhere else (a tile lit from beside its icon)
+	-- leaves it off, and it looks every frame.
+	rests: boolean
 
 	-- How quickly it sinks, and the spring it comes back on: how stiff,
 	-- and how much each swing is damped.
@@ -167,9 +172,11 @@ export class PressFace extends View
 		holdFor: float = 0.45,
 		holdSink: float = 0.0,
 		holding: ValueChanged<float>? = nil,
+		rests: boolean = false,
 		key: string? = nil
 	)
 		self.super(key)
+		self.rests = rests
 		self.hold = hold
 		self.holdFor = holdFor
 		self.holdSink = holdSink
@@ -245,6 +252,8 @@ export class PressFace extends View
 			if next != at then
 				state.at = next
 				el.markNeedsPaint()
+			elseif self.rests and not down and deep == 0.0 then
+				el.rest()
 			end
 			return
 		end
@@ -258,6 +267,9 @@ export class PressFace extends View
 			return
 		end
 		if at == 0.0 and speed == 0.0 then
+			if self.rests and deep == 0.0 then
+				el.rest()
+			end
 			return
 		end
 		-- Let go: a spring back to 0, which overshoots a little (it grows a

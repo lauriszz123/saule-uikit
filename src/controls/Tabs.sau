@@ -216,7 +216,7 @@ export class TabIndicator extends SingleChildView
 			Easings.enter
 		)
 
-		if grow.step(dt) then
+		if stepMotions(el, {grow}, dt) then
 			el.markNeedsPaint()
 		end
 	end
@@ -286,7 +286,7 @@ export class TabLabel extends View
 	fn tick(el: Element, dt: float) -> nil
 		local lit: boolean = self.selected or el.data.hovered == true
 
-		if motionOn(el.data.scratch, "ink", lit, Durations.hover).step(dt) then
+		if stepMotions(el, {motionOn(el.data.scratch, "ink", lit, Durations.hover)}, dt) then
 			el.markNeedsBuild()
 		end
 	end

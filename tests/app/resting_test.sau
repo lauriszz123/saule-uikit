@@ -1,0 +1,240 @@
+from shine import Headless, Keyboard
+from init import *
+
+-- Views that rest: a control nobody is touching is not ticked, and one
+-- that something happens to is, until it has come to rest again.
+
+-- How many views tick in `t`'s window.
+local fn awake(t: Tester) -> integer
+	return t.frame.rootElement.tickers
+end
+
+-- Counts its own ticks.
+class Counted extends SingleChildView
+	static ticked: integer = 0
+
+	fn init(child: View? = nil)
+		self.super(child)
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		Counted.ticked += 1
+	end
+end
+
+class Controls extends View
+	static pressed: integer = 0
+	static on: boolean = false
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		local revision = context.state("revision", 0)
+		return VStack(spacing: 12.0) do
+			Button("Press", onPressed: fn()
+				Controls.pressed += 1
+			end)
+			Button("Switch it", onPressed: fn()
+				Controls.on = not Controls.on
+				revision.set(revision.int(0) + 1)
+			end)
+			Toggle(Controls.on, onChanged: fn(now: boolean)
+				Controls.on = now
+				revision.set(revision.int(0) + 1)
+			end)
+		end
+	end
+end
+
+-- A window with no controls, for how many tick in any window.
+class Empty extends View
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		return VStack(spacing: 12.0) do
+			Text("Nothing")
+		end
+	end
+end
+
+class Hiding extends View
+	static shown: boolean = true
+	static still: boolean = true
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		return Motion(child: Counted(Text("Under")), opacity: fn() -> float
+			if Hiding.shown then
+				return 1.0
+			end
+			return 0.0
+		end, still: Hiding.still)
+	end
+end
+
+describe "A control nobody touches" do
+	test "is not ticked" do
+		local bare = Tester(Empty())
+		bare.wait(1.0)
+		local least = awake(bare)
+		bare.close()
+		Controls.on = false
+		local t = Tester(Controls())
+		t.wait(1.0)
+		expect(awake(t)).toBe(least)
+		t.close()
+	end
+
+	test "fades under the pointer, and rests again" do
+		Controls.on = false
+		local t = Tester(Controls(), device: Device.computer())
+		t.useMouse()
+		Headless.moveMouse(790.0, 590.0)
+		t.wait(1.0)
+		local resting = awake(t)
+		local x, y = t.middle("Press", AccessRole.Button)
+		Headless.moveMouse(x, y)
+		t.pump(1)
+		-- All through the fade, not only as the pointer comes.
+		for i = 1, 5 do
+			expect(awake(t) > resting).toBe(true)
+			t.pump(1)
+		end
+		t.wait(1.0)
+		expect(awake(t)).toBe(resting)
+		Headless.moveMouse(790.0, 590.0)
+		t.pump(2)
+		expect(awake(t) > resting).toBe(true)
+		t.wait(1.0)
+		expect(awake(t)).toBe(resting)
+		t.close()
+	end
+
+	test "is ticked when the keyboard comes to it" do
+		local t = Tester(Controls(), device: Device.computer())
+		t.wait(1.0)
+		local resting = awake(t)
+		Keyboard.pressKey("tab")
+		t.pump(1)
+		expect(awake(t) > resting).toBe(true)
+		t.wait(1.0)
+		Controls.pressed = 0
+		t.press("return")
+		expect(Controls.pressed).toBe(1)
+		t.close()
+	end
+
+	test "slides when what it shows is changed by another" do
+		Controls.on = false
+		local t = Tester(Controls())
+		t.wait(1.0)
+		local resting = awake(t)
+		t.tap("Switch it", AccessRole.Button, settles: false)
+		expect(awake(t) > resting).toBe(true)
+		t.wait(1.5)
+		expect(awake(t)).toBe(resting)
+		t.close()
+	end
+end
+
+describe "What is hidden" do
+	test "is not ticked, and is again the frame it shows" do
+		Hiding.shown = true
+		Hiding.still = true
+		local t = Tester(Hiding())
+		Hiding.shown = false
+		t.pump(1)
+		Counted.ticked = 0
+		t.pump(10)
+		expect(Counted.ticked).toBe(0)
+		Hiding.shown = true
+		t.pump(1)
+		expect(Counted.ticked).toBe(1)
+		t.close()
+	end
+
+	test "goes on being ticked where it was not asked to be still" do
+		Hiding.still = false
+		Hiding.shown = false
+		local t = Tester(Hiding())
+		Counted.ticked = 0
+		t.pump(10)
+		expect(Counted.ticked).toBe(10)
+		t.close()
+	end
+end
+
+-- A field that comes and goes far below: the keyboard finds it.
+class Deep extends View
+	static shown: boolean = false
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		return VStack() do
+			Text("Top")
+			VStack() do
+				Text("Middle")
+				Inner(key: "inner")
+			end
+		end
+	end
+end
+
+class Inner extends View
+	fn init(key: string? = nil)
+		self.super(key)
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if el.data.scratch.was != Deep.shown then
+			el.data.scratch.was = Deep.shown
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		if not Deep.shown then
+			return Text("No button")
+		end
+		return Button("Late", onPressed: fn()
+			Controls.pressed += 1
+		end)
+	end
+end
+
+test "a control built later, far down, is reached by the keyboard" do
+	Deep.shown = false
+	local t = Tester(Deep(), device: Device.computer())
+	t.wait(0.2)
+	expect(t.frame.rootElement.focusables >= 0).toBe(true)
+	Deep.shown = true
+	t.wait(0.5)
+	Controls.pressed = 0
+	t.press("tab")
+	t.press("return")
+	expect(Controls.pressed).toBe(1)
+	Deep.shown = false
+	t.wait(0.5)
+	Controls.pressed = 0
+	t.press("return")
+	expect(Controls.pressed).toBe(0)
+	t.close()
+end
