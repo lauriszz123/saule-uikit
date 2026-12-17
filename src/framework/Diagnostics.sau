@@ -142,14 +142,19 @@ export class Repaint
 
 	-- Repaint on the very next frame. For something that moves continuously,
 	-- like an indeterminate progress bar.
-	static fn request() -> nil
+	-- `by` names what asked, for a trace of slow frames (`whole`).
+	static fn request(by: string = "a view") -> nil
 		Repaint.requested = true
+		Repaint.askedBy = by
 
 		if not Repaint.painting then
 			Repaint.everything = Repaint.everything + 1
 			Repaint.everywhere = true
 		end
 	end
+
+	-- What last asked for all of the window to be painted.
+	static askedBy: string = "the first frame"
 
 	-- The box from (`left`, `top`) to (`right`, `bottom`) of the window has
 	-- changed, in what `by` draws (an element, or `false` for not known).
@@ -249,8 +254,9 @@ export class Repaint
 	-- straight onto the window instead, each where it is seen.
 	static reading: boolean = false
 
-	static fn changedEverywhere() -> nil
+	static fn changedEverywhere(by: string = "a view") -> nil
 		Repaint.everywhere = true
+		Repaint.askedBy = by
 	end
 
 	-- Whether anything has changed since the window was last painted in the
@@ -341,7 +347,7 @@ export class Repaint
 		local boxes: table<float> = Repaint.changes
 
 		if Repaint.everywhere then
-			Repaint.whole = "everywhere"
+			Repaint.whole = "everywhere, for " .. Repaint.askedBy
 			return false
 		end
 
@@ -554,6 +560,7 @@ export class Repaint
 		if at >= 0.0 and Timer.getTime() >= at then
 			Repaint.deadline = -1.0
 			Repaint.everywhere = true
+			Repaint.askedBy = "a time asked for"
 			wanted = true
 		end
 

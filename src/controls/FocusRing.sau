@@ -89,7 +89,7 @@ export class FocusRing extends View
 			onFocusChange: fn(gained: boolean)
 				-- The ring fades in or out from the next tick.
 				bag.focused = gained
-				Repaint.request()
+				Repaint.request("FocusRing")
 			end
 		)
 	end

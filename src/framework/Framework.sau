@@ -842,6 +842,15 @@ export class View
 		return false
 	end
 
+	-- Whether what is under `el`, built for the view this one replaces,
+	-- can stay as it is: this view is taken on, and nothing below is built
+	-- again for it. For a view that knows it shows nothing now, and asks
+	-- to be built (`Element.markNeedsBuild`) when it does. False by
+	-- default.
+	fn keepsBuilt(el: Element) -> boolean
+		return false
+	end
+
 	-- A `Memo`'s stamp, with when the app was last built anew: nil for
 	-- every other view.
 	fn memoStamp() -> string?
@@ -2161,6 +2170,11 @@ export class Element
 		if self.laidIn != Element.look or not (self.passes or newWidget.laysOutAs(old)) then
 			self.markNeedsLayout()
 		end
+
+		if not self.dirty and newWidget.keepsBuilt(self) then
+			return
+		end
+
 		self.rebuild()
 	end
 

@@ -275,7 +275,7 @@ class SegmentThumb extends SingleChildView
 			bag.slid = 0.0
 			bag.sliding = true
 			el.wake()
-			Repaint.request()
+			Repaint.request("SegmentThumb")
 		end
 
 		local fromX = (bag.fromX as float?) ?? toX

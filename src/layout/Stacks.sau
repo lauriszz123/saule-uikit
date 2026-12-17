@@ -142,6 +142,11 @@ export class Spacer extends View
 		end
 		return false
 	end
+
+	-- Nothing but room: another as wide is the same one.
+	fn sameAs(old: View) -> boolean
+		return self.laysOutAs(old)
+	end
 end
 
 -- Lay children out along one axis. `HStack` and `VStack` are the two directions;

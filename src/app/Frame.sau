@@ -80,7 +80,7 @@ export class AppFrame
 	-- test reading what every view drew (`Tester.layoutProblems`).
 	fn paintWhole() -> nil
 		self.needsPaint = true
-		Repaint.changedEverywhere()
+		Repaint.changedEverywhere("the window's size")
 	end
 
 	fn init(root: View, title: string, background: Color? = nil, backgroundOf: (fn() -> Color)? = nil)
@@ -185,7 +185,7 @@ export class AppFrame
 			self.clear = self.fill()
 			Element.remakes = Element.remakes + 1
 			self.rootElement.markNeedsBuild()
-			Repaint.request()
+			Repaint.request("a setting watched")
 		end
 
 		-- Both of these can change while running: the window is resizable, and
@@ -199,7 +199,7 @@ export class AppFrame
 		if Display.scale() != self.scaleWas then
 			self.scaleWas = Display.scale()
 			self.rootElement.markNeedsBuild()
-			Repaint.request()
+			Repaint.request("the scale")
 			self.needsPaint = true
 		end
 
@@ -237,7 +237,7 @@ export class AppFrame
 				case Event.Resized(_, _) then
 					self.needsPaint = true
 					resized = true
-					Repaint.changedEverywhere()
+					Repaint.changedEverywhere("the window's size")
 
 				case _ then nil
 			end
@@ -265,7 +265,7 @@ export class AppFrame
 			self.insetBottomWas = insetBottom
 			self.insetLeftWas = insetLeft
 			self.needsPaint = true
-			Repaint.changedEverywhere()
+			Repaint.changedEverywhere("the window's size")
 		end
 
 		self.rootElement.offset = Offset(Display.toLogical(insetLeft), Display.toLogical(insetTop))

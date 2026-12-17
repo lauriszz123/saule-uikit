@@ -65,6 +65,49 @@ class Empty extends View
 	end
 end
 
+-- Built anew each time something is said, what it says in a `Motion` that
+-- hides it.
+class Behind extends View
+	static shown: boolean = true
+	static said: integer = 0
+	static built: integer = 0
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if el.data.scratch.said != Behind.said then
+			el.data.scratch.said = Behind.said
+			el.markNeedsBuild()
+		end
+	end
+
+	fn body(context: BuildContext) -> View
+		return Motion(child: Saying(), opacity: fn() -> float
+			if Behind.shown then
+				return 1.0
+			end
+			return 0.0
+		end, still: true)
+	end
+end
+
+class Saying extends View
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		Behind.built += 1
+		return Text("Said " .. Behind.said)
+	end
+end
+
 class Hiding extends View
 	static shown: boolean = true
 	static still: boolean = true
@@ -161,6 +204,33 @@ describe "What is hidden" do
 		Hiding.shown = true
 		t.pump(1)
 		expect(Counted.ticked).toBe(1)
+		t.close()
+	end
+
+	test "is built again when it shows, or a quiet second later" do
+		Behind.built = 0
+		Behind.said = 0
+		Behind.shown = true
+		local t = Tester(Behind())
+		t.pump(2)
+		local first = Behind.built
+		Behind.shown = false
+		t.pump(2)
+		Behind.said += 1
+		t.pump(5)
+		expect(Behind.built).toBe(first)
+		-- Seen: built for what was said meanwhile, before it is drawn.
+		Behind.shown = true
+		t.pump(1)
+		expect(Behind.built).toBe(first + 1)
+		expect(t.has("Said 1")).toBe(true)
+		Behind.shown = false
+		t.pump(2)
+		Behind.said += 1
+		t.pump(5)
+		expect(Behind.built).toBe(first + 1)
+		t.wait(Motion.catchUp + 0.2)
+		expect(Behind.built).toBe(first + 2)
 		t.close()
 	end
 

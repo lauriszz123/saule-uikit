@@ -43,8 +43,11 @@ export class Motion extends SingleChildView
 	over: boolean
 	-- Nothing in it ticks while it is not seen (`opacity` 0): for a screen
 	-- kept built under another that covers it, whose every clock, icon and
-	-- button went on being asked each frame whether it had moved. What is
-	-- in it catches up on the frame it is seen again, before it is drawn.
+	-- button went on being asked each frame whether it had moved. Nor is
+	-- it built again with what is round it: that waits until it is seen,
+	-- or a quiet second later (`catchUp`), so that a change to the screen
+	-- over it costs what is seen alone. What is in it catches up on the
+	-- frame it is seen again, before it is drawn.
 	-- Not for something whose own tick is what brings it back.
 	still: boolean
 
@@ -103,6 +106,29 @@ export class Motion extends SingleChildView
 		return true
 	end
 
+	-- How long what is hidden goes without being built for a view it was
+	-- handed (seconds): built then, so that it is never long behind, nor
+	-- all to be built as it shows.
+	static const catchUp: float = 1.0
+
+	fn keepsBuilt(el: Element) -> boolean
+		if not self.still or self.strength() > 0.0 or el.childCount() == 0 then
+			el.data.scratch.putOff = nil
+
+			return false
+		end
+
+		-- The wait starts over with each change: after the last of them.
+		el.data.scratch.putOff = 0.0
+
+		return true
+	end
+
+	-- Built while it is not seen, nothing is to be drawn again.
+	fn damagesWhenBuilt() -> boolean
+		return not self.still or self.strength() > 0.0
+	end
+
 	-- Each frame, before it is laid out and drawn: moved or faded since it
 	-- was last looked at, where it was and where it is are drawn again,
 	-- over what is under them (`Element.markMovedWithin`). Nothing else
@@ -113,6 +139,18 @@ export class Motion extends SingleChildView
 		local scratch: table = el.data.scratch
 
 		el.still = self.still and opacity <= 0.0
+
+		if scratch.putOff != nil then
+			local waited: float = ((scratch.putOff as float?) ?? 0.0) + dt
+
+			scratch.putOff = waited
+
+			if not el.still or waited >= Motion.catchUp then
+				scratch.putOff = nil
+				el.markNeedsBuild()
+			end
+		end
+
 		local was: float? = scratch.motionOpacity as float?
 
 		scratch.motionOpacity = opacity
