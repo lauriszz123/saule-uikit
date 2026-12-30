@@ -1,0 +1,16 @@
+from init import *
+
+test "a row of a text taking the room left and a view hovered is laid out" do
+	local pressed = 0
+	local mute = fn()
+		pressed += 1
+	end
+	local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+		Text("Firefox").font(13.0).lineLimit(1).expanded()
+		HoverRow(Text("Mute").padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0)), mute, radius: 4.0)
+	end
+	local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, children: {row})
+	local t = Tester(list.frame(width: 280.0), width: 400, height: 300)
+	t.pump(3)
+	expect(pressed).toEqual(0)
+end
