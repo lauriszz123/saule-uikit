@@ -7,6 +7,7 @@ from framework.Diagnostics import *
 from painting.Blur import *
 from painting.LazyView import *
 from painting.GlassPane import *
+from painting.Edges import *
 
 -- ============================================================================
 -- Frosted glass
@@ -91,7 +92,7 @@ export class Backdrop extends SingleChildView
 			Backdrop.tintOver(Backdrop.opaque(self.tint), x, y, w, h, self.radius, self.fade)
 			local solid: float = TextStyle.shadow
 			TextStyle.shadow = 0.0
-			el.paintChildren(x, y)
+			Backdrop.contents(el, x, y, Pane(area, "", recording), Backdrop.opaque(self.tint), nil)
 			TextStyle.shadow = solid
 
 			return
@@ -105,8 +106,9 @@ export class Backdrop extends SingleChildView
 
 		local tint: Color? = self.tint
 		local cover: float = 0.0
+		local laid: Color = Color(0.0, 0.0, 0.0, 0.0)
 		if tint != nil then
-			local laid: Color = Backdrop.thick(tint!)
+			laid = Backdrop.thick(tint!)
 			Backdrop.tintOver(laid, x, y, w, h, self.radius, self.fade)
 			cover = laid.a
 		end
@@ -116,8 +118,35 @@ export class Backdrop extends SingleChildView
 		-- glass is as good as solid.
 		local was: float = TextStyle.shadow
 		TextStyle.shadow = Backdrop.legibility(cover)
-		el.paintChildren(x, y)
+		local keep: string = ""
+		if recording == nil then
+			keep = (el.data.scratch.blurKeep as string?) ?? ""
+		end
+		Backdrop.contents(el, x, y, Pane(area, keep, recording), nil, laid)
 		TextStyle.shadow = was
+	end
+
+	-- What is on the panel, painted knowing what it lies on, for what
+	-- fades at an edge (`Behind`): `solid`, or glass tinted `tint`.
+	static local fn contents(el: Element, x: float, y: float, pane: Pane, solid: Color?, tint: Color?) -> nil
+		local insideWas: boolean = Behind.inside
+		local solidWas: Color? = Behind.solid
+		local tintWas: Color = Behind.tint
+		local shareWas: float = Behind.share
+		local paneWas: Pane? = Behind.pane
+		Behind.inside = true
+		Behind.solid = solid
+		Behind.pane = pane
+		if tint != nil then
+			Behind.tint = tint!.withAlpha(1.0)
+			Behind.share = tint!.a
+		end
+		el.paintChildren(x, y)
+		Behind.inside = insideWas
+		Behind.solid = solidWas
+		Behind.tint = tintWas
+		Behind.share = shareWas
+		Behind.pane = paneWas
 	end
 
 	-- How strong a shadow text has on glass whose tint covers `cover` of

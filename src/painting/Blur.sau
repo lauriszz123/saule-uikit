@@ -34,6 +34,10 @@ export class Blur
 	static local tried: boolean = false
 	static local soften: Shader? = nil
 	static local paste: Shader? = nil
+	-- `paste` graded down a band (`layBack`): made the first time it is
+	-- wanted, which in most programs is never.
+	static local graded: Shader? = nil
+	static local gradedTried: boolean = false
 	-- The window the shaders and images were made for (`Display.window`).
 	static local madeFor: integer = 0
 
@@ -115,6 +119,100 @@ export class Blur
 		})
 	end
 
+	-- The same, as much of it as a ramp down a band says: what is laid
+	-- over something drawn on the glass to have it fade into the glass.
+	-- `band` is where the ramp begins and one over how far it runs (less
+	-- than nothing for one that runs up); `knee` and `taken` are the ramp:
+	-- where its middle stop is, and how much is taken away at its three
+	-- stops. The glass's tint is laid on after, `share` of it at the most,
+	-- and covers its part of what is taken: the blur has only the rest to
+	-- cover.
+	static local fn gradedSource() -> string
+		return String.join("\n", {
+			"uniform vec2 extent;",
+			"uniform vec2 scale;",
+			"uniform float radius;",
+			"uniform float saturation;",
+			"uniform vec2 band;",
+			"uniform float knee;",
+			"uniform vec3 taken;",
+			"uniform float share;",
+			"#ifdef PIXEL",
+			"vec4 effect(vec4 colour, sampler2D image, vec2 uv, vec2 pixel) {",
+			"    vec2 p = pixel * scale;",
+			"    vec2 off = p - clamp(p, vec2(radius), extent - radius);",
+			"    float cornered = sign(abs(off.x)) * sign(abs(off.y));",
+			"    float cover = mix(1.0, clamp(radius - length(off) + 0.5, 0.0, 1.0), cornered);",
+			"    float at = clamp((p.y - band.x) * band.y, 0.0, 1.0);",
+			"    float r = at < knee ? mix(taken.x, taken.y, at / knee) : mix(taken.y, taken.z, (at - knee) / (1.0 - knee));",
+			"    float laid = (1.0 - share) * r / max(1.0 - share * r, 0.001);",
+			"    vec4 t = Texel(image, uv);",
+			"    vec3 c = t.a > 0.0 ? t.rgb / t.a : vec3(0.0);",
+			"    float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));",
+			"    c = clamp(mix(vec3(grey), c, saturation), 0.0, 1.0);",
+			"    float a = t.a * cover * laid * colour.a;",
+			"    return vec4(c * a, a);",
+			"}",
+			"#endif",
+		})
+	end
+
+	-- Lay the blur kept as `keep` back over what has been drawn on it
+	-- since, in the rectangle it was drawn in (`x`, `y`, `w`, `h`,
+	-- `radius`, `corner` and `saturation` as `draw` had them), graded from
+	-- `starts` to `ends` down it: `ramp` holds two or three stops of {where 0
+	-- to 1 of the way, how much is taken there}, scaled by `strength`.
+	-- False where there is none to lay: no shader, or the blur is gone.
+	static fn layBack(
+		keep: string,
+		x: float,
+		y: float,
+		w: float,
+		h: float,
+		radius: float,
+		corner: float,
+		saturation: float,
+		starts: float,
+		ends: float,
+		ramp: table<table<float>>,
+		strength: float,
+		share: float
+	) -> boolean
+		if keep == "" or #ramp < 2 or starts == ends or not Blur.ready() then
+			return false
+		end
+		if not Blur.gradedTried then
+			Blur.gradedTried = true
+			Blur.graded = Graphics.newShader(Blur.gradedSource())
+		end
+		local shader: Shader? = Blur.graded
+		local wide: integer, high: integer, levels: integer = Blur.sizes(w, h, radius)
+		local images: table<Canvas>? = Blur.kept[Blur.keyOf(keep, wide, high, levels)]
+		if shader == nil or images == nil then
+			return false
+		end
+
+		local first: table<float> = ramp[1]!
+		local last: table<float> = ramp[#ramp]!
+		local knee: float = 0.5
+		local middle: float = (first[2] + last[2]) / 2.0
+		if #ramp > 2 then
+			knee = ramp[2]![1]
+			middle = ramp[2]![2]
+		end
+
+		shader!.send("extent", w, h)
+		shader!.send("scale", w / (wide as float), h / (high as float))
+		shader!.send("radius", Math.min(corner, Math.min(w, h) / 2.0))
+		shader!.send("saturation", saturation)
+		shader!.send("band", starts - y, 1.0 / (ends - starts))
+		shader!.send("knee", knee)
+		shader!.send("taken", first[2] * strength, middle * strength, last[2] * strength)
+		shader!.send("share", share)
+		Blur.over(images![1], shader!, x, y, w, h, wide, high, 1.0)
+		return true
+	end
+
 	-- Whether there is a blur to be had here: asked of Shine once.
 	static fn ready() -> boolean
 		if Blur.madeFor != Display.window then
@@ -122,6 +220,8 @@ export class Blur
 			Blur.tried = false
 			Blur.soften = nil
 			Blur.paste = nil
+			Blur.graded = nil
+			Blur.gradedTried = false
 			Blur.kept = {}
 			Blur.wanted = {}
 		end
@@ -220,32 +320,10 @@ export class Blur
 		again: boolean,
 		saturation: float
 	) -> nil
-		-- How many of the target's pixels one of the units given is, by
-		-- where the current coordinates put two points one apart.
-		local ax: float, ay: float = Graphics.transformPoint(0.0, 0.0)
-		local bx: float, by: float = Graphics.transformPoint(1.0, 0.0)
-		local density: float = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))
-		local reach: float = radius * density
-		if reach < 0.5 then
+		local wide: integer, high: integer, levels: integer, spread: float = Blur.sizes(w, h, radius)
+		if levels == 0 then
 			return
 		end
-
-		-- How far down to go: each size down doubles how far the blur
-		-- reaches, from a little under a pixel at half size.
-		local sigma: float = reach / 3.0
-		local levels: integer = 1
-		local covered: float = 1.6
-		while levels < 5 and covered * 1.4 < sigma do
-			levels = levels + 1
-			covered = covered * 2.0
-		end
-		local spread: float = Math.clamp(sigma / covered, 0.6, 1.6)
-
-		-- Half the rectangle's pixels each way, in sixteens: a panel that
-		-- grows a little, as one does coming onto the screen, keeps its
-		-- images.
-		local wide: integer = Blur.sized(w * density / 2.0)
-		local high: integer = Blur.sized(h * density / 2.0)
 		local images: table<Canvas> = Blur.imagesFor(keep, wide, high, levels)
 		local soften: Shader = Blur.soften!
 		local paste: Shader = Blur.paste!
@@ -258,6 +336,39 @@ export class Blur
 		end
 
 		Blur.pasteOver(images[1], paste, x, y, w, h, wide, high, corner, opacity, fade, saturation)
+	end
+
+	-- For a blur of `radius` over `w` by `h` in the current coordinates:
+	-- the size of its first image, how many images it takes (0 where it is
+	-- too little to see) and how far apart each pass reads.
+	static local fn sizes(w: float, h: float, radius: float) -> (integer, integer, integer, float)
+		-- How many of the target's pixels one of the units given is, by
+		-- where the current coordinates put two points one apart.
+		local ax: float, ay: float = Graphics.transformPoint(0.0, 0.0)
+		local bx: float, by: float = Graphics.transformPoint(1.0, 0.0)
+		local density: float = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))
+		local reach: float = radius * density
+		if reach < 0.5 then
+			return 0, 0, 0, 0.0
+		end
+
+		-- How far down to go: each size down doubles how far the blur
+		-- reaches, from a little under a pixel at half size.
+		local sigma: float = reach / 3.0
+		local levels: integer = 1
+		local covered: float = 1.6
+		while levels < 5 and covered * 1.4 < sigma do
+			levels = levels + 1
+			covered = covered * 2.0
+		end
+
+		-- Half the rectangle's pixels each way, in sixteens: a panel that
+		-- grows a little, as one does coming onto the screen, keeps its
+		-- images.
+		return Blur.sized(w * density / 2.0),
+			Blur.sized(h * density / 2.0),
+			levels,
+			Math.clamp(sigma / covered, 0.6, 1.6)
 	end
 
 	-- What is under the rectangle into the first of `images`, and blurred
@@ -324,8 +435,23 @@ export class Blur
 		paste.send("radius", Math.min(corner, Math.min(w, h) / 2.0))
 		paste.send("fading", fading)
 		paste.send("saturation", saturation)
+		Blur.over(image, paste, x, y, w, h, wide, high, opacity)
+	end
+
+	-- `image` over the rectangle through `shader`, `opacity` of it.
+	static local fn over(
+		image: Canvas,
+		shader: Shader,
+		x: float,
+		y: float,
+		w: float,
+		h: float,
+		wide: integer,
+		high: integer,
+		opacity: float
+	) -> nil
 		local mode: string = Graphics.getBlendMode()
-		Graphics.setShader(paste)
+		Graphics.setShader(shader)
 		Graphics.setBlendMode("premultiplied")
 		Graphics.setColor(1.0, 1.0, 1.0, Math.min(opacity, 1.0))
 		Graphics.draw(image, x, y, 0.0, w / (wide as float), h / (high as float))
@@ -354,12 +480,17 @@ export class Blur
 		return Math.max(sixteens, 1) * 16
 	end
 
+	-- What the images of a blur are kept under.
+	static local fn keyOf(keep: string, wide: integer, high: integer, levels: integer) -> string
+		return keep .. ":" .. wide .. "x" .. high .. "/" .. levels
+	end
+
 	-- The images for a blur whose first is `wide` by `high`: `levels` of
 	-- them, each half the one before, down to no less than four pixels.
 	--
 	-- A blur kept (`keep`) has images of its own.
 	static local fn imagesFor(keep: string, wide: integer, high: integer, levels: integer) -> table<Canvas>
-		local key: string = keep .. ":" .. wide .. "x" .. high .. "/" .. levels
+		local key: string = Blur.keyOf(keep, wide, high, levels)
 		local found: table<Canvas>? = Blur.kept[key]
 		-- Wanted last, whichever it was.
 		local order: table<string> = {}

@@ -1,0 +1,85 @@
+from init import *
+from shine import Graphics
+
+-- A list that scrolls on a panel of glass with round corners, over
+-- something with colours of its own: what is cut at its ends fades into
+-- the glass, the same glass as beside it.
+class Stripes extends View
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return constraints.biggest()
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local wide: float = el.size.width / 4.0
+		local colours: table<Color> = {Color(0.9, 0.4, 0.4), Color(0.2, 0.3, 0.8), Color(0.9, 0.8, 0.3), Color(0.3, 0.7, 0.4)}
+		for i = 1, 4 do
+			colours[i]!.apply()
+			Graphics.rectangle("fill", x + ((i - 1) as float) * wide, y, wide, el.size.height)
+		end
+	end
+end
+
+class OnGlass extends View
+	list: boolean
+	controller: ScrollController
+
+	fn init(list: boolean, controller: ScrollController)
+		self.super(nil)
+		self.list = list
+		self.controller = controller
+	end
+
+	fn body(context: BuildContext) -> View
+		local inside: View = Spacer().frame(width: 200.0, height: 160.0)
+		if self.list then
+			local rows: table<View> = {}
+			for i = 1, 40 do
+				-- Bright, with a gap between two.
+				Table.insert(rows, Spacer().frame(width: 200.0, height: 12.0).background(Color(1.0, 1.0, 1.0)))
+				Table.insert(rows, Spacer().frame(width: 200.0, height: 8.0))
+			end
+			inside = ScrollView(child: VStack(children: rows), controller: self.controller, showBar: false)
+		end
+		local glass = Backdrop(child: inside, blur: 30.0, tint: Color(0.1, 0.35, 0.6, 0.55), radius: 30.0, saturation: 1.4)
+		return ZStack(children: {Stripes(), glass.padding(20.0)})
+	end
+end
+
+describe "A list on a panel of glass" do
+	-- The pixels wanted of the panel, with the list on it or without.
+	local read = fn(list: boolean, points: table<table<float>>) -> table<integer>
+		local controller = ScrollController()
+		local t = Tester(OnGlass(list, controller), width: 240, height: 200)
+		if list then
+			controller.jumpTo(300.0)
+		end
+		t.settle()
+		local out: table<integer> = {}
+		for point in points do
+			Table.insert(out, t.pixel(point[1], point[2]))
+		end
+		t.close()
+		return out
+	end
+
+	-- How far apart two colours are, in the part furthest apart.
+	local apart = fn(a: integer, b: integer) -> integer
+		local most: integer = 0
+		for shift in {0, 8, 16} do
+			local one: integer = (a >> shift) & 255
+			local other: integer = (b >> shift) & 255
+			most = Math.max(most, Math.abs(one - other))
+		end
+		return most
+	end
+
+	test "fades into the glass at both ends" do
+		-- At its very ends.
+		local points: table<table<float>> = {{80.0, 20.5}, {150.0, 20.5}, {80.0, 179.4}, {150.0, 179.4}}
+		local bare = read(false, points)
+		local listed = read(true, points)
+		for i = 1, 4 do
+			expect(apart(bare[i], listed[i])).toBeLessThan(20)
+		end
+	end
+end

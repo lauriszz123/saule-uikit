@@ -7,11 +7,34 @@
 -- It fades into what is behind the content: the colour of the surface
 -- it is painted on (`Behind`), or, on a window's glass, the glass
 -- itself (what was drawn is taken away and the glass's tint laid back,
--- so the blur shows through).
+-- so the blur shows through); on a panel of glass (`Backdrop`), that
+-- panel's own blur and tint, laid back over what was drawn.
 from shine import Graphics
 from core.Geometry import *
 from core.Color import *
 from framework.Framework import *
+from painting.Blur import *
+from painting.GlassPane import *
+
+-- A panel of glass (`Backdrop`) whose contents are being painted: where it
+-- is and what its glass is made of, for laying that glass back over them.
+export class Pane
+	area: BackdropArea
+
+	-- What its blur is kept as (`Blur.layBack`); "" where it has none.
+	keep: string
+
+	-- Where glass was being noted as it was painted (`GlassPanes`): nil on
+	-- the window itself. Another as its contents are painted, they go into
+	-- a picture of their own, with no glass in it.
+	noted: table<BackdropArea>?
+
+	fn init(area: BackdropArea, keep: string, noted: table<BackdropArea>?)
+		self.area = area
+		self.keep = keep
+		self.noted = noted
+	end
+end
 
 -- What the content being painted lies on. Set by what paints a solid
 -- surface (`Surface`) or a part of the window's glass (`WindowGlass`)
@@ -26,6 +49,10 @@ export class Behind
 	static solid: Color? = nil
 	static tint: Color = Color(0.0, 0.0, 0.0, 0.0)
 	static share: float = 0.0
+
+	-- The panel of glass behind, where it is one: with `solid`, a panel
+	-- drawn solid; with `tint` and `share`, its tint.
+	static pane: Pane? = nil
 
 	-- Fade what was drawn in the band (x, y, w, h) out into what is
 	-- behind it, down (or up, `upward`) from `from` to `to` of the way:
@@ -63,7 +90,9 @@ export class Behind
 			solid = fallback
 		end
 
-		if solid != nil then
+		if Behind.inside and Behind.pane != nil then
+			Behind.intoPane(Behind.pane!, x, y, w, h, ramp, strength, upward)
+		elseif solid != nil then
 			Behind.graded(x, y, w, h, ramp, solid!, solid!.a * strength, upward)
 		else
 			Graphics.setBlendMode("erase")
@@ -73,6 +102,57 @@ export class Behind
 		end
 
 		Graphics.pop()
+	end
+
+	-- The band out into a panel of glass, inside its rounded corners: its
+	-- blur, then its tint, over what was drawn.
+	static local fn intoPane(
+		pane: Pane, x: float, y: float, w: float, h: float,
+		ramp: table<table<float>>, strength: float, upward: boolean
+	) -> nil
+		local area: BackdropArea = pane.area
+		local solid: Color? = Behind.solid
+
+		if solid != nil then
+			Behind.graded(x, y, w, h, ramp, solid!, solid!.a * strength, upward, area)
+			return
+		end
+
+		-- In a picture, where the glass is not: what was drawn is taken
+		-- away, and the glass's tint laid back if that is in the picture.
+		if GlassPanes.recording != nil then
+			Graphics.setBlendMode("erase")
+			Behind.graded(x, y, w, h, ramp, Color(1.0, 1.0, 1.0, 1.0), strength, upward)
+			Graphics.setBlendMode("alpha")
+
+			if GlassPanes.recording == pane.noted then
+				Behind.graded(x, y, w, h, Behind.relaid(ramp, strength, Behind.share), Behind.tint, 1.0, upward, area)
+			end
+
+			return
+		end
+
+		local starts: float = y
+		local ends: float = y + h
+
+		if upward then
+			starts = y + h
+			ends = y
+		end
+
+		local share: float = Behind.share
+		local laid: boolean = Blur.layBack(
+			pane.keep, area.x, area.y, area.w, area.h, area.blur, area.radius, area.saturation,
+			starts, ends, ramp, strength, share
+		)
+
+		-- With no blur to lay (the processor draws), the tint alone, which
+		-- is nearly solid there (`Backdrop.thick`).
+		if not laid then
+			share = 1.0
+		end
+
+		Behind.graded(x, y, w, h, ramp, Behind.tint, share * strength, upward, area)
 	end
 
 	-- How much of the glass's tint (`share` of it) is laid back over what
@@ -122,10 +202,10 @@ export class Behind
 	end
 
 	-- A ramp of `colour` down the band: at each stop its share times
-	-- `most`.
+	-- `most`. On a panel of glass (`area`), inside its rounded corners.
 	static fn graded(
 		x: float, y: float, w: float, h: float,
-		ramp: table<table<float>>, colour: Color, most: float, upward: boolean
+		ramp: table<table<float>>, colour: Color, most: float, upward: boolean, area: BackdropArea? = nil
 	) -> nil
 		-- Flat: five numbers a stop (where, then the colour).
 		local stops: table<float> = {}
@@ -142,7 +222,12 @@ export class Behind
 			Graphics.setLinearGradient(x, y, x, y + h, stops)
 		end
 
-		Graphics.rectangle("fill", x, y, w, h)
+		-- `fade` keeps it to the band.
+		if area != nil then
+			Graphics.rectangle("fill", area!.x, area!.y, area!.w, area!.h, area!.radius)
+		else
+			Graphics.rectangle("fill", x, y, w, h)
+		end
 		Graphics.clearGradient()
 	end
 end
