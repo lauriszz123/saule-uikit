@@ -2674,7 +2674,17 @@ export class Element
 	--
 	-- A `State` counts as ticking whatever it does: there are few of them,
 	-- and a state's `tick` has no `ticks()` to ask.
+	--
+	-- One taken out of the tree changes nothing above it: what it was in has
+	-- counted itself again without it. Losing the keyboard wakes it after
+	-- that (a field that was typed in as its panel closed), and its count,
+	-- carried up a second time, left out others: with the sum at nothing
+	-- over a view that has the keyboard, no key reached it.
 	local fn recount() -> nil
+		if not self.mounted then
+			return
+		end
+
 		self.ticksItself = self.state != nil or (not self.resting and self.view.ticks())
 
 		local count: integer = 0

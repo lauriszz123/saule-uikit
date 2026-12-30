@@ -1,0 +1,87 @@
+from init import *
+
+-- A window's field, and a search panel that comes over it with the
+-- keyboard and goes again a little after, as one that fades away does, at
+-- rest by then: nothing has the keyboard from then on, until the window's
+-- field asks for it.
+class Searched extends View
+	window: FocusNode
+	close: fn() -> nil = fn()
+	end
+
+	fn init(window: FocusNode)
+		self.super(nil)
+		self.window = window
+	end
+
+	fn body(context: BuildContext) -> View
+		local shown = context.state("shown", false)
+		self.close = fn()
+			shown.set(false)
+		end
+		local panel: View = Spacer()
+		if shown.flag() then
+			local field = TextField(placeholder: "Search", autofocus: true)
+			-- A press on the panel is the panel's. At rest once nothing in
+			-- it moves, and woken as the keyboard leaves the field.
+			panel = GestureArea(child: field.padding(4.0), onTap: fn()
+			end)
+		end
+
+		local shortcut = fn(e: KeyEvent) -> boolean
+			if e.key == "f5" then
+				shown.set(true)
+				return true
+			end
+			return false
+		end
+
+		local both = VStack(children: {
+			TextField(placeholder: "Window", node: self.window),
+			panel.frame(height: 60.0)
+		})
+		return KeyboardListener(child: both.padding(10.0), onKeyDown: shortcut)
+	end
+end
+
+describe "A panel closed with the keyboard in it" do
+	local window = FocusNode()
+	local view = Searched(window)
+	local t: Tester? = nil
+
+	before do
+		window = FocusNode()
+		view = Searched(window)
+		t = Tester(view, width: 300, height: 180)
+	end
+
+	after do
+		t!.close()
+	end
+
+	local search = fn() -> nil
+		t!.press("f5")
+		t!.typeText("cal")
+		expect(t!.find("Search", AccessRole.TextField).semantics.value ?? "").toBe("cal")
+		t!.wait(0.3)
+		view.close()
+		t!.settle()
+		expect(t!.has("Search", AccessRole.TextField)).toBeFalse()
+	end
+
+	test "leaves the keyboard for the window to take" do
+		search()
+		window.requestFocus()
+		t!.settle()
+		expect(window.hasFocus()).toBeTrue()
+		t!.typeText("abc")
+		expect(t!.find("Window", AccessRole.TextField).semantics.value ?? "").toBe("abc")
+	end
+
+	test "comes back with its shortcut, however often it was closed" do
+		for i = 1, 4 do
+			search()
+		end
+		expect(t!.frame.rootElement.focusables).toBe(2)
+	end
+end
