@@ -92,7 +92,7 @@ export class Backdrop extends SingleChildView
 			Backdrop.tintOver(Backdrop.opaque(self.tint), x, y, w, h, self.radius, self.fade)
 			local solid: float = TextStyle.shadow
 			TextStyle.shadow = 0.0
-			Backdrop.contents(el, x, y, Pane(area, "", recording), Backdrop.opaque(self.tint), nil)
+			Backdrop.contents(el, x, y, GlassBehind(area, "", recording), Backdrop.opaque(self.tint), nil)
 			TextStyle.shadow = solid
 
 			return
@@ -122,18 +122,18 @@ export class Backdrop extends SingleChildView
 		if recording == nil then
 			keep = (el.data.scratch.blurKeep as string?) ?? ""
 		end
-		Backdrop.contents(el, x, y, Pane(area, keep, recording), nil, laid)
+		Backdrop.contents(el, x, y, GlassBehind(area, keep, recording), nil, laid)
 		TextStyle.shadow = was
 	end
 
 	-- What is on the panel, painted knowing what it lies on, for what
 	-- fades at an edge (`Behind`): `solid`, or glass tinted `tint`.
-	static local fn contents(el: Element, x: float, y: float, pane: Pane, solid: Color?, tint: Color?) -> nil
+	static local fn contents(el: Element, x: float, y: float, pane: GlassBehind, solid: Color?, tint: Color?) -> nil
 		local insideWas: boolean = Behind.inside
 		local solidWas: Color? = Behind.solid
 		local tintWas: Color = Behind.tint
 		local shareWas: float = Behind.share
-		local paneWas: Pane? = Behind.pane
+		local paneWas: GlassBehind? = Behind.pane
 		Behind.inside = true
 		Behind.solid = solid
 		Behind.pane = pane

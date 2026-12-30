@@ -76,7 +76,7 @@ export class Surface extends SingleChildView
 		local fill: Color? = self.color
 		local inside: boolean = Behind.inside
 		local solid: Color? = Behind.solid
-		local pane: Pane? = Behind.pane
+		local pane: GlassBehind? = Behind.pane
 		local shadow: float = TextStyle.shadow
 		local light: boolean = TextStyle.lightGround
 

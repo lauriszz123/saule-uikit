@@ -61,7 +61,7 @@ export class WindowGlass extends View
 		local solid: Color? = Behind.solid
 		local tint: Color = Behind.tint
 		local glassShare: float = Behind.share
-		local pane: Pane? = Behind.pane
+		local pane: GlassBehind? = Behind.pane
 		-- Text on it as on any glass (`Backdrop.legibility`).
 		local shadow: float = TextStyle.shadow
 

@@ -18,7 +18,7 @@ from painting.GlassPane import *
 
 -- A panel of glass (`Backdrop`) whose contents are being painted: where it
 -- is and what its glass is made of, for laying that glass back over them.
-export class Pane
+export class GlassBehind
 	area: BackdropArea
 
 	-- What its blur is kept as (`Blur.layBack`); "" where it has none.
@@ -52,7 +52,7 @@ export class Behind
 
 	-- The panel of glass behind, where it is one: with `solid`, a panel
 	-- drawn solid; with `tint` and `share`, its tint.
-	static pane: Pane? = nil
+	static pane: GlassBehind? = nil
 
 	-- Fade what was drawn in the band (x, y, w, h) out into what is
 	-- behind it, down (or up, `upward`) from `from` to `to` of the way:
@@ -107,7 +107,7 @@ export class Behind
 	-- The band out into a panel of glass, inside its rounded corners: its
 	-- blur, then its tint, over what was drawn.
 	static local fn intoPane(
-		pane: Pane, x: float, y: float, w: float, h: float,
+		pane: GlassBehind, x: float, y: float, w: float, h: float,
 		ramp: table<table<float>>, strength: float, upward: boolean
 	) -> nil
 		local area: BackdropArea = pane.area
