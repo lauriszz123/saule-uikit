@@ -224,7 +224,8 @@ export class Behind
 
 		-- `fade` keeps it to the band.
 		if area != nil then
-			Graphics.rectangle("fill", area!.x, area!.y, area!.w, area!.h, area!.radius)
+			local top: float, height: float = Blur.wholeRows(area!.y, area!.h)
+			Graphics.rectangle("fill", area!.x, top, area!.w, height, area!.radius)
 		else
 			Graphics.rectangle("fill", x, y, w, h)
 		end

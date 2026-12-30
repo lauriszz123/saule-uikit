@@ -157,6 +157,16 @@ export class Blur
 		})
 	end
 
+	-- A rectangle's top and height, grown to whole rows of pixels: what is
+	-- clipped to it is drawn in whole rows, so glass laid back over that
+	-- reaches as far, or a line of it shows under the panel's last row.
+	static fn wholeRows(y: float, h: float) -> (float, float)
+		local scale: float = Display.scale()
+		local top: float = (Math.floor(y * scale + 0.001) as float) / scale
+		local foot: float = (Math.ceil((y + h) * scale - 0.001) as float) / scale
+		return top, foot - top
+	end
+
 	-- Lay the blur kept as `keep` back over what has been drawn on it
 	-- since, in the rectangle it was drawn in (`x`, `y`, `w`, `h`,
 	-- `radius`, `corner` and `saturation` as `draw` had them), graded from
@@ -201,6 +211,9 @@ export class Blur
 			middle = ramp[2]![2]
 		end
 
+		-- To the end of the rows of pixels it reaches into, as what was
+		-- drawn on it is.
+		y, h = Blur.wholeRows(y, h)
 		shader!.send("extent", w, h)
 		shader!.send("scale", w / (wide as float), h / (high as float))
 		shader!.send("radius", Math.min(corner, Math.min(w, h) / 2.0))

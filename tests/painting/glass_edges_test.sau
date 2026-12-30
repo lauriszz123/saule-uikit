@@ -22,15 +22,17 @@ end
 class OnGlass extends View
 	list: boolean
 	controller: ScrollController
+	margin: float
 
-	fn init(list: boolean, controller: ScrollController)
+	fn init(list: boolean, controller: ScrollController, margin: float)
 		self.super(nil)
+		self.margin = margin
 		self.list = list
 		self.controller = controller
 	end
 
 	fn body(context: BuildContext) -> View
-		local inside: View = Spacer().frame(width: 200.0, height: 160.0)
+		local inside: View = Spacer().frame(width: 240.0 - 2.0 * self.margin, height: 200.0 - 2.0 * self.margin)
 		if self.list then
 			local rows: table<View> = {}
 			for i = 1, 40 do
@@ -41,17 +43,18 @@ class OnGlass extends View
 			inside = ScrollView(child: VStack(children: rows), controller: self.controller, showBar: false)
 		end
 		local glass = Backdrop(child: inside, blur: 30.0, tint: Color(0.1, 0.35, 0.6, 0.55), radius: 30.0, saturation: 1.4)
-		return ZStack(children: {Stripes(), glass.padding(20.0)})
+		return ZStack(children: {Stripes(), glass.padding(self.margin)})
 	end
 end
 
 describe "A list on a panel of glass" do
 	-- The pixels wanted of the panel, with the list on it or without.
-	local read = fn(list: boolean, points: table<table<float>>) -> table<integer>
+	local read = fn(list: boolean, margin: float, points: table<table<float>>) -> table<integer>
 		local controller = ScrollController()
-		local t = Tester(OnGlass(list, controller), width: 240, height: 200)
+		local t = Tester(OnGlass(list, controller, margin), width: 240, height: 200)
 		if list then
-			controller.jumpTo(300.0)
+			-- A bright row across each end.
+			controller.jumpTo(290.0)
 		end
 		t.settle()
 		local out: table<integer> = {}
@@ -76,8 +79,20 @@ describe "A list on a panel of glass" do
 	test "fades into the glass at both ends" do
 		-- At its very ends.
 		local points: table<table<float>> = {{80.0, 20.5}, {150.0, 20.5}, {80.0, 179.4}, {150.0, 179.4}}
-		local bare = read(false, points)
-		local listed = read(true, points)
+		local bare = read(false, 20.0, points)
+		local listed = read(true, 20.0, points)
+		for i = 1, 4 do
+			expect(apart(bare[i], listed[i])).toBeLessThan(20)
+		end
+	end
+
+	-- A panel that ends part of the way into a row of pixels, as it does on
+	-- a screen at 125%: what is on it is drawn to that row's end.
+	test "leaves no line of it in a row the glass is only part of" do
+		local points: table<table<float>> = {{80.0, 20.0}, {150.0, 20.0}, {80.0, 179.0}, {150.0, 179.0}}
+		-- The glass itself, with nothing on it, further in.
+		local bare = read(false, 20.6, {{80.0, 100.0}, {150.0, 100.0}, {80.0, 100.0}, {150.0, 100.0}})
+		local listed = read(true, 20.6, points)
 		for i = 1, 4 do
 			expect(apart(bare[i], listed[i])).toBeLessThan(20)
 		end
