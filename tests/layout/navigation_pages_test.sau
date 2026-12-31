@@ -121,11 +121,13 @@ describe "A navigation stack of pages" do
 		expect(shows(t, "Home")).toBeFalse()
 		expect(Way.builds).toBe(built)
 		Way.go({})
-		t.pump()
-		built = Way.builds
+		t.pump(20)
+		expect(shows(t, "One")).toBeTrue()
+		expect(Way.builds).toBe(built)
+		-- In place, once, for what the app says of it now.
 		t.settle()
 		expect(shows(t, "One")).toBeFalse()
-		expect(Way.builds).toBe(built)
+		expect(Way.builds).toBe(built + 1)
 		t.close()
 	end
 
@@ -250,8 +252,8 @@ describe "A navigation stack of pages" do
 		-- The page is under the finger.
 		local held = at(t, "One")
 		expect(Math.abs(held - 90.0) <= 9.0).toBeTrue()
-		-- The page under it was built as it was taken hold of; no other.
-		expect(Way.builds).toBe(built + 1)
+		-- The page under it is there as it was left.
+		expect(Way.builds).toBe(built)
 		Headless.releaseMouse(1)
 		t.pump()
 		expect(Way.backs).toBe(1)

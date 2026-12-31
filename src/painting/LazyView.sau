@@ -99,6 +99,21 @@ export class LazyView extends SingleChildView
 		return LazyView.enabled
 	end
 
+	-- The pictures kept in `el` let go of, for what is not to be seen for a
+	-- while: each is drawn again as it is.
+	static fn letGo(el: Element) -> nil
+		if el.view is LazyView and el.data.scratch.lazyCanvas != nil then
+			el.data.scratch.lazyCanvas = nil
+			el.data.scratch.lazySpare = nil
+			el.data.scratch.lazySize = nil
+			el.data.scratch.lazyPanes = nil
+		end
+
+		for i = 1, el.childCount() do
+			LazyView.letGo(el.childAt(i)!)
+		end
+	end
+
 	fn paint(el: Element, x: float, y: float) -> nil
 		if not LazyView.keeping() or Repaint.reading then
 			el.takeNeedsPaint()

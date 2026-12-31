@@ -62,11 +62,20 @@
 -- theme's), so that the one under it is covered as it comes in.
 --
 -- Settled, only the screen in front is there: those under it are not
--- drawn, read by a screen reader or reached with Tab (they are built again
--- as they come back).
+-- drawn, ticked, pressed, read by a screen reader or reached with Tab. The
+-- one right under it and the root are kept as they were left, though, with
+-- their place in a list and what was typed, so that going back shows them
+-- at once, with nothing built; any others are let go of, and built again if
+-- they are gone back to. The pictures the root keeps to scroll with are let
+-- go of while it is further down than that.
+--
+-- What the app says of a page while it is under another is taken on when it
+-- has said nothing new for a second, out of sight; what it says as it goes
+-- back to it, once the page is in place, or as soon as it is pressed.
 
 from shine import Graphics, Mouse
 from core.Geometry import *
+from core.Input import PointerEvent
 from core.Tokens import *
 from core.Tween import *
 from core.Callbacks import *
@@ -78,6 +87,7 @@ from framework.Framework import *
 from framework.Diagnostics import PaintClip, Repaint
 from animation.Animation import *
 from animation.Appear import Shield
+from painting.LazyView import LazyView
 from layout.Boxes import *
 from layout.Stacks import Spacer
 from gestures.Gesture import GestureArea
@@ -180,9 +190,18 @@ export class NavigationStack extends View
 			el.markNeedsPaint()
 		end
 
+		-- One has news to take on (`StackLayer.next`).
+		local due: boolean = false
+
+		for layer: StackLayer in layers do
+			if layer.due(dt) then
+				due = true
+			end
+		end
+
 		-- One has arrived: what it covers, or what has gone, is let go of.
 		-- Or a finger has taken over from the mouse, or the other way.
-		if bag.shows != StackLayer.shape(layers, false) or bag.fingered != NavigationStack.fingered() then
+		if due or bag.shows != StackLayer.shape(layers, false) or bag.fingered != NavigationStack.fingered() then
 			NavigationStack.again(el)
 		end
 	end
@@ -213,7 +232,7 @@ export class NavigationStack extends View
 			Table.insert(layers, StackLayer("root", 0, self.root, paper))
 		end
 
-		layers[1]!.show(self.root, paper, own)
+		layers[1]!.give(self.root, paper, own)
 
 		if on then
 			local id: string = "page " .. (self.page ?? (self.top!.key ?? ""))
@@ -251,8 +270,14 @@ export class NavigationStack extends View
 		for i = 1, #kept do
 			local layer: StackLayer = kept[i]!
 
-			if layer.seen() or (dragging and i == front - 1) then
+			layer.hidden = not layer.seen() and not (dragging and i == front - 1)
+
+			if not layer.hidden or (layer.held and (i == 1 or i == front - 1)) then
+				layer.dress(own)
+				layer.far = layer.hidden and i < front - 1
 				Table.insert(screens, StackScreen(layer, i < #kept, key: layer.id))
+			else
+				layer.held = false
 			end
 		end
 
@@ -320,13 +345,32 @@ export class NavigationStack extends View
 				local el: Element? = one.element as Element?
 				local way: Action? = one.back as Action?
 
-				if one.on == true and way != nil and el != nil and el!.isMounted() then
+				if one.on == true and way != nil and el != nil and NavigationStack.there(el!) then
 					return NavigationStack.front((one.bag as table?) ?? bag, way!)
 				end
 			end
 		end
 
 		return bag, back
+	end
+
+	-- Whether `el` is in the window, and not in a page under another.
+	static local fn there(el: Element) -> boolean
+		if not el.isMounted() then
+			return false
+		end
+
+		local up: Element? = el
+
+		while up != nil do
+			if up!.still then
+				return false
+			end
+
+			up = up!.parent
+		end
+
+		return true
 	end
 
 	-- The strip along the edge reading starts from: pressed, the screen
@@ -418,6 +462,37 @@ class StackLayer
 	-- Whether it only fades, where it is: another has taken its place.
 	replaced: boolean = false
 
+	-- Whether it has been built and is kept, seen or not; whether it is
+	-- not seen now; and whether it is further down than right under the
+	-- one in front.
+	held: boolean = false
+	hidden: boolean = false
+	far: boolean = false
+	-- Whether its pictures were let go of for that.
+	bare: boolean = false
+
+	-- What the app says it shows now, where that is not built yet, and how
+	-- long since it last said so, in seconds.
+	local next: View?
+	local waited: float = 0.0
+
+	-- Laid out for a window of another size than it is now; and what it
+	-- missed being seen to now, out of sight.
+	late: boolean = false
+	catching: boolean = false
+
+	-- On its way back to the front, as it was left: from the build that
+	-- turned it (1) until it is given something newer (2, and 0 after).
+	local back: integer = 0
+	-- The presses there had been then (`PointerEvent.presses`).
+	local presses: integer = 0
+	-- `Element.remakes` as it was built.
+	local made: integer = 0
+
+	-- How long the app has to have said nothing new of a page out of sight
+	-- before that is built, in seconds (as `Motion.catchUp`).
+	static const catchUp: float = 1.0
+
 	fn init(id: string, depth: integer, view: View, paper: Color)
 		self.id = id
 		self.depth = depth
@@ -452,14 +527,83 @@ class StackLayer
 		return 1.0
 	end
 
-	-- What it shows now; built again unless it is the stack alone that is.
-	fn show(view: View, paper: Color, own: boolean) -> nil
-		if view != self.view or not own then
-			self.kept = KeptView.of(self.kept, view, own)
+	-- What the app says it shows now; `dress` has it built. Nothing new
+	-- where the stack is built again of its `own` accord.
+	fn give(view: View, paper: Color, own: boolean) -> nil
+		if own and (self.next ?? self.view) == view then
+			return
 		end
 
-		self.view = view
+		self.next = view
+		self.waited = 0.0
 		self.paper = paper
+	end
+
+	-- Built for what it was last given, where it is time for that: the one
+	-- in front at once; one going, coming back or out of sight when that
+	-- does not hold up a motion. `own`: the stack alone is built again.
+	fn dress(own: boolean) -> nil
+		local ready: boolean = true
+
+		if not self.held then
+			ready = true
+		elseif self.hidden then
+			ready = self.catching
+		elseif self.made != Element.remakes then
+			-- All of the app looks different now.
+			ready = true
+		elseif self.place.target != 0.0 then
+			ready = false
+		elseif self.back == 1 then
+			self.back = 2
+			self.presses = PointerEvent.presses
+			ready = false
+		elseif self.back == 2 then
+			ready = not own or self.arrived()
+		end
+
+		self.held = true
+
+		if not ready then
+			return
+		end
+
+		self.back = 0
+
+		if self.next != nil or self.made != Element.remakes then
+			self.view = self.next ?? self.view
+			self.kept = KeptView(self.view)
+			self.made = Element.remakes
+			self.next = nil
+		end
+	end
+
+	-- Come back into place; or pressed on the way there, which is to be
+	-- answered as the app is now.
+	local fn arrived() -> boolean
+		return self.place.resting() or self.presses != PointerEvent.presses
+	end
+
+	-- Whether what it was given last is to be built now, asked each frame.
+	fn due(dt: float) -> boolean
+		if self.hidden and self.held then
+			if self.next == nil and not self.late then
+				return false
+			end
+
+			self.waited += dt
+
+			if self.waited < StackLayer.catchUp then
+				return false
+			end
+
+			self.waited = 0.0
+			self.catching = true
+
+			return true
+		end
+
+		return self.back == 2 and self.next != nil and self.arrived()
 	end
 
 	-- Headed for `target`, from where it is.
@@ -480,6 +624,11 @@ class StackLayer
 
 		self.place.target = target
 		self.replaced = false
+		self.back = 0
+
+		if target == 0.0 and self.held then
+			self.back = 1
+		end
 	end
 
 	-- In a finger's hand: the slide, whatever it was moving by.
@@ -556,7 +705,7 @@ class StackLayer
 
 		if wanted != nil and wanted! == front then
 			wanted!.depth = depth
-			wanted!.show(view, paper, own)
+			wanted!.give(view, paper, own)
 
 			return layers
 		end
@@ -571,7 +720,8 @@ class StackLayer
 		-- way: it goes on from there as the new one.
 		if front != nil and was == depth and not front!.place.resting() and wanted == nil then
 			front!.id = id
-			front!.show(view, paper, own)
+			front!.held = false
+			front!.give(view, paper, own)
 
 			return layers
 		end
@@ -593,7 +743,7 @@ class StackLayer
 		end
 
 		wanted!.depth = depth
-		wanted!.show(view, paper, own)
+		wanted!.give(view, paper, own)
 
 		-- In order, the furthest in last; those as far in, which it takes the
 		-- place of, under it.
@@ -688,7 +838,8 @@ end
 
 -- One screen of the stack, under its own key, on the stack's background:
 -- drawn as far along as it is, and found there by the pointer; not pressed
--- unless it is the one in front, or coming to be.
+-- unless it is the one in front, or coming to be. Kept out of sight it is
+-- `Element.still`, which `StackSlide` sees to.
 class StackScreen extends View
 	layer: StackLayer
 	-- Whether another is over it.
@@ -699,6 +850,16 @@ class StackScreen extends View
 
 		self.layer = layer
 		self.under = under
+	end
+
+	-- What is in it is ticked only while it is seen (`Element.still`), which
+	-- is asked where there is a tick.
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn keysStayOut() -> boolean
+		return true
 	end
 
 	fn childViews() -> table<View>
@@ -801,17 +962,23 @@ class StackSlide extends View
 		Graphics.intersectScissor(x, y, el.size.width, el.size.height)
 
 		-- Where the lowest moves the small way, its ground stays whole.
-		if count > 1 then
-			local lowest: StackLayer? = StackScreen.layerIn(el, 1)
+		local lowest: integer = 1
 
-			if lowest != nil and lowest!.small and lowest!.paper.a >= 1.0 then
-				lowest!.paper.apply()
+		while lowest < count and el.childAt(lowest)!.still do
+			lowest = lowest + 1
+		end
+
+		if count > lowest then
+			local layer: StackLayer? = StackScreen.layerIn(el, lowest)
+
+			if layer != nil and layer!.small and layer!.paper.a >= 1.0 then
+				layer!.paper.apply()
 				Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
 				Graphics.setColor(1.0, 1.0, 1.0, 1.0)
 			end
 		end
 
-		for i = 1, count do
+		for i = lowest, count do
 			local over: float = 0.0
 			local covered: boolean = false
 
@@ -825,7 +992,9 @@ class StackSlide extends View
 				end
 			end
 
-			if covered then
+			if el.childAt(i)!.still then
+				covered = false
+			elseif covered then
 				self.paintUnder(el, el.childAt(i)!, x, y, over)
 			else
 				el.childAt(i)!.paint(x, y)
@@ -889,6 +1058,40 @@ class StackSlide extends View
 		Graphics.setScissor(sx, sy, sw, sh)
 	end
 
+	-- The screen `i`, hidden or shown as it now is; whether it is left as it
+	-- was laid out, being out of sight: a window drawn to another size would
+	-- lay out two pages for each step.
+	local fn leaves(el: Element, i: integer, size: Size) -> boolean
+		local child: Element = el.childAt(i)!
+		local layer: StackLayer? = StackScreen.layerIn(el, i)
+
+		if layer == nil then
+			return false
+		end
+
+		child.still = layer!.hidden
+		child.unseen = layer!.hidden
+
+		if layer!.far and not layer!.bare then
+			LazyView.letGo(child)
+		end
+
+		layer!.bare = layer!.far
+
+		if layer!.hidden and not layer!.catching then
+			if child.size.width != size.width or child.size.height != size.height then
+				layer!.late = true
+			end
+
+			return true
+		end
+
+		layer!.catching = false
+		layer!.late = false
+
+		return false
+	end
+
 	fn layout(el: Element, constraints: Constraints) -> Size
 		local size: Size = constraints.biggest()
 		local tight: Constraints = Constraints.tight(size)
@@ -903,7 +1106,7 @@ class StackSlide extends View
 			if child != nil then
 				if self.edged and i == count then
 					child!.layout(Constraints.tight(Size(atMost(NavigationStack.edge, size.width), size.height)))
-				else
+				elseif not self.leaves(el, i, size) then
 					child!.layout(tight)
 				end
 

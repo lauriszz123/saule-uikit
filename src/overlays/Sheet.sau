@@ -31,7 +31,7 @@ from core.Callbacks import *
 from framework.Framework import *
 from framework.Diagnostics import Repaint
 from animation.Animation import *
-from animation.Appear import Presence
+from animation.Appear import Presence, Shield
 from gestures.Gesture import *
 from layout.Boxes import *
 from layout.Stacks import *
@@ -99,7 +99,7 @@ export class Sheet extends View
 
 	-- What it is to a screen reader.
 	fn semantics(el: Element) -> Semantics?
-		return Semantics(role: AccessRole.Dialog, modal: true)
+		return Semantics(role: AccessRole.Dialog, modal: el.data.scratch.going != true)
 	end
 
 	fn ticks() -> boolean
@@ -142,6 +142,8 @@ export class Sheet extends View
 		local shown: AnimationController = Sheet.coming(bag)
 		local pull: Spring = Sheet.pull(bag)
 
+		self.release(el)
+
 		if shown.step(dt) then
 			Repaint.requestMarked()
 		end
@@ -180,6 +182,39 @@ export class Sheet extends View
 			Repaint.requestMarked()
 		elseif pull.step(dt, 0.5) then
 			Repaint.requestMarked()
+		end
+	end
+
+	-- Answered, it is in nobody's way: from the first frame of its going the
+	-- window behind has the keyboard and the presses, the card alone taking
+	-- those that land on it. Asked for again meanwhile, it holds them back.
+	local fn release(el: Element) -> nil
+		local bag: table = el.data.scratch
+		local holder: Element? = Presence.holding(el)
+
+		if holder == nil then
+			return
+		end
+
+		holder!.data.scratch.passes = true
+
+		local going: boolean = holder!.data.scratch.left == true
+
+		if going == (bag.going == true) then
+			return
+		end
+
+		bag.going = going
+		Repaint.moving()
+
+		local keys: Focus? = bag.keys as Focus?
+		local owner: BuildOwner? = el.owner
+
+		if keys != nil and owner != nil then
+			keys!.modal = not going
+			-- What the keyboard can reach is looked over again, as after a
+			-- build.
+			owner!.generation = owner!.generation + 1
 		end
 	end
 
@@ -262,7 +297,14 @@ export class Sheet extends View
 
 		local card: View = Dialogs.card(self.content, self.width, nil)
 		local held: View = self.dragged(card, bag)
-		local moving: View = Motion(child: held.centered(), dy: fn() -> float
+		local going = fn() -> boolean
+			return bag.going == true
+		end
+		local face: View = ZStack(mirrored: false, children: {
+			held,
+			Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Shield(false, asked: going)),
+		})
+		local moving: View = Motion(child: face.centered(), dy: fn() -> float
 			if bag.thrown == true then
 				return pull.at
 			end
@@ -294,12 +336,30 @@ export class Sheet extends View
 				return shown() * (1.0 - 0.6 * Math.clamp(pull.at / 400.0, 0.0, 1.0))
 			end)
 		))
+		-- What is beside the card: it holds back what is meant for the window
+		-- behind, until it goes.
+		local outside: Action = nothing
+
+		if self.cancelOutside then
+			outside = onCancel
+		end
+
+		local beside: View = GestureArea(
+			child: Spacer(),
+			onTap: outside,
+			onSecondaryTap: nothing,
+			onScroll: fn(dx: float, dy: float) -> boolean
+				return true
+			end
+		)
+
+		Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: SheetSide(beside, going)))
 		Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: moving))
 
 		local keys = fn(e: KeyEvent) -> boolean
 			-- Answered and going: nothing more is asked of it.
-			if away() < 1.0 then
-				return true
+			if going() then
+				return false
 			end
 
 			if e.key == "escape" then
@@ -317,22 +377,31 @@ export class Sheet extends View
 			return holdKeys
 		end
 
-		local outside: Action = nothing
+		local trap: Focus = Focus(child: ZStack(mirrored: false, children: layers), modal: not going(), onKeyDown: keys)
+		bag.keys = trap
 
-		if self.cancelOutside then
-			outside = onCancel
-		end
+		return trap
+	end
+end
 
-		local behind: View = GestureArea(
-			child: ZStack(mirrored: false, children: layers),
-			onTap: outside,
-			onSecondaryTap: nothing,
-			onScroll: fn(dx: float, dy: float) -> boolean
-				return true
-			end
-		)
+-- What a sheet has beside its card to be pressed: gone for the pointer
+-- (`Element.still`) once the sheet is on its way out.
+class SheetSide extends SingleChildView
+	gone: fn() -> boolean
 
-		return Focus(child: behind, modal: true, onKeyDown: keys)
+	fn init(child: View, gone: fn() -> boolean)
+		self.super(child, nil)
+
+		self.gone = gone
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local gone: fn() -> boolean = self.gone
+		el.still = gone()
 	end
 end
 

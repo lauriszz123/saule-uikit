@@ -135,10 +135,9 @@ export class Presence extends View
 		local found: AnimationController? = nil
 		return fn() -> float
 			if found == nil then
-				local node: Element? = start.parent
-				while node != nil and found == nil do
-					found = node!.data.scratch.presence as AnimationController?
-					node = node!.parent
+				local holder = Presence.holding(start)
+				if holder != nil then
+					found = holder!.data.scratch.presence as AnimationController?
 				end
 			end
 			if found == nil then
@@ -146,6 +145,18 @@ export class Presence extends View
 			end
 			return found!.value
 		end
+	end
+
+	-- What holds `el` and leaves it to move itself, if anything does. Its
+	-- scratch says whether it is on its way out (`left`); and is told
+	-- (`passes`) by content that keeps presses off itself as it goes, and
+	-- lets those beside it through to what is behind.
+	static fn holding(el: Element) -> Element?
+		local node: Element? = el.parent
+		while node != nil and node!.data.scratch.presence == nil do
+			node = node!.parent
+		end
+		return node
 	end
 end
 
@@ -383,7 +394,7 @@ class Phase extends View
 		if self.grows then
 			shown = Room(shown, at)
 		end
-		return Stacked({shown, Shield(self.leaving)}, 1)
+		return Stacked({shown, Shield(self.leaving and bag.passes != true)}, 1)
 	end
 end
 
@@ -479,10 +490,21 @@ end
 -- at all while `on` is false.
 export class Shield extends View
 	on: boolean
+	-- Asked each time instead, where that changes with nothing built.
+	asked: (fn() -> boolean)?
 
-	fn init(on: boolean, key: string? = nil)
+	fn init(on: boolean, asked: (fn() -> boolean)? = nil, key: string? = nil)
 		self.super(key)
 		self.on = on
+		self.asked = asked
+	end
+
+	local fn up() -> boolean
+		if self.asked != nil then
+			local asked: fn() -> boolean = self.asked!
+			return asked()
+		end
+		return self.on
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
@@ -490,11 +512,11 @@ export class Shield extends View
 	end
 
 	fn occludes(el: Element) -> boolean
-		return self.on
+		return self.up()
 	end
 
 	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
-		return self.on and inside
+		return inside and self.up()
 	end
 end
 

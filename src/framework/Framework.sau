@@ -550,7 +550,8 @@ export class FocusManager
 		for i = 1, element.childCount() do
 			local child: Element = element.childAt(i)!
 
-			if child.focusables > 0 then
+			-- Nor into a page under another one (`View.keysStayOut`).
+			if child.focusables > 0 and not (child.still and child.view.keysStayOut()) then
 				self.collect(child, inner)
 			end
 		end
@@ -801,6 +802,13 @@ export class View
 	-- told whenever something below it does: a rebuild, a layout that ran,
 	-- or `el.markNeedsPaint()`.
 	fn keepsPicture() -> boolean
+		return false
+	end
+
+	-- Whether nothing in it can have the keyboard, or hear a key, while it
+	-- is hidden (`Element.still`). The order Tab goes in is only looked at
+	-- again after a build: a view that says so is built as that changes.
+	fn keysStayOut() -> boolean
 		return false
 	end
 

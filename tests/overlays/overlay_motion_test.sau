@@ -384,6 +384,43 @@ describe "What floats over an app" do
 		t.close()
 	end
 
+	test "a sheet that is going is in nobody's way: presses beside it, the wheel and keys go behind" do
+		local t = Tester(Page(), width: 480, height: 400)
+		Under.show(true)
+		t.settle()
+		t.press("z")
+		t.tapAt(20.0, 350.0, settles: false)
+		expect(Under.said).toBe("")
+		expect(Under.pressed).toBe(0)
+		Under.show(false)
+		t.pump()
+		-- The very next frame.
+		t.tapAt(20.0, 350.0, settles: false)
+		expect(Under.pressed).toBe(1)
+		expect(t.has("In a layer")).toBeTrue()
+		-- A second press on a button of its own is not one on the app.
+		t.tapAt(240.0, 200.0, settles: false)
+		expect(Under.pressed).toBe(1)
+		t.settle()
+		expect(t.has("In a layer")).toBeFalse()
+		-- Turned round, it holds them back again.
+		Under.show(true)
+		t.settle()
+		Under.show(false)
+		t.pump(2)
+		t.frame.focus.dispatchKey(t.frame.rootElement, KeyEvent(KeyEventKind.Down, "k", "", false, false, false, false))
+		expect(Under.said).toBe("k")
+		t.pump(2)
+		Under.show(true)
+		t.pump(2)
+		t.tapAt(20.0, 350.0, settles: false)
+		expect(Under.pressed).toBe(1)
+		t.settle()
+		t.press("q")
+		expect(Under.said).toBe("k")
+		t.close()
+	end
+
 	test "with Reduce motion a sheet still follows the finger, and is back in place at once" do
 		Touch.setOn(true)
 		MotionPrefs.reduced = true

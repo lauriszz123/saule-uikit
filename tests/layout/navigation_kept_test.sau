@@ -1,0 +1,376 @@
+from init import *
+from shine import Headless
+
+-- The page under another in a navigation stack is kept as it was left: its
+-- place in a list, what was typed, and with nothing built again for going
+-- back to it; and it is not there for anything else meanwhile.
+
+class Kept
+	static page: string = ""
+	static depth: integer = 0
+	static word: string = "one"
+	static host: BuildContext? = nil
+	-- What the root built, its ticks, and the keys and presses it had.
+	static builds: integer = 0
+	static ticks: integer = 0
+	static keys: string = ""
+	static pressed: integer = 0
+	static dropped: string = ""
+
+	static fn reset() -> nil
+		Kept.page = ""
+		Kept.depth = 0
+		Kept.word = "one"
+		Kept.builds = 0
+		Kept.ticks = 0
+		Kept.keys = ""
+		Kept.pressed = 0
+		Kept.dropped = ""
+	end
+
+	static fn go(page: string, depth: integer) -> nil
+		Kept.page = page
+		Kept.depth = depth
+		Kept.host!.markNeedsBuild()
+	end
+end
+
+class Clock extends View
+	fn ticks() -> boolean
+		return true
+	end
+	fn tick(el: Element, dt: float) -> nil
+		Kept.ticks += 1
+	end
+	fn unmounted(el: Element) -> nil
+		Kept.dropped = Kept.dropped .. "root "
+	end
+	fn layout(el: Element, constraints: Constraints) -> Size
+		return Size(10.0, 1.0)
+	end
+end
+
+class Long extends View
+	word: string
+	fn init(word: string)
+		self.super(nil)
+		self.word = word
+	end
+	fn body(context: BuildContext) -> View
+		Kept.builds += 1
+		local word = self.word
+		return Focus(global: true, tabStop: false, onKeyDown: fn(e: KeyEvent) -> boolean
+			Kept.keys = Kept.keys .. e.key
+			return false
+		end, child: VStack(alignment: StackAlignment.Fill) do
+			Clock()
+			TextField(placeholder: "Search")
+			Text("Said " .. word)
+			ScrollView(child: VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
+				for i = 1, 60 do
+					Pressable.row(Text("Row " .. tostring(i)).padding(6.0), onTap: fn()
+						Kept.pressed = i
+					end)
+				end
+			end).expanded()
+		end)
+	end
+end
+
+class Leaf extends View
+	name: string
+	fn init(name: string)
+		self.super(nil)
+		self.name = name
+	end
+	fn unmounted(el: Element) -> nil
+		Kept.dropped = Kept.dropped .. self.name .. " "
+	end
+	fn body(context: BuildContext) -> View
+		return VStack(alignment: StackAlignment.Fill) do
+			Text(self.name)
+			Button(label: "On " .. self.name)
+		end
+	end
+end
+
+class Stack extends View
+	fn body(context: BuildContext) -> View
+		Kept.host = context
+		local top: View? = nil
+		if Kept.page != "" then
+			top = Leaf(Kept.page)
+		end
+		return NavigationStack(
+			root: Long(Kept.word),
+			top: top,
+			page: Kept.page,
+			depth: Kept.depth,
+			onBack: fn()
+				Kept.go("", 0)
+			end,
+			key: "stack"
+		)
+	end
+end
+
+-- A stack whose root is a stack with a page on it.
+class Nested extends View
+	fn body(context: BuildContext) -> View
+		Kept.host = context
+		local top: View? = nil
+		if Kept.depth == 2 then
+			top = Leaf("Outer")
+		end
+		local inner: View? = nil
+		if Kept.depth > 0 then
+			inner = Leaf("Inner")
+		end
+		local back = fn()
+			Kept.go("", Kept.depth - 1)
+		end
+		return NavigationStack(
+			root: NavigationStack(root: Long("in"), top: inner, onBack: fn()
+				Kept.keys = "inner"
+			end, key: "inner"),
+			top: top,
+			onBack: back,
+			key: "outer"
+		)
+	end
+end
+
+local rowAt = fn(t: Tester, name: string) -> float
+	return t.find(name, AccessRole.Text).frame.y
+end
+
+-- A stack scrolled down its list, and gone on from.
+local scrolled = fn() -> Tester
+	local t = Tester(Stack(), width: 300, height: 240)
+	t.scroll("Row 3", 4.0)
+	t.settle()
+	return t
+end
+
+describe "A page under another in a stack" do
+	before do
+		Kept.reset()
+	end
+
+	after do
+		Touch.setOn(false)
+	end
+
+	test "is found as it was left: its place in the list, and what was typed" do
+		local t = scrolled()
+		t.tap("Search", AccessRole.TextField)
+		t.typeText("ab")
+		local y = rowAt(t, "Row 12")
+		Kept.go("One", 1)
+		t.settle()
+		expect(t.has("Row 12")).toBeFalse()
+		Kept.go("", 0)
+		t.pump()
+		expect(rowAt(t, "Row 12")).toBe(y)
+		t.settle()
+		expect(rowAt(t, "Row 12")).toBe(y)
+		expect(t.find(nil, AccessRole.TextField).semantics.value).toBe("ab")
+		expect(Kept.dropped).toBe("One ")
+		t.close()
+	end
+
+	test "is not built again for the way out or the way back, till it is there" do
+		local t = scrolled()
+		local built = Kept.builds
+		Kept.go("One", 1)
+		t.pump()
+		expect(Kept.builds).toBe(built)
+		t.settle()
+		Kept.go("", 0)
+		t.pump()
+		expect(Kept.builds).toBe(built)
+		t.pump(10)
+		expect(Kept.builds).toBe(built)
+		-- In place, it is given what the app says of it now.
+		t.settle()
+		expect(Kept.builds).toBe(built + 1)
+		t.close()
+	end
+
+	test "takes on what changed under the other page once that has been quiet, before it is seen" do
+		local t = scrolled()
+		Kept.go("One", 1)
+		t.settle()
+		local built = Kept.builds
+		for i = 1, 5 do
+			Kept.word = "word " .. tostring(i)
+			Kept.host!.markNeedsBuild()
+			t.wait(0.2)
+		end
+		expect(Kept.builds).toBe(built)
+		t.wait(1.5)
+		expect(Kept.builds).toBe(built + 1)
+		Kept.go("", 0)
+		t.pump()
+		expect(t.has("Said word 5")).toBeTrue()
+		t.close()
+	end
+
+	test "pressed on its way back, it answers as it is now" do
+		local t = scrolled()
+		Kept.go("One", 1)
+		t.settle()
+		Kept.word = "new"
+		Kept.go("", 0)
+		t.pump(12)
+		expect(t.has("Said one")).toBeTrue()
+		t.tap("Row 12", settles: false)
+		expect(Kept.pressed).toBe(12)
+		expect(t.has("Said new")).toBeTrue()
+		t.close()
+	end
+
+	test "is not ticked, reached with Tab, given keys, read or pressed" do
+		local t = scrolled()
+		t.tap("Search", AccessRole.TextField)
+		Kept.go("One", 1)
+		t.settle()
+		local ticks = Kept.ticks
+		t.pump(10)
+		expect(Kept.ticks).toBe(ticks)
+		expect(t.has(nil, AccessRole.TextField)).toBeFalse()
+		Kept.keys = ""
+		t.press("x")
+		expect(Kept.keys).toBe("")
+		for i = 1, 4 do
+			t.press("tab")
+			expect(t.focused() == nil or t.focused()!.semantics.label == "On One").toBeTrue()
+		end
+		t.tapAt(150.0, 200.0)
+		expect(Kept.pressed).toBe(0)
+		-- Back in front, all of it again.
+		Kept.go("", 0)
+		t.settle()
+		t.press("x")
+		expect(Kept.keys).toBe("x")
+		expect(Kept.ticks > ticks).toBeTrue()
+		t.close()
+	end
+
+	test "costs nothing for being there: no layout, no build, the frames at rest" do
+		local t = scrolled()
+		Kept.go("One", 1)
+		t.settle()
+		t.wait(2.0)
+		local built = t.frame.owner.generation
+		LayoutStats.reset()
+		t.wait(2.0)
+		expect(LayoutStats.ran).toBe(0)
+		expect(t.frame.owner.generation).toBe(built)
+		t.close()
+	end
+
+	test "only the one right under and the first are kept" do
+		local t = scrolled()
+		Kept.go("One", 1)
+		t.settle()
+		Kept.go("Two", 2)
+		t.settle()
+		expect(Kept.dropped).toBe("")
+		Kept.go("Three", 3)
+		t.settle()
+		expect(Kept.dropped).toBe("One ")
+		-- The first, as it was left; the rest have gone.
+		Kept.go("", 0)
+		t.pump()
+		expect(t.has("Row 12")).toBeTrue()
+		t.settle()
+		expect(Kept.dropped).toBe("One Two Three ")
+		t.close()
+	end
+
+	test "right under, its list is shown from the picture kept of it; further down that is let go of" do
+		local t = scrolled()
+		Kept.go("One", 1)
+		t.settle()
+		LazyView.reset()
+		Kept.go("", 0)
+		t.pump(2)
+		expect(LazyView.reused > 0).toBeTrue()
+		expect(LazyView.drawn).toBe(0)
+		t.settle()
+		Kept.go("One", 1)
+		t.settle()
+		Kept.go("Two", 2)
+		t.settle()
+		LazyView.reset()
+		Kept.go("", 0)
+		t.pump(2)
+		expect(LazyView.drawn).toBe(1)
+		t.close()
+	end
+
+	test "a stack in a page under another is not the one a finger takes back" do
+		Touch.setOn(true)
+		local t = Tester(Nested(), width: 300, height: 240)
+		t.useFinger()
+		Kept.go("Inner", 1)
+		t.settle()
+		Kept.go("Outer", 2)
+		t.settle()
+		expect(t.has("Outer")).toBeTrue()
+		t.dragAt(4.0, 150.0, 200.0, 0.0, steps: 12)
+		t.settle()
+		expect(Kept.keys).toBe("")
+		expect(Kept.dropped).toBe("Outer ")
+		expect(t.has("Inner")).toBeTrue()
+		t.useMouse()
+		t.close()
+	end
+
+	test "in a window made another size meanwhile, comes back laid out for it" do
+		local t = scrolled()
+		Kept.go("One", 1)
+		t.settle()
+		t.turn()
+		Kept.go("", 0)
+		t.settle()
+		expect(t.find(nil, AccessRole.TextField).frame.width > 200.0).toBeTrue()
+		expect(t.has("Row 12")).toBeTrue()
+		t.close()
+	end
+
+	test "drawn in anew with the whole app, it is so as it comes back" do
+		local t = scrolled()
+		Kept.go("One", 1)
+		t.settle()
+		local built = Kept.builds
+		Element.remakes += 1
+		Kept.go("", 0)
+		t.pump()
+		expect(Kept.builds).toBe(built + 1)
+		t.close()
+	end
+
+	test "a finger drawing it back finds it as it was left" do
+		Touch.setOn(true)
+		local t = scrolled()
+		t.useFinger()
+		local y = rowAt(t, "Row 12")
+		Kept.go("One", 1)
+		t.settle()
+		local built = Kept.builds
+		Headless.moveMouse(4.0, 150.0)
+		t.pump()
+		Headless.pressMouse(1)
+		t.pump(2)
+		Headless.moveMouse(60.0, 150.0)
+		t.pump(2)
+		expect(rowAt(t, "Row 12")).toBe(y)
+		expect(Kept.builds).toBe(built)
+		Headless.releaseMouse(1)
+		t.settle()
+		t.useMouse()
+		t.close()
+	end
+end
