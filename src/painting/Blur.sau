@@ -101,6 +101,7 @@ export class Blur
 			"uniform float radius;",
 			"uniform float fading;",
 			"uniform float saturation;",
+			"uniform float ceiling;",
 			"#ifdef PIXEL",
 			"vec4 effect(vec4 colour, sampler2D image, vec2 uv, vec2 pixel) {",
 			"    vec2 p = pixel * scale;",
@@ -112,6 +113,7 @@ export class Blur
 			"    vec3 c = t.a > 0.0 ? t.rgb / t.a : vec3(0.0);",
 			"    float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));",
 			"    c = clamp(mix(vec3(grey), c, saturation), 0.0, 1.0);",
+			"    c *= min(grey, ceiling + (grey - ceiling) * 0.1) / max(grey, 0.001);",
 			"    float a = t.a * cover * left * colour.a;",
 			"    return vec4(c * a, a);",
 			"}",
@@ -133,6 +135,7 @@ export class Blur
 			"uniform vec2 scale;",
 			"uniform float radius;",
 			"uniform float saturation;",
+			"uniform float ceiling;",
 			"uniform vec2 band;",
 			"uniform float knee;",
 			"uniform vec3 taken;",
@@ -150,6 +153,7 @@ export class Blur
 			"    vec3 c = t.a > 0.0 ? t.rgb / t.a : vec3(0.0);",
 			"    float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));",
 			"    c = clamp(mix(vec3(grey), c, saturation), 0.0, 1.0);",
+			"    c *= min(grey, ceiling + (grey - ceiling) * 0.1) / max(grey, 0.001);",
 			"    float a = t.a * cover * laid * colour.a;",
 			"    return vec4(c * a, a);",
 			"}",
@@ -186,7 +190,8 @@ export class Blur
 		ends: float,
 		ramp: table<table<float>>,
 		strength: float,
-		share: float
+		share: float,
+		ceiling: float = 1.0
 	) -> boolean
 		if keep == "" or #ramp < 2 or starts == ends or not Blur.ready() then
 			return false
@@ -218,6 +223,7 @@ export class Blur
 		shader!.send("scale", w / (wide as float), h / (high as float))
 		shader!.send("radius", Math.min(corner, Math.min(w, h) / 2.0))
 		shader!.send("saturation", saturation)
+		shader!.send("ceiling", ceiling)
 		shader!.send("band", starts - y, 1.0 / (ends - starts))
 		shader!.send("knee", knee)
 		shader!.send("taken", first[2] * strength, middle * strength, last[2] * strength)
@@ -257,8 +263,10 @@ export class Blur
 	-- much of the blur over what was there, and `fade` melts it away over
 	-- that much of the rectangle's bottom. `saturation` above 1 makes the
 	-- blur's colours stronger than what it blurs (frosted glass does), 0
-	-- makes it grey. False where nothing was done:
-	-- there is no shader here.
+	-- makes it grey. What is brighter than `ceiling` (0 to 1) is shown
+	-- hardly brighter than that, in its own colour: under light text, a
+	-- white page is grey glass; at 1 nothing is changed. False where
+	-- nothing was done: there is no shader here.
 	--
 	-- `keep` names images of this blur's own, kept from one frame to the
 	-- next (a panel's, say); with `again` false, what is under the
@@ -275,7 +283,8 @@ export class Blur
 		fade: float = 0.0,
 		keep: string = "",
 		again: boolean = true,
-		saturation: float = 1.0
+		saturation: float = 1.0,
+		ceiling: float = 1.0
 	) -> boolean
 		if not Blur.ready() then
 			return false
@@ -294,7 +303,7 @@ export class Blur
 		Graphics.setOpacity(1.0)
 		Blur.pushed = false
 		try
-			Blur.work(x, y, w, h, radius, corner, opacity * faded, fade, target, keep, again, saturation)
+			Blur.work(x, y, w, h, radius, corner, opacity * faded, fade, target, keep, again, saturation, ceiling)
 			Graphics.setOpacity(faded)
 		catch e: Error
 			Graphics.setOpacity(faded)
@@ -331,7 +340,8 @@ export class Blur
 		target: Canvas?,
 		keep: string,
 		again: boolean,
-		saturation: float
+		saturation: float,
+		ceiling: float
 	) -> nil
 		local wide: integer, high: integer, levels: integer, spread: float = Blur.sizes(w, h, radius)
 		if levels == 0 then
@@ -348,7 +358,7 @@ export class Blur
 			Blur.shownAgain = Blur.shownAgain + 1
 		end
 
-		Blur.pasteOver(images[1], paste, x, y, w, h, wide, high, corner, opacity, fade, saturation)
+		Blur.pasteOver(images[1], paste, x, y, w, h, wide, high, corner, opacity, fade, saturation, ceiling)
 	end
 
 	-- For a blur of `radius` over `w` by `h` in the current coordinates:
@@ -437,7 +447,8 @@ export class Blur
 		corner: float,
 		opacity: float,
 		fade: float,
-		saturation: float
+		saturation: float,
+		ceiling: float
 	) -> nil
 		local fading: float = 1000000.0
 		if fade > 0.0 then
@@ -448,6 +459,7 @@ export class Blur
 		paste.send("radius", Math.min(corner, Math.min(w, h) / 2.0))
 		paste.send("fading", fading)
 		paste.send("saturation", saturation)
+		paste.send("ceiling", ceiling)
 		Blur.over(image, paste, x, y, w, h, wide, high, opacity)
 	end
 

@@ -85,7 +85,7 @@ export class Backdrop extends SingleChildView
 	fn paint(el: Element, x: float, y: float) -> nil
 		local w: float = el.size.width
 		local h: float = el.size.height
-		local area: BackdropArea = BackdropArea(x, y, w, h, self.blur, self.radius, self.fade, self.saturation)
+		local area: BackdropArea = BackdropArea(x, y, w, h, self.blur, self.radius, self.fade, self.saturation, Backdrop.ceiling(self.tint))
 		local recording: table<BackdropArea>? = GlassPanes.recording
 
 		if Backdrop.reduced then
@@ -147,6 +147,18 @@ export class Backdrop extends SingleChildView
 		Behind.tint = tintWas
 		Behind.share = shareWas
 		Behind.pane = paneWas
+	end
+
+	-- How bright what is behind a panel tinted `tint` may show through it:
+	-- as it is, but for a dark panel, whose text is light. Over a white
+	-- page its text stood on pale grey and could hardly be read; what is
+	-- brighter than half is taken down to about that, and a dark or a
+	-- colourful background shows as it is.
+	static fn ceiling(tint: Color?) -> float
+		if tint != nil and Colors.luminance(tint!) < 0.18 then
+			return 0.5
+		end
+		return 1.0
 	end
 
 	-- How strong a shadow text has on glass whose tint covers `cover` of

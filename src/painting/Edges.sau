@@ -143,7 +143,7 @@ export class Behind
 		local share: float = Behind.share
 		local laid: boolean = Blur.layBack(
 			pane.keep, area.x, area.y, area.w, area.h, area.blur, area.radius, area.saturation,
-			starts, ends, ramp, strength, share
+			starts, ends, ramp, strength, share, area.ceiling
 		)
 
 		-- With no blur to lay (the processor draws), the tint alone, which

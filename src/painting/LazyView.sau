@@ -356,7 +356,7 @@ export class LazyView extends SingleChildView
 			end
 		end
 		for area: BackdropArea in found do
-			local placed: BackdropArea = BackdropArea(area.x - x, area.y - y, area.w, area.h, area.blur, area.radius, area.fade, area.saturation)
+			local placed: BackdropArea = BackdropArea(area.x - x, area.y - y, area.w, area.h, area.blur, area.radius, area.fade, area.saturation, area.ceiling)
 			-- The same pane as before keeps its blur; one met twice (in the
 			-- band and kept beside it) is kept once.
 			local memo: table = {}
@@ -387,7 +387,7 @@ export class LazyView extends SingleChildView
 		end
 		for pane: KeptPane in panes! do
 			local a: BackdropArea = pane.area
-			local area: BackdropArea = BackdropArea(x + a.x, y + a.y, a.w, a.h, a.blur, a.radius, a.fade, a.saturation)
+			local area: BackdropArea = BackdropArea(x + a.x, y + a.y, a.w, a.h, a.blur, a.radius, a.fade, a.saturation, a.ceiling)
 			local recording: table<BackdropArea>? = GlassPanes.recording
 			if recording != nil then
 				Table.insert(recording!, area)

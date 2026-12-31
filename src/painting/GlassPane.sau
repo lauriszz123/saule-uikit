@@ -25,8 +25,20 @@ export class BackdropArea
 	radius: float
 	fade: float
 	saturation: float
+	-- How bright what is behind it may show (`Blur.draw`).
+	ceiling: float
 
-	fn init(x: float, y: float, w: float, h: float, blur: float, radius: float, fade: float = 0.0, saturation: float = 1.0)
+	fn init(
+		x: float,
+		y: float,
+		w: float,
+		h: float,
+		blur: float,
+		radius: float,
+		fade: float = 0.0,
+		saturation: float = 1.0,
+		ceiling: float = 1.0
+	)
 		self.x = x
 		self.y = y
 		self.w = w
@@ -35,6 +47,7 @@ export class BackdropArea
 		self.radius = radius
 		self.fade = fade
 		self.saturation = saturation
+		self.ceiling = ceiling
 	end
 
 	-- Blur what is under it now. Drawn scaled by `scale` about (`aboutX`,
@@ -63,7 +76,8 @@ export class BackdropArea
 			self.fade * scale,
 			keep,
 			again,
-			self.saturation
+			self.saturation,
+			self.ceiling
 		)
 	end
 end

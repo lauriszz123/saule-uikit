@@ -1,0 +1,45 @@
+from init import *
+
+-- Glass with light text on it, over a white page, a blue sky and a dark
+-- page: what is behind is taken down only where it is bright.
+local fn over(ground: Color, tint: Color) -> (Tester, integer)
+	local t = Tester(
+		ZStack(children: {
+			Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Spacer().background(ground)),
+			Positioned(left: 20.0, top: 20.0, width: 200.0, height: 120.0, child: Backdrop(child: Text("Downloads"), tint: tint, radius: 14.0)),
+		}),
+		width: 240,
+		height: 160
+	)
+	return t, t.pixel(120.0, 100.0)
+end
+
+local fn light(pixel: integer) -> float
+	local r, g, b = Tester.rgb(pixel)
+	return Colors.luminance(Color.rgb(r, g, b))
+end
+
+describe "Glass over something bright" do
+	test "stays dark enough for light text, and shows the rest as it is" do
+		local dark = Color(0.15, 0.16, 0.19, 0.55)
+		local t, white = over(Color(1.0, 1.0, 1.0), dark)
+		-- Nothing but a graphics chip blurs: run with SHINE_HEADLESS_GPU=1.
+		if not Blur.ready() then
+			t.close()
+			return
+		end
+		t.pump(2)
+		t.close()
+		local t2, sky = over(Color(0.2, 0.45, 0.75), dark)
+		t2.close()
+		local t3, night = over(Color(0.1, 0.1, 0.12), dark)
+		t3.close()
+		local t4, paper = over(Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 0.55))
+		t4.close()
+		expect(1.05 / (light(white) + 0.05) > 4.5).toBeTrue()
+		-- The sky and the dark page, as the tint alone makes them.
+		local r, g, b = Tester.rgb(sky)
+		expect(Math.abs(b - Math.floor((0.19 * 0.55 + 0.75 * 0.45) * 255.0)) <= 4).toBeTrue()
+		expect(light(paper) > 0.95).toBeTrue()
+	end
+end
