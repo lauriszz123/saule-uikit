@@ -579,15 +579,22 @@ export class MovingRows extends View
 		local rows: table<RowPlace> = {}
 		local stayed: integer = 0
 		local at: integer = 0
+		-- Of several under one key, each is a row of its own, by which of
+		-- them it is. Called the same, they took each other's places each
+		-- time the list was built, and never came to rest.
+		local alike: table<string, integer> = {}
 		for child in self.children do
 			at += 1
 			local id = child.key ?? "at " .. tostring(at)
+			local which: integer = (alike[id] ?? 0) + 1
+			alike[id] = which
+			if which > 1 then
+				id = id .. "\t" .. tostring(which)
+			end
 			local row: RowPlace? = known[id]
 			if row == nil then
 				row = RowPlace(id, child)
 			else
-				-- Of two under one key, the second is a row of its own.
-				Table.removeKey(known, id)
 				row!.kept = KeptView.of(row!.kept, child, own)
 				row!.leaving = false
 				stayed += 1

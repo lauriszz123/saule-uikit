@@ -327,6 +327,26 @@ describe "MovingRows" do
 		t.close()
 	end
 
+	test "two rows under one key keep their own places, built again and again" do
+		Place.rows = {"a", "b", "c", "b"}
+		local t = Tester(Listed(), width: 200, height: 300)
+		local a = y(t, "a")
+		local c = y(t, "c")
+		for _ = 1, 3 do
+			Place.again()
+			t.pump(3)
+			expect(#t.findAll("b")).toBe(2)
+			expect(y(t, "c")).toBe(c)
+			expect(y(t, "Foot")).toBe(a + 24.0 * 3.0 + 20.0)
+		end
+		Place.rows = {"a", "b", "c"}
+		Place.again()
+		t.settle()
+		expect(#t.findAll("b")).toBe(1)
+		expect(y(t, "b")).toBe(a + 24.0)
+		t.close()
+	end
+
 	test "with Reduce motion the rows are in place, and what goes fades" do
 		MotionPrefs.reduced = true
 		Place.rows = {"a", "b", "c"}
