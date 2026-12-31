@@ -576,6 +576,29 @@ export class TextEngine
 		self.commit(String.sub(current, 1, start) .. String.sub(current, caret + 1), start)
 	end
 
+	-- Everything between the caret and `index` deleted, or what is
+	-- selected, where something is: Command and Backspace, to the start of
+	-- the line.
+	fn deleteTo(index: integer) -> nil
+		if self.hasSelection() then
+			self.deleteSelection()
+
+			return
+		end
+
+		local caret: integer = self.caret()
+		local first: integer = Math.min(caret, index)
+		local last: integer = Math.max(caret, index)
+
+		if first == last then
+			return
+		end
+
+		local current: string = self.text()
+
+		self.commit(String.sub(current, 1, first) .. String.sub(current, last + 1), first)
+	end
+
 	fn deleteWordForward() -> nil
 		if self.hasSelection() then
 			self.deleteSelection()

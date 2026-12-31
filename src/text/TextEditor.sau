@@ -565,6 +565,29 @@ export class TextEditor extends View
 			end
 		end
 
+		-- With Command, to the ends of the line, as on a Mac.
+		if event.meta and not event.ctrl and (key == "left" or key == "right" or key == "backspace" or key == "delete") then
+			local map: LineMap = LineMap(editor.text(), style, width, self.softWrap)
+			local line: integer = map.lineAt(editor.caret())
+			local first: integer = map.startOf(line) - 1
+			local last: integer = map.endOf(line) - 1
+
+			if key == "left" then
+				editor.placeCaret(first, event.shift)
+			elseif key == "right" then
+				editor.placeCaret(last, event.shift)
+			elseif key == "delete" then
+				editor.deleteTo(last)
+			elseif editor.caret() == first and not editor.hasSelection() then
+				-- Nothing before it on the line: joined to the one above.
+				editor.backspace()
+			else
+				editor.deleteTo(first)
+			end
+
+			return true
+		end
+
 		-- `command()`, not `ctrl`: on macOS the shortcut modifier is Command,
 		-- and the engine reports that separately from Control.
 		if event.command() then
@@ -596,7 +619,12 @@ export class TextEditor extends View
 				editor.redo()
 
 				return true
-			elseif key == "left" then
+			end
+		end
+
+		-- By a word with Option, as on a Mac, or with Control.
+		if event.ctrl or event.alt then
+			if key == "left" then
 				editor.moveWord(-1, event.shift)
 
 				return true
@@ -613,7 +641,9 @@ export class TextEditor extends View
 
 				return true
 			end
+		end
 
+		if event.command() then
 			return false
 		end
 

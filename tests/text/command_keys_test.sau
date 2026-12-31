@@ -1,0 +1,77 @@
+from init import *
+
+-- A Mac's editing keys: Command to the ends of the line, Option by words.
+class Written extends View
+	static said: string = ""
+	static long: boolean = false
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		if Written.long then
+			return TextEditor(autofocus: true, onChanged: fn(text: string)
+				Written.said = text
+			end).frame(width: 280.0, height: 160.0)
+		end
+		return TextField(placeholder: "Name", autofocus: true, onChanged: fn(text: string)
+			Written.said = text
+		end).padding(10.0)
+	end
+end
+
+describe("Command and Option in what is typed", fn()
+	-- What is there once `text` is typed and `keys` are pressed.
+	local typed = fn(long: boolean, text: string, keys: table<string>) -> string
+		Written.long = long
+		Written.said = ""
+		local t: Tester = Tester(Written(), 300, 180)
+		t.settle()
+		for i, line in String.split(text, "\n") do
+			if i > 1 then
+				t.press("return")
+			end
+			t.typeText(line)
+		end
+		for key in keys do
+			t.press(key)
+		end
+		t.typeText("X")
+		t.close()
+		return Written.said
+	end
+
+	for long in {false, true} do
+		local where: string = "a field"
+		if long then
+			where = "an editor"
+		end
+
+		test(where .. " goes to the ends of the line with Command", fn()
+			expect(typed(long, "one two three", {"cmd+left"})).toBe("Xone two three")
+			expect(typed(long, "one two three", {"cmd+left", "cmd+right"})).toBe("one two threeX")
+			expect(typed(long, "one two three", {"cmd+shift+left"})).toBe("X")
+		end)
+
+		test(where .. " deletes to them", fn()
+			expect(typed(long, "one two three", {"alt+left", "cmd+backspace"})).toBe("Xthree")
+			expect(typed(long, "one two three", {"alt+left", "cmd+delete"})).toBe("one two X")
+		end)
+
+		test(where .. " goes and deletes by words with Option and Control", fn()
+			for held in {"alt", "ctrl"} do
+				expect(typed(long, "one two three", {held .. "+left"})).toBe("one two Xthree")
+				expect(typed(long, "one two three", {held .. "+backspace"})).toBe("one two X")
+				expect(typed(long, "one two three", {"home", held .. "+delete"})).toBe("X two three")
+				expect(typed(long, "one two three", {"home", held .. "+shift+right"})).toBe("X two three")
+			end
+		end)
+	end
+
+	test("an editor keeps to the line the caret is on", fn()
+		expect(typed(true, "one two\nthree four", {"cmd+left"})).toBe("one two\nXthree four")
+		expect(typed(true, "one two\nthree four", {"cmd+backspace"})).toBe("one two\nX")
+		expect(typed(true, "one two\nthree four", {"cmd+left", "cmd+backspace"})).toBe("one twoXthree four")
+	end)
+end)
