@@ -134,6 +134,10 @@ export fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 				KeyEvent(KeyEventKind.Down, key, "", shift, ctrl, alt, CommandKey.held)
 			)
 
+			if not handled and key == "w" and CommandKey.held and AppLoop.commandCloses and not (shift or ctrl or alt) then
+				AppLoop.closeRequested()
+			end
+
 			-- Tab moves to the next control and Shift+Tab back; an arrow
 			-- nothing took (a list, a field, a slider) does the same, so
 			-- the arrows walk a sidebar or a column of controls. Either

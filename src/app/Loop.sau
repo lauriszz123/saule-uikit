@@ -51,6 +51,12 @@ export class AppLoop
 	-- itself once it has its answer). Set with `App.onCloseRequest`.
 	static closing: (fn() -> boolean)? = nil
 
+	-- Whether Command+W closes the window, as its close button does
+	-- (`closing` is asked), where nothing in the app took it: an app with
+	-- tabs closes one with it. Off unless the app says so: a desktop, or an
+	-- installer at work, is not closed by a key.
+	static commandCloses: boolean = false
+
 	-- How long a program nobody is touching waits between turns of its
 	-- loop, in seconds, and how many frames of nothing it takes to count as
 	-- that. Input ends the wait at once, so this is not how late a click is

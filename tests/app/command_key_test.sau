@@ -43,3 +43,40 @@ describe "Command among a frame's keys" do
 		expect(seen({down("c"), up("lgui"), down("d")})).toBe("cmd+c d")
 	end
 end
+
+-- Whether `keys`, pressed with Command held, close the window of an app
+-- that `takes` them or not.
+fn closes(keys: string, takes: boolean) -> boolean
+	local asked: boolean = false
+	local closing = AppLoop.closing
+	-- Asked, and kept open: the tests' own loop goes on.
+	AppLoop.closing = fn() -> boolean
+		asked = true
+		return false
+	end
+	local root: View = KeyboardListener(onKeyDown: fn(e: KeyEvent) -> boolean
+		return takes
+	end, child: Text("keys"))
+	local t: Tester = Tester(root, width: 200, height: 100)
+	dispatchEvents(t.frame.focus, t.frame.rootElement, {down("lgui"), down(keys), up(keys), up("lgui")})
+	t.close()
+	AppLoop.closing = closing
+	return asked
+end
+
+describe "Command+W" do
+	after do
+		AppLoop.commandCloses = false
+	end
+
+	test "closes the window where the app says so and has no use for it" do
+		AppLoop.commandCloses = true
+		expect(closes("w", false)).toBeTrue()
+		expect(closes("w", true)).toBeFalse()
+		expect(closes("e", false)).toBeFalse()
+	end
+
+	test "closes nothing where the app has not said so" do
+		expect(closes("w", false)).toBeFalse()
+	end
+end
