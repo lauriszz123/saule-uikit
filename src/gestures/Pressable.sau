@@ -1,13 +1,16 @@
--- Something to tap that answers the finger as Apple's do: held, it sinks
--- a little (smaller, and dimmed where `radius` says its shape), and let
--- go it springs back up, a touch past its size and home again. A
--- `GestureArea` with the same callbacks, which it is built on. The
--- window manager's home screen, Dock and Control Centre are made of
--- these, and an app's tiles and cards can be: on a tablet everything a
--- finger presses should answer it the same way.
+-- Something to tap that answers as Apple's do. A `GestureArea` with the same
+-- callbacks, which it is built on, so that a tile, an icon or a row made of
+-- one answers by being named this instead:
 --
---   Pressable(icon, onTap: open)
---   Pressable(module, onTap: toggle, shrink: 0.94, radius: 20.0)
+--   Pressable(icon, onTap: open)          -- sinks, and springs back
+--   Pressable.row(line, onTap: open)      -- lights up, and keeps its size
+--
+-- Small things sink: held, they are drawn a little smaller (and dimmed where
+-- `radius` says their shape), and let go they spring back up, a touch past
+-- their size and home again. Wide ones, a list's rows, would look as though
+-- the page moved: they light up, from side to side, and under a pointer
+-- faintly before that. The shortest tap is seen, and a finger's in a page
+-- that scrolls (`GestureArea.onPressing`).
 
 from shine import Graphics
 from core.Geometry import *
@@ -39,13 +42,20 @@ export class Pressable extends View
 	onDragTo: PointAction?
 	onHover: ValueChanged<boolean>?
 	onSecondaryTap: Action?
+	onSecondaryTapAt: PointAction?
+	onDoubleTapAt: PointAction?
+	-- Off, it takes no press and shows none (`GestureArea.enabled`).
+	enabled: boolean
+	-- It lights up rather than sinks (`Pressable.row`).
+	lights: boolean = false
 	-- Held still this long (`holdFor` seconds): instead of a tap, as a
 	-- press and hold on an iPad opens more.
 	onHold: Action?
 	holdFor: float
-	-- How small it gets held, and the corners of the shade over it (nil:
-	-- no shade, only smaller).
-	shrink: float
+	-- How small it gets held (nil: by its size, `Presses.sunk`), and the
+	-- corners of the shade over it (nil: no shade, only smaller), or of a
+	-- row's light.
+	shrink: float?
 	radius: float?
 	-- How much further it sinks, as a share of its size, while held toward
 	-- its hold: slowly, over `holdFor`, as an iPad's Control Centre module
@@ -68,10 +78,13 @@ export class Pressable extends View
 		onSecondaryTap: Action? = nil,
 		onHold: Action? = nil,
 		holdFor: float = 0.45,
-		shrink: float = 0.94,
+		shrink: float? = nil,
 		radius: float? = nil,
 		holdSink: float = 0.0,
 		onHolding: ValueChanged<float>? = nil,
+		onSecondaryTapAt: PointAction? = nil,
+		onDoubleTapAt: PointAction? = nil,
+		enabled: boolean = true,
 		key: string? = nil
 	)
 		self.super(key)
@@ -85,20 +98,66 @@ export class Pressable extends View
 		self.onDragTo = onDragTo
 		self.onHover = onHover
 		self.onSecondaryTap = onSecondaryTap
+		self.onSecondaryTapAt = onSecondaryTapAt
+		self.onDoubleTapAt = onDoubleTapAt
+		self.enabled = enabled
 		self.onHold = onHold
 		self.holdFor = holdFor
 		self.shrink = shrink
 		self.radius = radius
 	end
 
+	-- A row of a list, or anything else as wide as what it is in: it lights
+	-- up, `radius` its corners, over whatever ground it has of its own.
+	static fn row(
+		child: View,
+		onTap: Action? = nil,
+		radius: float = 0.0,
+		onTapDown: Action? = nil,
+		onTapAt: PointAction? = nil,
+		onHover: ValueChanged<boolean>? = nil,
+		onSecondaryTap: Action? = nil,
+		onSecondaryTapAt: PointAction? = nil,
+		onDoubleTapAt: PointAction? = nil,
+		enabled: boolean = true,
+		key: string? = nil
+	) -> Pressable
+		local made: Pressable = Pressable(
+			child,
+			onTap: onTap,
+			radius: radius,
+			onTapDown: onTapDown,
+			onTapAt: onTapAt,
+			onHover: onHover,
+			onSecondaryTap: onSecondaryTap,
+			onSecondaryTapAt: onSecondaryTapAt,
+			onDoubleTapAt: onDoubleTapAt,
+			enabled: enabled,
+			key: key
+		)
+		made.lights = true
+		return made
+	end
+
 	fn body(context: BuildContext) -> View
 		-- Whether the finger is down, kept on the element: the view is built
 		-- again under the finger, and what it shows springs from where it was.
 		local held = context.data().scratch
-		local down = self.onTapDown
-		local up = self.onTapUp
 		local tap = self.onTap
-		local face = PressFace(self.child, held, self.shrink, self.radius, hold: self.onHold, holdFor: self.holdFor, holdSink: self.holdSink, holding: self.onHolding, rests: true)
+		local over = self.onHover
+		local face: View = self.child
+		if self.lights then
+			face = PressLight(self.child, held, self.radius ?? 0.0)
+			over = fn(inside: boolean)
+				held.over = inside
+				PressFace.stir(held)
+				if self.onHover != nil then
+					self.onHover!(inside)
+				end
+			end
+		else
+			face = PressFace(self.child, held, self.shrink, self.radius, hold: self.onHold, holdFor: self.holdFor, holdSink: self.holdSink, holding: self.onHolding, rests: true)
+		end
 		return GestureArea(
 			child: face,
 			onTap: fn()
@@ -110,36 +169,40 @@ export class Pressable extends View
 					tap!()
 				end
 			end,
-			onTapDown: fn()
-				held.down = true
-				held.fired = false
-				held.heldFor = 0.0
-				if down != nil then
-					down!()
-				end
-			end,
-			onTapUp: fn()
-				held.down = false
-				if up != nil then
-					up!()
-				end
-			end,
+			onTapDown: self.onTapDown,
+			onTapUp: self.onTapUp,
 			onTapAt: self.onTapAt,
 			onDragTo: self.onDragTo,
-			onHover: self.onHover,
-			onSecondaryTap: self.onSecondaryTap
+			onHover: over,
+			onSecondaryTap: self.onSecondaryTap,
+			onSecondaryTapAt: self.onSecondaryTapAt,
+			onDoubleTapAt: self.onDoubleTapAt,
+			onPressing: fn(on: boolean)
+				-- A press's first, not one slid off and back: its hold
+				-- starts to be timed.
+				if on and held.press != PointerEvent.presses then
+					held.press = PointerEvent.presses
+					held.fired = false
+					held.heldFor = 0.0
+				end
+				held.down = on and not ((held.fired as boolean?) ?? false)
+				PressFace.stir(held)
+			end,
+			enabled: self.enabled
 		)
 	end
 end
 
 -- What a `Pressable` shows: its child, drawn smaller about its middle as
 -- far as it is pressed. Pressed goes in quickly and comes back on a
--- spring. A view that follows the finger itself (`HomeTile`, `DockApp`)
+-- spring; with motion reduced it keeps its size and dims. Drawn so, never
+-- built or laid out again for it. A view that follows the finger itself (`HomeTile`, `DockApp`)
 -- uses it alone, with its own field for held.
 export class PressFace extends View
 	child: View
 	held: table<string, any>
-	shrink: float
+	-- How small, or nil for what suits its size (`Presses.sunk`).
+	shrink: float?
 	radius: float?
 	-- Which of `held`'s fields says it is held.
 	flag: string
@@ -165,8 +228,8 @@ export class PressFace extends View
 	fn init(
 		child: View,
 		held: table<string, any>,
-		shrink: float,
-		radius: float?,
+		shrink: float? = nil,
+		radius: float? = nil,
 		flag: string = "down",
 		hold: Action? = nil,
 		holdFor: float = 0.45,
@@ -188,8 +251,37 @@ export class PressFace extends View
 		self.flag = flag
 	end
 
+	-- What a `GestureArea.onPressing` is given for a face that shows `held`:
+	-- it sets the flag, and wakes the face to look at it.
+	static fn follow(held: table<string, any>, flag: string = "down") -> ValueChanged<boolean>
+		return fn(on: boolean)
+			held[flag] = on
+			PressFace.stir(held)
+		end
+	end
+
+	-- What shows `held`, woken: a flag of it has changed. A finger resting
+	-- on something is lit by the clock, with no event to wake anything.
+	static fn stir(held: table<string, any>) -> nil
+		local face: Element? = held.face as Element?
+		if face != nil then
+			face!.wake()
+			face!.markNeedsPaint()
+		end
+	end
+
 	fn body(context: BuildContext) -> View
 		return self.child
+	end
+
+	fn mounting(el: Element) -> nil
+		self.held.face = el
+	end
+
+	fn unmounted(el: Element) -> nil
+		if (self.held.face as Element?) == el then
+			self.held.face = nil
+		end
 	end
 
 	fn ticks() -> boolean
@@ -197,6 +289,7 @@ export class PressFace extends View
 	end
 
 	fn tick(el: Element, dt: float) -> nil
+		self.held.face = el
 		local state = el.data.scratch
 		local at = (state.at as float?) ?? 0.0
 		local speed = (state.speed as float?) ?? 0.0
@@ -244,25 +337,27 @@ export class PressFace extends View
 			state.deep = deep
 			el.markNeedsPaint()
 		end
-		if MotionPrefs.reduced then
-			local next = 0.0
-			if down then
-				next = 1.0
+		-- At the pace the system asks for.
+		dt = dt / Math.max(MotionPrefs.pace, 0.01)
+		local reduced = MotionPrefs.reduced
+		if down or reduced then
+			local next = at
+			if down and not reduced then
+				next = at + (1.0 - at) * Math.min(dt * PressFace.sink, 1.0)
+				if next > 0.995 then
+					next = 1.0
+				end
+			elseif down then
+				next = Math.min(at + dt / Durations.press, 1.0)
+			else
+				next = Math.max(at - dt / Presses.leave, 0.0)
 			end
+			state.speed = 0.0
 			if next != at then
 				state.at = next
 				el.markNeedsPaint()
 			elseif self.rests and not down and deep == 0.0 then
 				el.rest()
-			end
-			return
-		end
-		if down then
-			local next = at + (1.0 - at) * Math.min(dt * PressFace.sink, 1.0)
-			if Math.abs(next - at) > 0.0005 then
-				state.at = next
-				state.speed = 0.0
-				el.markNeedsPaint()
 			end
 			return
 		end
@@ -273,11 +368,21 @@ export class PressFace extends View
 			return
 		end
 		-- Let go: a spring back to 0, which overshoots a little (it grows a
-		-- touch past its size) and settles.
-		local step = Math.min(dt, 1.0 / 30.0)
-		speed += (-PressFace.stiffness * at - PressFace.damping * speed) * step
-		at += speed * step
-		if Math.abs(at) < 0.002 and Math.abs(speed) < 0.02 then
+		-- touch past its size) and settles. In short steps however long the
+		-- frame is, so that a slow machine's is the same spring.
+		local left = MotionPrefs.frame(dt)
+		while left > 0.0 do
+			local step = Math.min(left, 1.0 / 120.0)
+			speed += (-PressFace.stiffness * at - PressFace.damping * speed) * step
+			at += speed * step
+			left -= step
+		end
+		-- Home once its edges are within a small part of a pixel of there:
+		-- the rest of the swing would be drawn for nobody to see.
+		local longest = Math.max(el.size.width, el.size.height)
+		local depth = longest * (1.0 - (self.shrink ?? Presses.sunk(el.size.width, el.size.height))) / 2.0
+		local near = Math.clamp(0.06 / Math.max(depth, 0.01), 0.005, 0.04)
+		if Math.abs(at) < near and Math.abs(speed) < near * 20.0 then
 			at = 0.0
 			speed = 0.0
 		end
@@ -295,7 +400,18 @@ export class PressFace extends View
 		end
 		local w = el.size.width
 		local h = el.size.height
-		local k = 1.0 - (1.0 - self.shrink) * at - self.holdSink * deep
+		if MotionPrefs.reduced then
+			-- In place of the movement, dimmed: the shade where it has one.
+			local was = Graphics.getOpacity()
+			if self.radius == nil then
+				Graphics.setOpacity(was * (1.0 - 0.35 * at))
+			end
+			el.paintChildren(x, y)
+			Graphics.setOpacity(was)
+			self.shade(at, x, y, w, h)
+			return
+		end
+		local k = 1.0 - (1.0 - (self.shrink ?? Presses.sunk(w, h))) * at - self.holdSink * deep
 		local cx = x + w / 2.0
 		local cy = y + h / 2.0
 		Graphics.push()
@@ -303,10 +419,287 @@ export class PressFace extends View
 		Graphics.scale(k, k)
 		Graphics.translate(-cx, -cy)
 		el.paintChildren(x, y)
+		self.shade(at, x, y, w, h)
+		Graphics.pop()
+	end
+
+	local fn shade(at: float, x: float, y: float, w: float, h: float) -> nil
 		if self.radius != nil and at > 0.0 then
 			Graphics.setColor(0.0, 0.0, 0.0, 0.22 * Math.clamp(at, 0.0, 1.0))
 			Graphics.rectangle("fill", x, y, w, h, self.radius!)
 		end
-		Graphics.pop()
 	end
+end
+
+-- What a row shows (`Pressable.row`): a light over all of it while it is
+-- pressed, and a fainter one under the pointer, in the text's colour. Over it
+-- rather than behind, so that a row with a ground of its own is lit too.
+export class PressLight extends SingleChildView
+	held: table<string, any>
+	radius: float
+
+	-- How strong the light is on what is pressed; more under a finger, which
+	-- covers most of it.
+	static fn strength() -> float
+		return Touch.pick(0.1, 0.14)
+	end
+
+	-- `ground` with that light on it, `press` (0 to 1) of the way in: for a
+	-- row that draws its own. Whatever the ground is, clear, a tint or an
+	-- accent, it is seen: moved toward the text, not only made lighter,
+	-- which a faint white cannot be.
+	static fn on(ground: Color, press: float) -> Color
+		local light = PressLight.strength() * press
+		if light <= 0.0 then
+			return ground
+		end
+		local a = light + ground.a * (1.0 - light)
+		local mixed = ground.withAlpha(1.0).lerp(Colors.text.withAlpha(1.0), light / a)
+		return mixed.withAlpha(a)
+	end
+
+	fn init(child: View, held: table<string, any>, radius: float = 0.0, key: string? = nil)
+		self.super(child, key)
+		self.held = held
+		self.radius = radius
+	end
+
+	fn mounting(el: Element) -> nil
+		self.held.face = el
+	end
+
+	fn unmounted(el: Element) -> nil
+		if (self.held.face as Element?) == el then
+			self.held.face = nil
+		end
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		self.held.face = el
+		local bag = el.data.scratch
+		local motions = {
+			motionOn(bag, "hover", self.held.over == true, Durations.hover),
+			pressMotion(bag, self.held.down == true)
+		}
+		if stepMotions(el, motions, dt) then
+			el.markNeedsPaint()
+		end
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		el.paintChildren(x, y)
+		local bag = el.data.scratch
+		local hover = motionIn(bag, "hover", Durations.hover).value
+		local press = motionIn(bag, "press", Durations.press).value
+		local light = Math.max(0.05 * hover, PressLight.strength() * press)
+		if light > 0.0 then
+			Colors.text.withAlpha(light).apply()
+			Graphics.rectangle("fill", x, y, el.size.width, el.size.height, self.radius, self.radius)
+		end
+	end
+end
+
+-- ----------------------------------------------------------------------------
+-- What the controls show a press with
+-- ----------------------------------------------------------------------------
+
+-- A ground whose colour, and outline, are asked for as it is drawn: one that
+-- fades under the pointer or a press is drawn again, and nothing in it is
+-- built or laid out for that. Whoever owns the fade says when
+-- (`Element.markNeedsPaint`). Otherwise a `Surface`.
+export class LitGround extends SingleChildView
+	shade: fn() -> Color
+	edge: (fn() -> Color?)?
+	edgeWidth: (fn() -> float)?
+	local face: Surface
+
+	fn init(
+		child: View,
+		shade: fn() -> Color,
+		radius: float = 0.0,
+		edge: (fn() -> Color?)? = nil,
+		edgeWidth: (fn() -> float)? = nil,
+		key: string? = nil
+	)
+		self.super(child, key)
+		self.shade = shade
+		self.edge = edge
+		self.edgeWidth = edgeWidth
+		local face: Surface = Surface(nil, radius)
+		claimed(face)
+		self.face = face
+	end
+
+	local fn dress() -> nil
+		local shade: fn() -> Color = self.shade
+		local fill: Color = shade()
+		self.face.color = nil
+		if fill.a > 0.0 then
+			self.face.color = fill
+		end
+		self.face.border = nil
+		if self.edge != nil then
+			local edge: fn() -> Color? = self.edge!
+			self.face.border = edge()
+		end
+		if self.edgeWidth != nil then
+			local wide: fn() -> float = self.edgeWidth!
+			self.face.borderWidth = wide()
+		end
+	end
+
+	fn occludes(el: Element) -> boolean
+		self.dress()
+		return self.face.occludes(el)
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		self.dress()
+		self.face.paint(el, x, y)
+	end
+end
+
+-- What the view being built shows has changed, and its tick is to see to it
+-- (`stepMotions`): woken, and drawn again, which is what has the next frame
+-- come at once. For a hover, a press or the keyboard's focus that is only
+-- drawn; what is built differently for it asks for that.
+export fn stirred(context: BuildContext) -> nil
+	local el: Element = context.element()
+	el.wake()
+	el.markNeedsPaint()
+end
+
+-- The colour of a press, under `name`: in as it lands (`Durations.press`),
+-- out more slowly (`Presses.leave`).
+export fn pressMotion(bag: table, on: boolean, name: string = "press") -> AnimationController
+	local motion = motionIn(bag, name, Durations.press)
+	motion.duration = Presses.leave
+	if on then
+		motion.duration = Durations.press
+	end
+	motion.animate(on)
+	return motion
+end
+
+-- Every one of `motions` a frame on: whether one moved, and whether one is
+-- still under way. `stepMotions` for a view that does something else with
+-- some of them, and rests (`Element.rest`) when it finds it can.
+export fn stepAll(motions: table<AnimationController>, dt: float) -> (boolean, boolean)
+	local moved = false
+	local running = false
+	for motion: AnimationController in motions do
+		if motion.step(dt) then
+			moved = true
+		end
+		if motion.isRunning() then
+			running = true
+		end
+	end
+	return moved, running
+end
+
+-- A value thrown to where it is told on the snappy spring
+-- (`Springs.snapStiffness`), from wherever it is and at the speed it has:
+-- told somewhere else on the way, it turns round. With motion reduced it goes
+-- straight there in the length of a cross-fade.
+export class Snap
+	at: float
+	goal: float
+	local speed: float
+	-- How near is there: a share of what is seen of it.
+	local close: float
+	-- How far it had to go when last told.
+	local span: float
+
+	fn init(value: float = 0.0, close: float = 0.004)
+		self.at = value
+		self.goal = value
+		self.speed = 0.0
+		self.close = close
+		self.span = 0.0
+	end
+
+	-- Safe to call every frame.
+	fn to(goal: float) -> nil
+		if goal != self.goal then
+			self.goal = goal
+			self.span = Math.abs(goal - self.at)
+		end
+	end
+
+	fn moving() -> boolean
+		return self.at != self.goal
+	end
+
+	-- A frame on; whether it moved.
+	fn step(dt: float) -> boolean
+		if self.at == self.goal then
+			return false
+		end
+		if MotionPrefs.reduced then
+			self.speed = 0.0
+			local far = self.span * dt / MotionPrefs.crossFade
+			if Math.abs(self.goal - self.at) <= far then
+				self.at = self.goal
+			elseif self.goal > self.at then
+				self.at += far
+			else
+				self.at -= far
+			end
+			return true
+		end
+		local left = MotionPrefs.frame(dt) / Math.max(MotionPrefs.pace, 0.01)
+		while left > 0.0 do
+			local step = Math.min(left, 1.0 / 120.0)
+			self.speed += (Springs.snapStiffness * (self.goal - self.at) - Springs.snapDamping * self.speed) * step
+			self.at += self.speed * step
+			left -= step
+		end
+		if Math.abs(self.goal - self.at) < self.close and Math.abs(self.speed) < self.close * 20.0 then
+			self.at = self.goal
+			self.speed = 0.0
+		end
+		return true
+	end
+end
+
+-- The `Snap` kept under `name`, sent to `goal`; made there the first time, so
+-- that what is on as it appears does not throw itself on.
+export fn snapIn(bag: table, name: string, goal: float, close: float = 0.004) -> Snap
+	local kept = bag[name] as Snap?
+	if kept != nil then
+		kept!.to(goal)
+		return kept!
+	end
+	local made: Snap = Snap(goal, close)
+	bag[name] = made
+	return made
+end
+
+export fn snapOn(bag: table, name: string, on: boolean) -> Snap
+	if on then
+		return snapIn(bag, name, 1.0)
+	end
+	return snapIn(bag, name, 0.0)
+end
+
+-- `stepMotions`, for a view that has a `Snap` as well.
+export fn stepSnaps(el: Element, snaps: table<Snap>, motions: table<AnimationController>, dt: float) -> boolean
+	local moved, running = stepAll(motions, dt)
+	for snap: Snap in snaps do
+		if snap.step(dt) then
+			moved = true
+		end
+		if snap.moving() then
+			running = true
+		end
+	end
+	if not moved and not running then
+		el.rest()
+	end
+	return moved
 end

@@ -3,6 +3,8 @@ from core.Geometry import *
 from framework.Framework import *
 from core.Input import *
 from core.Callbacks import *
+from core.Tokens import *
+from animation.Animation import MotionPrefs
 from framework.Diagnostics import *
 from painting.Paint import *
 
@@ -52,6 +54,22 @@ export class GestureArea extends SingleChildView
 	onTapDown: Action?
 	onTapUp: Action?
 	onHover: ValueChanged<boolean>?
+
+	-- `fn(pressed: boolean)` — whether it is to look pressed, which is not
+	-- quite whether it is pressed. The look comes with the press and
+	-- stays at least `GestureArea.shown`, so that the shortest tap is
+	-- seen; it goes while the pointer is off it, where letting go does
+	-- nothing. A
+	-- finger's in something that scrolls comes after `Presses.wait`, or as
+	-- a quicker tap lifts, and goes as the finger scrolls. What a press
+	-- *does* stays with the callbacks above; nothing should be done here.
+	onPressing: ValueChanged<boolean>?
+
+	-- Off, it takes no press, and what is behind it has it; one already
+	-- made taps nothing. For a control that cannot be used: it keeps its
+	-- place in the tree, so that the press that switched it off (Save,
+	-- pressed once) is still seen to the end.
+	enabled: boolean
 
 	-- Hovered by a finger too: what a finger drags over is lit, as a
 	-- menu's items are under a finger held down from its button. Else
@@ -113,9 +131,13 @@ export class GestureArea extends SingleChildView
 		onSecondaryTapAt: PointAction? = nil,
 		onZoom: (fn(float, float, float) -> boolean)? = nil,
 		onTripleTapAt: PointAction? = nil,
+		onPressing: ValueChanged<boolean>? = nil,
+		enabled: boolean = true,
 		key: string? = nil
 	)
 		self.super(child, key)
+		self.onPressing = onPressing
+		self.enabled = enabled
 		self.onZoom = onZoom
 		self.onTripleTapAt = onTripleTapAt
 
@@ -198,7 +220,201 @@ export class GestureArea extends SingleChildView
 	-- nests two of them — and the inner, hover-only one is hit first. Claiming
 	-- there would eat every click before the tap handler ever saw it.
 	local fn wantsPress() -> boolean
-		return self.onTap != nil or self.onTapDown != nil or self.onTapUp != nil or self.onTapAt != nil or self.onDoubleTapAt != nil or self.onTripleTapAt != nil or self.onDragTo != nil
+		if not self.enabled then
+			return false
+		end
+
+		return self.onTap != nil or self.onTapDown != nil or self.onTapUp != nil or self.onTapAt != nil or self.onDoubleTapAt != nil or self.onTripleTapAt != nil or self.onDragTo != nil or self.onPressing != nil
+	end
+
+	-- ------------------------------------------------------------------------
+	-- Looking pressed
+	-- ------------------------------------------------------------------------
+	--
+	-- Kept in the element's scratch: `look` (it looks pressed), `lookAt` and
+	-- `lookTicks` (since when, by the clock and in frames), `lookEnds` (let
+	-- go of, and shown until it has been seen), `lookDue` (when a waiting
+	-- finger's comes), `upDue` and `upTicks` (when a late `onTapUp` is told).
+
+	-- How long the pressed look is there at the least: until it is all the
+	-- way in (`Durations.press`). Half of all clicks are shorter than that,
+	-- and a touchpad's tap is a click of 0.05 s.
+	static fn shown() -> float
+		return MotionPrefs.time(Durations.press) + 0.01
+	end
+
+	-- Whether `onTapUp` only undoes what `onTapDown` showed. Beside an
+	-- `onTap`, which acts, it does: it is told late after a short press, so
+	-- that a view lit from the one to the other is seen lit. On its own, or
+	-- with a drag, it is the action, and is told as the button comes up.
+	local fn upIsLook() -> boolean
+		return self.onTapUp != nil and self.onTapDown != nil and self.onTap != nil and self.onDragTo == nil and self.onTapAt == nil
+	end
+
+	local fn lookOn(el: Element) -> nil
+		local scratch: table = el.data.scratch
+		scratch.lookDue = nil
+		scratch.lookEnds = false
+		if scratch.look == true or self.onPressing == nil then
+			return
+		end
+		scratch.look = true
+		scratch.lookAt = Timer.getTime()
+		scratch.lookTicks = 0
+		self.lookTold(el, true)
+	end
+
+	-- No longer pressed, at once: slid off, scrolled away, taken out.
+	local fn lookOff(el: Element) -> nil
+		local scratch: table = el.data.scratch
+		scratch.lookDue = nil
+		scratch.lookEnds = false
+		if scratch.look == true then
+			scratch.look = false
+			self.lookTold(el, false)
+		end
+	end
+
+	-- Let go of: no longer pressed once it has been seen to be.
+	local fn lookEnd(el: Element) -> nil
+		local scratch: table = el.data.scratch
+		if scratch.look != true then
+			return
+		end
+		local due: float = ((scratch.lookAt as float?) ?? 0.0) + GestureArea.shown()
+		if GestureArea.seen(due, (scratch.lookTicks as integer?) ?? 0) then
+			self.lookOff(el)
+			return
+		end
+		scratch.lookEnds = true
+		GestureArea.wakeAt(el, due)
+	end
+
+	-- The box drawn again, which is also what brings the next frame, in
+	-- which what shows the press starts to move.
+	local fn lookTold(el: Element, pressed: boolean) -> nil
+		el.wake()
+		el.markNeedsPaint()
+		local told: ValueChanged<boolean>? = self.onPressing
+		if told != nil then
+			told!(pressed)
+		end
+	end
+
+	-- `onTapUp`, told now or once `GestureArea.shown` has gone by since the press.
+	local fn tellUp(el: Element, late: boolean) -> nil
+		local up: Action? = self.onTapUp
+		local scratch: table = el.data.scratch
+		scratch.upDue = nil
+		if up == nil then
+			return
+		end
+		if late and self.upIsLook() then
+			local due: float = ((scratch.downAt as float?) ?? 0.0) + GestureArea.shown()
+			if not GestureArea.seen(due, (scratch.upTicks as integer?) ?? 0) then
+				scratch.upDue = due
+				GestureArea.wakeAt(el, due)
+				return
+			end
+		end
+		up()
+	end
+
+	-- Whether what was to be shown until `due` has been: by the clock, and
+	-- in two frames at least, where a slow machine's frame is longer than
+	-- the whole of it.
+	static fn seen(due: float, ticks: integer) -> boolean
+		return ticks >= 2 and Timer.getTime() >= due - 0.001
+	end
+
+	static local fn wakeAt(el: Element, due: float) -> nil
+		el.wake()
+		Repaint.requestMarkedAt(due)
+	end
+
+	-- A frame on, for what is above. True while there is more to come.
+	local fn tickLook(el: Element) -> boolean
+		local scratch: table = el.data.scratch
+		local due = scratch.lookDue as float?
+		if due != nil then
+			if el.data.pressed != true or TouchScroll.taken then
+				scratch.lookDue = nil
+			elseif Timer.getTime() >= due! - 0.001 then
+				self.lookOn(el)
+			end
+		elseif scratch.look == true then
+			local ticks: integer = ((scratch.lookTicks as integer?) ?? 0) + 1
+			scratch.lookTicks = ticks
+			if scratch.lookEnds == true then
+				if GestureArea.seen(((scratch.lookAt as float?) ?? 0.0) + GestureArea.shown(), ticks) then
+					self.lookOff(el)
+				end
+			elseif TouchScroll.taken or not PointerEvent.primaryHeld then
+				-- Scrolled away, or let go of where this did not hear it.
+				self.lookOff(el)
+			end
+		end
+		if el.data.pressed == true or scratch.upDue != nil then
+			scratch.upTicks = ((scratch.upTicks as integer?) ?? 0) + 1
+		end
+		local up = scratch.upDue as float?
+		if up != nil and GestureArea.seen(up!, (scratch.upTicks as integer?) ?? 0) then
+			self.tellUp(el, false)
+		end
+		return scratch.look == true or scratch.lookDue != nil or scratch.upDue != nil
+			or (el.data.pressed == true and ((scratch.upTicks as integer?) ?? 0) < 2)
+	end
+
+	-- What is still owed, told before nobody is there to tell it: hidden,
+	-- or taken out by what the tap did.
+	local fn settleLook(el: Element) -> nil
+		self.lookOff(el)
+		if el.data.scratch.upDue != nil then
+			self.tellUp(el, false)
+		end
+	end
+
+	fn unmounted(el: Element) -> nil
+		self.settleLook(el)
+	end
+
+	fn concealed(el: Element) -> nil
+		self.settleLook(el)
+	end
+
+	-- The look of a press, for one made with the keyboard: on what is
+	-- pressed inside `el` (a control with the keyboard), where that is one
+	-- thing. Not on a control inside it that takes the keyboard itself.
+	static fn flash(el: Element) -> nil
+		local found: table<Element> = {}
+		GestureArea.areasIn(el, found)
+		if #found == 1 then
+			local area: View = found[1]!.view
+			if area is GestureArea then
+				area.lookOn(found[1]!)
+				area.lookEnd(found[1]!)
+			end
+		end
+	end
+
+	static local fn areasIn(el: Element, found: table<Element>) -> nil
+		local view: View = el.view
+		if view is GestureArea then
+			if view.wantsPress() then
+				Table.insert(found, el)
+				return
+			end
+		end
+		local i: integer = 1
+		while i <= el.childCount() and #found < 2 do
+			local child: Element = el.childAt(i)!
+			local data: FocusData? = child.view.focusData()
+			local focused: boolean = child.owner != nil and child.owner!.focus().isFocused(child)
+			if data == nil or not data!.tabStop or focused then
+				GestureArea.areasIn(child, found)
+			end
+			i = i + 1
+		end
 	end
 
 	-- Is `el` inside something a finger scrolls? Then a finger's press
@@ -256,17 +472,21 @@ export class GestureArea extends SingleChildView
 		return self.onSecondaryTap != nil or self.onSecondaryTapAt != nil
 	end
 
-	-- Only something with a right-click waits on a held finger.
+	-- Only something with a right-click waits on a held finger, and only
+	-- something that shows a press times it.
 	fn ticks() -> boolean
-		return self.hasSecondary()
+		return self.hasSecondary() or self.onPressing != nil or self.upIsLook()
 	end
 
 	fn tick(el: Element, dt: float) -> nil
 		local scratch = el.data.scratch
+		local looking: boolean = self.tickLook(el)
 		local since = scratch.holdSince as float?
 		if since == nil then
 			-- A press starts it (`startHold`), and wakes this.
-			el.rest()
+			if not looking then
+				el.rest()
+			end
 			return
 		end
 		if TouchScroll.taken then
@@ -279,6 +499,7 @@ export class GestureArea extends SingleChildView
 		scratch.holdSince = nil
 		scratch.holdFired = true
 		-- Held: no longer a press that taps.
+		self.lookOff(el)
 		if el.data.pressed == true then
 			el.data.pressed = false
 			local up: Action? = self.onTapUp
@@ -346,6 +567,7 @@ export class GestureArea extends SingleChildView
 			-- A finger's press a scroll view took over: no longer a press.
 			if el.data.pressed == true and TouchScroll.taken then
 				el.data.pressed = false
+				self.lookOff(el)
 
 				local up: Action? = self.onTapUp
 				if up != nil then
@@ -353,6 +575,16 @@ export class GestureArea extends SingleChildView
 				end
 
 				return false
+			end
+
+			-- Off it, letting go does nothing, and it says so; back on it,
+			-- it is pressed again. What is dragged goes on being held.
+			if el.data.pressed == true and self.onDragTo == nil and PointerEvent.primaryHeld and el.data.scratch.pressCaught != true then
+				if not inside then
+					self.lookOff(el)
+				elseif el.data.scratch.lookDue == nil then
+					self.lookOn(el)
+				end
 			end
 
 			-- A drag keeps reporting once the press started here, even after the
@@ -390,7 +622,7 @@ export class GestureArea extends SingleChildView
 		end
 
 		if event.kind == PointerKind.Down then
-			if not inside then
+			if not inside or not self.enabled then
 				return false
 			end
 
@@ -430,8 +662,21 @@ export class GestureArea extends SingleChildView
 			local waits: boolean = Mouse.isTouch() and GestureArea.inFingerScroll(el)
 			el.data.scratch.pressWaits = waits
 
+			-- The one before answered, however soon this came after it.
+			if el.data.scratch.upDue != nil then
+				self.tellUp(el, false)
+			end
+			self.lookOff(el)
+			el.data.scratch.downAt = Timer.getTime()
+			el.data.scratch.upTicks = 0
+
 			if not waits then
+				self.lookOn(el)
 				self.pressAt(el, x, y)
+			elseif self.onPressing != nil and el.data.scratch.pressCaught != true then
+				local due: float = Timer.getTime() + Presses.wait
+				el.data.scratch.lookDue = due
+				GestureArea.wakeAt(el, due)
 			end
 
 			-- Claim the press so views underneath don't also react.
@@ -462,17 +707,25 @@ export class GestureArea extends SingleChildView
 
 		-- A finger's press held back for the lift lands now, unless the
 		-- finger scrolled the list this is in, or slid off.
-		local tapped: boolean = inside and not TouchScroll.taken and el.data.scratch.pressCaught != true
+		local tapped: boolean = inside and self.enabled and not TouchScroll.taken and el.data.scratch.pressCaught != true
 		el.data.scratch.pressCaught = false
+
+		-- Before the tap, which may take this away.
+		if tapped then
+			self.lookOn(el)
+			self.lookEnd(el)
+		else
+			self.lookOff(el)
+		end
+
 		if el.data.scratch.pressWaits == true and tapped then
+			el.data.scratch.downAt = Timer.getTime()
+			el.data.scratch.upTicks = 0
 			self.pressAt(el, x, y)
 		end
 		el.data.scratch.pressWaits = false
 
-		local up: Action? = self.onTapUp
-		if up != nil then
-			up()
-		end
+		self.tellUp(el, tapped)
 
 		if tapped then
 

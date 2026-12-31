@@ -11,6 +11,7 @@ from Theme import *
 from animation.Animation import *
 from controls.Support import *
 from gestures.Gesture import *
+from gestures.Pressable import *
 from layout.Stacks import *
 from painting.Icon import *
 from painting.Paint import *
@@ -134,17 +135,29 @@ export class Picker extends View
 		return true
 	end
 
-	fn tick(el: Element, dt: float) -> nil
-		local bag: table = el.data.scratch
-		local motions: table<AnimationController> = {
-			motionOn(bag, "focus", el.data.focused, Durations.focus),
-			motionOn(bag, "hover", self.enabled and el.data.hovered == true, Durations.hover),
-			motionOn(bag, "press", self.enabled and el.data.pressed == true, Durations.press),
-			motionOn(bag, "usable", self.enabled, Durations.fast)
+	local fn motions(data: ElementData) -> table<AnimationController>
+		local bag: table = data.scratch
+		return {
+			motionOn(bag, "focus", data.focused == true, Durations.focus),
+			motionOn(bag, "hover", self.enabled and data.hovered == true, Durations.hover),
+			pressMotion(bag, self.enabled and bag.down == true)
 		}
+	end
 
-		if stepMotions(el, motions, dt) then
+	-- Under the pointer, pressed and with the keyboard it is only drawn
+	-- again; what it says is built again as it stops being usable.
+	fn tick(el: Element, dt: float) -> nil
+		local shown: boolean, showing: boolean = stepAll(self.motions(el.data), dt)
+		local changed: boolean, changing: boolean = stepAll({motionOn(el.data.scratch, "usable", self.enabled, Durations.fast)}, dt)
+
+		if changed then
 			el.markNeedsBuild()
+		elseif shown then
+			el.markNeedsPaint()
+		end
+
+		if not (shown or showing or changed or changing) then
+			el.rest()
 		end
 	end
 
@@ -152,12 +165,9 @@ export class Picker extends View
 		local theme: ThemeData = Theme.of(context)
 		local scratch: ElementData = context.data()
 		local node: FocusNode = nodeFor(scratch)
-		local focused: boolean = scratch.focused == true
 
 		local bag: table = scratch.scratch
-		local focusAt: float = motionOn(bag, "focus", focused, Durations.focus).value
-		local hoverAt: float = motionOn(bag, "hover", self.enabled and scratch.hovered == true, Durations.hover).value
-		local pressAt: float = motionOn(bag, "press", self.enabled and scratch.pressed == true, Durations.press).value
+		local lit: table<AnimationController> = self.motions(scratch)
 		local usableAt: float = motionOn(bag, "usable", self.enabled, Durations.fast).value
 
 		local label: string = self.value
@@ -173,28 +183,33 @@ export class Picker extends View
 		-- Lit under the pointer, darker pressed, its edge the accent with
 		-- the focus (and the focus ring round it); dimmed when it cannot be
 		-- used.
-		local fill: Color = theme.surface.lerp(Colors.toward(theme.surface, 0.06), hoverAt)
-		fill = fill.lerp(Colors.toward(theme.surface, 0.14), pressAt)
-		fill = fill.lerp(theme.surface, 1.0 - usableAt)
-
-		local ringAt: float = focusAt
-		if not KeyboardMode.on then
-			ringAt = 0.0
+		local fill = fn() -> Color
+			local shade: Color = theme.surface.lerp(Colors.toward(theme.surface, 0.06), lit[2]!.value)
+			shade = shade.lerp(Colors.toward(theme.surface, 0.14), lit[3]!.value)
+			return shade.lerp(theme.surface, 1.0 - usableAt)
 		end
-		local edge: Color = theme.border.lerp(Colors.focusRing(), ringAt)
-		edge = edge.lerp(theme.border.withAlpha(0.5), 1.0 - usableAt)
+		local edge = fn() -> Color?
+			local ringAt: float = 0.0
+			if KeyboardMode.on then
+				ringAt = lit[1]!.value
+			end
+			local line: Color = theme.border.lerp(Colors.focusRing(), ringAt)
+			return line.lerp(theme.border.withAlpha(0.5), 1.0 - usableAt)
+		end
 
-		local box: View = Box(
-			width: self.width,
-			color: fill,
-			border: edge,
-			radius: Radius.md(),
+		local held: View = LitGround(Box(
 			padding: EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s2),
 			child: HStack(spacing: Space.s2) do
 				Text(label, style: style, softWrap: false, maxLines: 1).expanded()
 				Icon(Icons.expandMore, 18.0, theme.textMuted.lerp(Colors.textDisabled(), 1.0 - usableAt))
 			end
-		).frame(minHeight: Touch.pick(28.0, 44.0))
+		), fill, radius: Radius.md(), edge: edge)
+
+		if self.width != nil then
+			held = held.frame(width: self.width)
+		end
+
+		local box: View = PressFace(held.frame(minHeight: Touch.pick(28.0, 44.0)), bag, rests: true)
 
 		if not self.enabled then
 			return box
@@ -207,17 +222,16 @@ export class Picker extends View
 				-- is chosen (`showMenu`).
 				onTapDown: fn()
 					self.open(context)
-					scratch.pressed = true
 					node.requestFocus()
-					context.markNeedsBuild()
-				end,
-				onTapUp: fn()
-					scratch.pressed = false
-					context.markNeedsBuild()
 				end,
 				onHover: fn(inside: boolean)
 					scratch.hovered = inside
-					context.markNeedsBuild()
+					stirred(context)
+				end,
+				onPressing: fn(on: boolean)
+					bag.down = on
+					PressFace.stir(bag)
+					stirred(context)
 				end
 			),
 			node: node,
@@ -229,13 +243,14 @@ export class Picker extends View
 					return false
 				end
 
+				GestureArea.flash(context.element())
 				self.open(context)
 
 				return true
 			end,
 			onFocusChange: fn(gained: boolean)
 				scratch.focused = gained
-				context.markNeedsBuild()
+				stirred(context)
 			end
 		)
 	end

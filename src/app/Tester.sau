@@ -702,10 +702,8 @@ export class Tester
 	-- sliding in covering the one under it), which neither `has` nor a
 	-- snapshot can.
 	fn pixel(x: float, y: float) -> integer
-		local root: string = Os.getenv("SAULE_TEST_ROOT") ?? "."
-		local folder: string = root .. "/tests/snapshots"
-		Os.mkdir(folder, true)
-		local path: string = folder .. "/.pixel.png"
+		-- A file of its own: tests are run several at once.
+		local path: string = Os.tmpname() .. ".png"
 		Graphics.captureScreenshot(path)
 		local image = Graphics.loadImage(path)
 		Os.remove(path)

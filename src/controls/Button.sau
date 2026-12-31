@@ -7,6 +7,7 @@ from framework.Framework import *
 from layout.Boxes import Align
 from painting.Paint import *
 from gestures.Gesture import *
+from gestures.Pressable import *
 from layout.ZStack import *
 from controls.Progress import *
 from core.Tween import *
@@ -77,8 +78,9 @@ end
 -- this; a few interaction booleans don't need a `State` object.
 --
 -- It is keyboard-operable: Tab moves focus to it, Enter or Space presses it,
--- and a focus ring is drawn while it holds focus. Pressed, it darkens as
--- the press lands; it acts when released over it, so sliding off cancels.
+-- and a focus ring is drawn while it holds focus. Pressed, by whatever
+-- means, it darkens and sinks as the press lands, and springs back; it acts
+-- when released over it, so sliding off cancels.
 -- `loading` puts a spinner where the label is, at the same width, and
 -- the button cannot be pressed again until it is done. A button given a
 -- `color` of its own and no style is a prominent one in that colour.
@@ -150,18 +152,25 @@ export class Button extends View
 
 	-- Hover, press, focus and being usable each fade rather than switch.
 	-- The controllers live in element scratch beside the flags they
-	-- follow, and `motionOn` re-aims them at the current flag every frame
-	-- — so a pointer crossing the button faster than the fade turns back
-	-- from where it got to instead of snapping.
+	-- follow, and are aimed again at them every frame while one moves — so a
+	-- pointer crossing the button faster than the fade turns back from where
+	-- it got to instead of snapping.
 	--
-	-- The rebuild only happens on frames where a value actually moved, which is
-	-- roughly a tenth of a second per interaction and nothing at rest.
+	-- The first three are only drawn (`LitGround`). It is built again on the
+	-- frames where its label changes with it: stopping being usable, and
+	-- giving way to a spinner.
+	local fn drawn(data: ElementData) -> table<AnimationController>
+		local bag: table = data.scratch
+		local live: boolean = self.enabled and not self.loading
+		return {
+			motionOn(bag, "hover", live and data.hovered == true, Durations.hover),
+			pressMotion(bag, live and bag.down == true),
+			motionOn(bag, "ring", data.focused == true, Durations.focus)
+		}
+	end
+
 	fn tick(el: Element, dt: float) -> nil
 		local bag: table = el.data.scratch
-		local live: boolean = self.enabled and not self.loading
-		local hover: AnimationController = motionOn(bag, "hover", live and el.data.hovered == true, Durations.hover)
-		local press: AnimationController = motionOn(bag, "press", live and el.data.pressed == true, Durations.press)
-		local ring: AnimationController = motionOn(bag, "ring", el.data.focused == true, Durations.focus)
 		local usable: AnimationController = motionOn(bag, "usable", self.enabled, Durations.fast)
 
 		-- Loading: the label stays until the wait is long enough to show a
@@ -175,33 +184,29 @@ export class Button extends View
 		bag.waited = waited
 		local spin: AnimationController = motionOn(bag, "spin", waited >= Waiting.threshold, Durations.fast)
 
-		local moved: boolean = stepMotions(el, {hover, press, ring, usable, spin}, dt)
+		local shown: boolean, showing: boolean = stepAll(self.drawn(el.data), dt)
+		local changed: boolean, changing: boolean = stepAll({usable, spin}, dt)
 
-		-- The wait is timed here, whether anything moves or not.
-		if self.loading then
-			el.wake()
+		if changed then
+			el.markNeedsBuild()
+		elseif shown then
+			el.markNeedsPaint()
 		end
 
-		if moved then
-			el.markNeedsBuild()
+		-- The wait is timed here, whether anything moves or not.
+		if not (shown or showing or changed or changing or self.loading) then
+			el.rest()
 		end
 	end
 
 	fn body(context: BuildContext) -> View
 		local scratch: ElementData = context.data()
-		local live: boolean = self.enabled and not self.loading
-		local hovered: boolean = live and scratch.hovered == true
-		local pressed: boolean = live and scratch.pressed == true
-		local focused: boolean = scratch.focused == true
-
 		-- The node has to survive the rebuild that every hover or focus change
 		-- causes, so it lives in the element scratch rather than the view.
 		local node: FocusNode = nodeFor(scratch)
 
 		local bag: table = scratch.scratch
-		local hoverAt: float = motionOn(bag, "hover", hovered, Durations.hover).value
-		local pressAt: float = motionOn(bag, "press", pressed, Durations.press).value
-		local ringAt: float = motionOn(bag, "ring", focused, Durations.focus).value
+		local lit: table<AnimationController> = self.drawn(scratch)
 		local usableAt: float = motionOn(bag, "usable", self.enabled, Durations.fast).value
 
 		local style: ButtonStyle = self.style
@@ -209,23 +214,35 @@ export class Button extends View
 		-- releasing a button the pointer is still over lands on the hover
 		-- tint rather than the resting one. Dimmed toward the surface as it
 		-- stops being usable, its label to the disabled text's colour.
-		local fill: Color = style.lit(self.color, hoverAt, pressAt)
-		fill = fill.lerp(fill.lerp(Colors.surface, 0.5), 1.0 - usableAt)
+		local shade = fn() -> Color
+			local fill: Color = style.lit(self.color, lit[1]!.value, lit[2]!.value)
+			return fill.lerp(fill.lerp(Colors.surface, 0.5), 1.0 - usableAt)
+		end
 
 		local ink: Color = self.textColor ?? style.ink(self.color)
 		ink = ink.lerp(Colors.textDisabled(), 1.0 - usableAt)
 
 		-- The outline: a standard button's, and the focus ring over it.
-		local edge: Color? = nil
-		local edgeWidth: float = 1.0
+		local edge = fn() -> Color?
+			local ringAt: float = lit[3]!.value
+			local line: Color? = nil
 
-		if style.outlined() then
-			edge = Colors.separator()
+			if style.outlined() then
+				line = Colors.separator()
+			end
+
+			if ringAt > 0.0 and KeyboardMode.on then
+				line = (line ?? Colors.focusRing().withAlpha(0.0)).lerp(Colors.focusRing(), ringAt)
+			end
+
+			return line
 		end
+		local edgeWidth = fn() -> float
+			if KeyboardMode.on then
+				return 1.0 + lit[3]!.value
+			end
 
-		if ringAt > 0.0 and KeyboardMode.on then
-			edge = (edge ?? Colors.focusRing().withAlpha(0.0)).lerp(Colors.focusRing(), ringAt)
-			edgeWidth = 1.0 + ringAt
+			return 1.0
 		end
 
 		local radius: float = Radius.md()
@@ -254,16 +271,14 @@ export class Button extends View
 		-- Centred in what the button is made to fill (its least height, a
 		-- column that stretches it), but no bigger: a button in a row with
 		-- room to spare (a toast's) stays as high as it is.
-		local inner: View = Align(alignment: Alignment.center(), child: label, fit: true)
+		local face: View = Align(alignment: Alignment.center(), child: label, fit: true)
 			.padding(insets: self.padding ?? EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3))
 			.frame(minHeight: Touch.pick(28.0, 44.0))
-			.background(fill, radius: radius, border: edge, borderWidth: edgeWidth)
-
-		-- A disabled button is not focusable either — returning the bare inner
-		-- keeps it out of the Tab order.
-		if not self.enabled then
-			return inner
-		end
+		local inner: View = PressFace(
+			LitGround(face, shade, radius: radius, edge: edge, edgeWidth: edgeWidth),
+			bag,
+			rests: true
+		)
 
 		-- The four pointer callbacks are one coordinated unit, so this stays a
 		-- `GestureArea` rather than four separate `.onXxx` wrappers around each
@@ -280,40 +295,46 @@ export class Button extends View
 				end
 			end,
 			onTapDown: fn()
-				scratch.pressed = true
 				-- Clicking a control should also focus it.
 				node.requestFocus()
-				context.markNeedsBuild()
-			end,
-			onTapUp: fn()
-				scratch.pressed = false
-				context.markNeedsBuild()
 			end,
 			onHover: fn(inside: boolean)
 				scratch.hovered = inside
-				context.markNeedsBuild()
-			end
+				stirred(context)
+			end,
+			onPressing: fn(on: boolean)
+				bag.down = on and not self.loading
+				PressFace.stir(bag)
+				stirred(context)
+			end,
+			-- Not to be used: no press, and not in the Tab order either. In
+			-- the same place all the same, so that the press that ended in
+			-- that is seen to spring back.
+			enabled: self.enabled
 		)
 
 		return Focus(
 			child: interactive,
 			node: node,
 			autofocus: self.autofocus,
+			enabled: self.enabled,
 			onKeyDown: fn(event: KeyEvent)
-				return self.activate(event)
+				return self.activate(context, event)
 			end,
 			onFocusChange: fn(gained: boolean)
 				scratch.focused = gained
-				context.markNeedsBuild()
+				stirred(context)
 			end
 		)
 	end
 
 	-- Enter and Space are the two keys a focused button answers to.
-	local fn activate(event: KeyEvent) -> boolean
+	local fn activate(context: BuildContext, event: KeyEvent) -> boolean
 		if event.key != "return" and event.key != "space" then
 			return false
 		end
+
+		GestureArea.flash(context.element())
 
 		local callback: Action? = self.onPressed
 		if callback != nil and not self.loading then

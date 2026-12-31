@@ -11,6 +11,7 @@ from core.Locale import Locale
 from Theme import *
 from animation.Animation import *
 from controls.Activatable import *
+from gestures.Pressable import *
 from core.Tween import *
 from core.Callbacks import *
 from framework.Diagnostics import *
@@ -63,6 +64,7 @@ export class Toggle extends View
 			enabled: self.enabled,
 			autofocus: self.autofocus,
 			dimLabel: false,
+			sinks: false,
 			onActivate: fn()
 				self.toggle()
 			end
@@ -99,9 +101,8 @@ export class ToggleTrack extends View
 
 	local fn motions(bag: table) -> table<AnimationController>
 		return {
-			motionOn(bag, "knob", self.on, Durations.fast, Easings.move),
 			motionOn(bag, "glow", self.state.hovered, Durations.hover),
-			motionOn(bag, "press", self.state.pressed, Durations.press),
+			pressMotion(bag, self.state.pressed),
 			motionOn(bag, "ring", self.state.focused, Durations.focus),
 			motionOn(bag, "usable", self.state.enabled, Durations.fast)
 		}
@@ -111,7 +112,8 @@ export class ToggleTrack extends View
 	-- 0..1 value, which is the whole reason a switch is worth animating: the
 	-- travel is what tells you which way it was thrown.
 	fn tick(el: Element, dt: float) -> nil
-		if stepMotions(el, self.motions(el.data.scratch), dt) then
+		local bag: table = el.data.scratch
+		if stepSnaps(el, {snapOn(bag, "knob", self.on)}, self.motions(bag), dt) then
 			el.markNeedsPaint()
 		end
 	end
@@ -120,15 +122,15 @@ export class ToggleTrack extends View
 		local height: float = el.size.height
 		local radius: float = height / 2.0
 		local now: table<AnimationController> = self.motions(el.data.scratch)
-		local thrown: float = now[1]!.value
-		local lit: float = now[2]!.value
-		local pressAt: float = now[3]!.value
-		local ringAt: float = now[4]!.value
-		local usable: float = now[5]!.value
+		local thrown: float = snapOn(el.data.scratch, "knob", self.on).at
+		local lit: float = now[1]!.value
+		local pressAt: float = now[2]!.value
+		local ringAt: float = now[3]!.value
+		local usable: float = now[4]!.value
 		local theme: ThemeData = self.state.theme
 
 		-- Under the pointer the track brightens a little toward the text.
-		local track: Color = theme.border.lerp(theme.primary, thrown)
+		local track: Color = theme.border.lerp(theme.primary, Math.clamp(thrown, 0.0, 1.0))
 		track = track.lerp(Colors.toward(track, 0.1), lit)
 		track = track.withAlpha(track.a * (0.5 + 0.5 * usable))
 
@@ -137,7 +139,10 @@ export class ToggleTrack extends View
 
 		-- Held, the knob stretches toward where it would go, as an iPhone's.
 		local knob: float = radius - 3.0
-		local stretch: float = pressAt * knob * 0.5
+		-- Never over half the way it has to go: a track made tall by what it
+		-- is in was all knob, and did not say whether it was on.
+		local room: float = Math.max(el.size.width - 2.0 * radius, 0.0)
+		local stretch: float = pressAt * Math.min(knob * 0.5, room * 0.5)
 		local restX: float = x + radius
 		local throwX: float = x + el.size.width - radius
 		local knobX: float = restX + (throwX - restX) * thrown

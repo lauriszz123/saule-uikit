@@ -17,16 +17,42 @@
 -- takes it too, the screen following the finger and going back or
 -- staying as it is let go, as on an iPhone.
 --
+-- Where there is more than one screen to go to, `page` says which one
+-- `top` is, and `depth` how many screens in it is:
+--
+--     NavigationStack(
+--         root: PlaceList(browser),
+--         top: folder,
+--         page: browser.folder,
+--         depth: steps,
+--         onBack: up,
+--         key: "stack"
+--     )
+--
+-- Another page further in is pushed over this one; one less far in is
+-- gone back to, this one sliding off it; one as far in (another place
+-- chosen in a sidebar) takes its place, with a small quick move, as it has
+-- nothing to come from. The same page is the same screen built again, and
+-- nothing moves. With no `page`, `top`'s own key says it.
+--
 -- What comes in slides across on a spring that slows it into place
 -- without going past (iOS's push), a soft shadow along its edge, the
 -- screen under it going a third of the way the other way and dimming a
 -- little. Nothing fades. With Reduce motion it fades in place instead.
--- Where the language is written right to left it comes from the left
--- (the layout is mirrored).
+-- Where the language is written right to left it comes from the left, and
+-- is drawn back from the right edge.
 --
--- The screens are built once as the motion starts and once as it ends:
--- in between they are only drawn further along (`Motion`), so a page
--- that is slow to build (a tablet's Atom) still slides smoothly.
+-- With `small`, for a stack beside a sidebar on a computer: a screen comes
+-- from close by and fades in as the last fades out, quickly, as what a
+-- Mac's window shows does. A page as wide as most of a screen flying
+-- across it is an iPad's.
+--
+-- The screens are built once as the motion starts, and not again until
+-- the app does: in between, and as it ends, they are only drawn further
+-- along, so a page that is slow to build (a tablet's Atom) still slides
+-- smoothly. The motion starts in the frame after the one that built them,
+-- however long that took. Turned back half way it goes back from where it
+-- is, with the speed it has; and what is on its way out is not pressed.
 --
 -- A stack inside another's screen (a pane's own pages in a list's pane)
 -- shares its edge: a finger drawn from it takes back the one in front,
@@ -35,9 +61,9 @@
 -- Each screen is drawn on the stack's background (`background`, else the
 -- theme's), so that the one under it is covered as it comes in.
 --
--- Settled, only the screen in front is there: the one under it is not
--- drawn, read by a screen reader or reached with Tab (it is built again
--- as it comes back).
+-- Settled, only the screen in front is there: those under it are not
+-- drawn, read by a screen reader or reached with Tab (they are built again
+-- as they come back).
 
 from shine import Graphics, Mouse
 from core.Geometry import *
@@ -45,13 +71,15 @@ from core.Tokens import *
 from core.Tween import *
 from core.Callbacks import *
 from core.Color import *
+from core.Locale import Locale
 from core.ThemeData import *
 from Theme import *
 from framework.Framework import *
+from framework.Diagnostics import PaintClip, Repaint
 from animation.Animation import *
+from animation.Appear import Shield
 from layout.Boxes import *
 from layout.Stacks import Spacer
-from painting.Motion import Motion
 from gestures.Gesture import GestureArea
 
 export class NavigationStack extends View
@@ -59,25 +87,44 @@ export class NavigationStack extends View
 	top: View?
 	onBack: Action?
 	background: Color?
+	page: string?
+	depth: integer
+	small: boolean
 
-	fn init(root: View, top: View? = nil, onBack: Action? = nil, background: Color? = nil, key: string? = nil)
+	fn init(
+		root: View,
+		top: View? = nil,
+		onBack: Action? = nil,
+		background: Color? = nil,
+		page: string? = nil,
+		depth: integer = 1,
+		small: boolean = false,
+		key: string? = nil
+	)
 		self.super(key)
 
 		self.root = claimed(root) ?? root
 		self.top = claimed(top)
 		self.onBack = onBack
 		self.background = background
+		self.page = page
+		self.depth = depth
+		self.small = small
 	end
 
 	-- About how long the push takes, in seconds: the spring's response,
-	-- as iOS gives its own.
+	-- as iOS gives its own; and the small move's.
 	static response: float = 0.42
+	static quick: float = 0.26
+
+	-- How far the small move comes from, in points.
+	static const near: float = 24.0
 
 	-- How wide the edge a finger draws back from is.
 	static edge: float = 16.0
 
 	-- How fast, in widths a second, a finger let go of carries the
-	-- screen back even short of half way.
+	-- screen back even short of half way, or keeps it past it.
 	static fling: float = 0.8
 
 	-- Each stack's own number, for the stack around it to know it by.
@@ -87,190 +134,127 @@ export class NavigationStack extends View
 		return true
 	end
 
-	-- `at` (how far the top screen is in, 0 to 1) a step of `dt` towards
-	-- `target`: on a critically damped spring, from the speed it has (a
-	-- finger let go of gives it one); with Reduce motion, evenly over a
-	-- cross-fade's time. Whether it moved.
-	static fn step(bag: table, target: float, dt: float) -> boolean
-		local was: float = (bag.at as float?) ?? target
-		local x: float = was
-		local v: float = (bag.speed as float?) ?? 0.0
-
-		if MotionPrefs.reduced then
-			local way: float = dt / atLeast(MotionPrefs.crossFade, 0.01)
-
-			if x < target then
-				x = atMost(x + way, target)
-			else
-				x = atLeast(x - way, target)
-			end
-
-			v = 0.0
-		else
-			local k: float = (2.0 * Math.pi / NavigationStack.response) * (2.0 * Math.pi / NavigationStack.response)
-			local c: float = 2.0 * Math.sqrt(k)
-			local left: float = atMost(dt, 0.1)
-
-			while left > 0.0 do
-				local h: float = atMost(left, 1.0 / 240.0)
-				v = v + (-k * (x - target) - c * v) * h
-				x = x + v * h
-				left = left - h
-			end
-
-			if Math.abs(x - target) < 0.0005 and Math.abs(v) < 0.01 then
-				x = target
-				v = 0.0
-			end
-		end
-
-		bag.at = x
-		bag.speed = v
-
-		return x != was
-	end
-
-	-- Which screens are built for `at`: the root alone, the top alone, or
-	-- both, the top moving over the root.
-	static fn phase(at: float, dragging: boolean) -> string
-		if dragging then
-			return "moving"
-		elseif at <= 0.0 then
-			return "root"
-		elseif at >= 1.0 then
-			return "top"
-		end
-
-		return "moving"
-	end
-
 	fn tick(el: Element, dt: float) -> nil
 		local bag: table = el.data.scratch
-		local target: float = 0.0
+		local layers: table<StackLayer> = StackLayer.of(bag)
+		local width: float = atLeast((bag.width as float?) ?? 1.0, 1.0)
 
-		if self.top != nil then
-			target = 1.0
-		end
-
-		local dragging: boolean = bag.dragging == true
-
-		if dragging then
+		if bag.dragging == true then
 			-- How fast the finger moves it, for when it is let go of.
-			local was: float = (bag.dragWas as float?) ?? ((bag.at as float?) ?? target)
-			local now: float = (bag.at as float?) ?? target
+			local held: integer = StackLayer.front(layers)
+			local front: StackLayer = layers[held]!
 
-			if dt > 0.0 then
-				bag.dragSpeed = ((bag.dragSpeed as float?) ?? 0.0) * 0.5 + ((now - was) / dt) * 0.5
+			-- One still on its way off goes on.
+			for i = held + 1, #layers do
+				layers[i]!.step(dt, width)
 			end
 
-			bag.dragWas = now
+			local was: float = (bag.dragWas as float?) ?? front.place.at
+
+			if dt > 0.0 then
+				bag.dragSpeed = ((bag.dragSpeed as float?) ?? 0.0) * 0.5 + ((front.place.at - was) / dt) * 0.5
+			end
+
+			bag.dragWas = front.place.at
+			el.markNeedsPaint()
+
+			if bag.shows != StackLayer.shape(layers, true) then
+				NavigationStack.again(el)
+			end
+
+			return
 		end
 
 		-- Moving, it asks for the next frame itself: the app's loop draws
 		-- only what is asked for, and would stop it where it is.
-		if dragging or NavigationStack.step(bag, target, dt) then
-			el.markMoved()
+		local moved: boolean = false
+
+		for layer: StackLayer in layers do
+			if layer.step(dt, width) then
+				moved = true
+			end
 		end
 
-		local phase: string = NavigationStack.phase((bag.at as float?) ?? target, dragging)
-
-		local fingered: boolean = NavigationStack.fingered()
-
-		if fingered != ((bag.fingered as boolean?) ?? fingered) and not dragging then
-			el.markNeedsBuild()
+		if moved then
+			Repaint.moving()
+			el.markNeedsPaint()
 		end
 
-		if phase != ((bag.phase as string?) ?? phase) or (self.top == nil and bag.shownTop != nil and phase == "root") then
-			el.markNeedsBuild()
+		-- One has arrived: what it covers, or what has gone, is let go of.
+		-- Or a finger has taken over from the mouse, or the other way.
+		if bag.shows != StackLayer.shape(layers, false) or bag.fingered != NavigationStack.fingered() then
+			NavigationStack.again(el)
 		end
+	end
+
+	-- Built again for the stack's own sake, the screens as they are.
+	static local fn again(el: Element) -> nil
+		if not el.needsBuild() then
+			el.data.scratch.own = true
+		end
+
+		el.markNeedsBuild()
 	end
 
 	fn body(context: BuildContext) -> View
 		local bag: table = context.data().scratch
 		local on: boolean = self.top != nil
 		local paper: Color = self.background ?? Theme.of(context).background
+		local own: boolean = bag.own == true and bag.by == self
+		local first: boolean = bag.by == nil
 
+		bag.own = false
+		bag.by = self
 		NavigationStack.within(context, bag, on, self.onBack)
 
-		-- First built: as it is, not coming in.
-		if bag.at == nil then
-			bag.at = 0.0
+		local layers: table<StackLayer> = StackLayer.of(bag)
 
-			if on then
-				bag.at = 1.0
-			end
+		if #layers == 0 then
+			Table.insert(layers, StackLayer("root", 0, self.root, paper))
 		end
 
-		-- Going back, the screen that was on top is drawn until it is
-		-- off; a new one replaces it.
+		layers[1]!.show(self.root, paper, own)
+
 		if on then
-			bag.shownTop = self.top
+			local id: string = "page " .. (self.page ?? (self.top!.key ?? ""))
+			layers = StackLayer.go(layers, id, Math.max(self.depth, 1), self.top!, paper, own, first, self.small)
+		else
+			layers = StackLayer.go(layers, "root", 0, self.root, paper, own, first, self.small)
 		end
 
-		local at: float = (bag.at as float?) ?? 0.0
+		-- Gone back by other means under a finger: nothing left to draw.
+		if not on then
+			bag.dragging = false
+		end
+
 		local dragging: boolean = bag.dragging == true
-		local phase: string = NavigationStack.phase(at, dragging)
-		local leaving: View? = bag.shownTop as View?
 
-		if not on and phase == "root" then
-			bag.shownTop = nil
-			leaving = nil
-		end
+		-- What has gone: a page that is not on the way back from this one.
+		local kept: table<StackLayer> = {}
 
-		if leaving == nil then
-			phase = "root"
-		end
+		for i = 1, #layers do
+			local layer: StackLayer = layers[i]!
 
-		bag.phase = phase
-
-		local moves: boolean = not MotionPrefs.reduced
-		local wide = fn() -> float
-			return (bag.width as float?) ?? 0.0
-		end
-		local now = fn() -> float
-			return (bag.at as float?) ?? 0.0
-		end
-
-		-- Each in a slot of its own, under its own key whatever is
-		-- shown, so that each keeps its place, its scrolling and its
-		-- fields as the other comes and goes.
-		local under: View = Motion(child: StackScreen(self.root, paper, key: "root"), dx: fn() -> float
-			if not moves then
-				return 0.0
+			if i == 1 or not layer.gone() then
+				Table.insert(kept, layer)
 			end
-
-			return -wide() * now() / 3.0
-		end, key: "root")
-
-		if phase == "root" then
-			return StackSlide({under}, bag, false)
 		end
 
-		local over: View = Motion(child: StackScreen(leaving!, paper, key: "top"), dx: fn() -> float
-			if not moves then
-				return 0.0
-			end
+		bag.layers = kept
+		bag.shows = StackLayer.shape(kept, dragging)
 
-			return wide() * (1.0 - now())
-		end, opacity: fn() -> float
-			if moves then
-				return 1.0
-			end
-
-			return now()
-		end, key: "top")
-
+		-- Each under its own key whatever is shown, so that each keeps its
+		-- place, its scrolling and its fields as the others come and go.
 		local screens: table<View> = {}
+		local front: integer = StackLayer.front(kept)
 
-		if phase == "moving" then
-			Table.insert(screens, under)
+		for i = 1, #kept do
+			local layer: StackLayer = kept[i]!
 
-			if moves then
-				Table.insert(screens, PushShade(bag, key: "shade"))
+			if layer.seen() or (dragging and i == front - 1) then
+				Table.insert(screens, StackScreen(layer, i < #kept, key: layer.id))
 			end
 		end
-
-		Table.insert(screens, over)
 
 		-- The edge a finger draws the screen back from.
 		local back: Action? = self.onBack
@@ -345,9 +329,10 @@ export class NavigationStack extends View
 		return bag, back
 	end
 
-	-- The strip along the left edge: pressed, the screen under is built;
-	-- drawn across, the top screen follows the finger; let go of past half
-	-- way or flung, the way back is taken, else it goes back into place.
+	-- The strip along the edge reading starts from: pressed, the screen
+	-- under is built; drawn across, the top screen follows the finger; let
+	-- go of past half way or flung, the way back is taken, else it goes back
+	-- into place.
 	static fn edgeArea(own: table, ownBack: Action) -> View
 		-- The stack the finger has, chosen as it is pressed.
 		local held: table = { bag: own, back: ownBack }
@@ -356,11 +341,22 @@ export class NavigationStack extends View
 			local bag, back = NavigationStack.front(own, ownBack)
 			held.bag = bag
 			held.back = back
+
+			local layers: table<StackLayer> = StackLayer.of(bag)
+			local front: integer = StackLayer.front(layers)
+
+			if front < 2 then
+				return
+			end
+
 			bag.dragging = true
 			bag.dragFrom = nil
 			bag.dragSpeed = 0.0
 			bag.dragWas = nil
-			bag.speed = 0.0
+			-- Taken hold of on its way in, it stays under the finger.
+			bag.dragAt = layers[front]!.place.at
+			layers[front]!.taken()
+			layers[front - 1]!.taken()
 		end, onDragTo: fn(x: float, y: float)
 			local bag: table = (held.bag as table?) ?? own
 
@@ -372,10 +368,14 @@ export class NavigationStack extends View
 				bag.dragFrom = x
 			end
 
+			local layers: table<StackLayer> = StackLayer.of(bag)
+			local front: integer = StackLayer.front(layers)
 			local width: float = atLeast((bag.width as float?) ?? 1.0, 1.0)
-			local moved: float = atLeast(x - ((bag.dragFrom as float?) ?? x), 0.0)
+			local moved: float = (x - ((bag.dragFrom as float?) ?? x)) * StackLayer.side() / width
+			local at: float = Math.clamp(((bag.dragAt as float?) ?? 0.0) + moved, 0.0, 1.0)
 
-			bag.at = Math.clamp(1.0 - moved / width, 0.0, 1.0)
+			layers[front]!.place.at = at
+			layers[front - 1]!.place.at = at - 1.0
 		end, onTapUp: fn()
 			local bag: table = (held.bag as table?) ?? own
 
@@ -385,12 +385,17 @@ export class NavigationStack extends View
 
 			bag.dragging = false
 
+			local layers: table<StackLayer> = StackLayer.of(bag)
+			local front: integer = StackLayer.front(layers)
 			local speed: float = (bag.dragSpeed as float?) ?? 0.0
-			local at: float = (bag.at as float?) ?? 1.0
+			local at: float = layers[front]!.place.at
 
-			bag.speed = speed
+			layers[front]!.place.speed = speed
+			layers[front - 1]!.place.speed = speed
 
-			if at < 1.0 and (at < 0.5 or speed < -NavigationStack.fling) then
+			local back: boolean = at > 0.5 and speed > -NavigationStack.fling
+
+			if at > 0.0 and (back or speed > NavigationStack.fling) then
 				local go: Action = (held.back as Action?) ?? ownBack
 				go()
 			end
@@ -398,16 +403,359 @@ export class NavigationStack extends View
 	end
 end
 
--- One screen of the stack, under its own key, on the stack's
--- background.
-class StackScreen extends View
-	child: View
+-- One of the stack's screens: which it is, how many screens in, and where
+-- it is. In widths of the stack: 0 in place, 1 off on the side it came
+-- from, -1 under the one that covered it (drawn a third of the way over).
+class StackLayer
+	id: string
+	depth: integer
+	view: View
 	paper: Color
+	kept: KeptView
+	place: Spring
+	-- Whether it moves the small way, and fades.
+	small: boolean = false
+	-- Whether it only fades, where it is: another has taken its place.
+	replaced: boolean = false
 
-	fn init(child: View, paper: Color, key: string? = nil)
+	fn init(id: string, depth: integer, view: View, paper: Color)
+		self.id = id
+		self.depth = depth
+		self.view = view
+		self.paper = paper
+		self.kept = KeptView(view)
+		self.place = Spring(0.0, NavigationStack.response)
+	end
+
+	static fn of(bag: table) -> table<StackLayer>
+		return (bag.layers as table<StackLayer>?) ?? {}
+	end
+
+	-- Which of `layers` is the one in front, or coming to be.
+	static fn front(layers: table<StackLayer>) -> integer
+		for i = #layers, 1, -1 do
+			if layers[i]!.place.target == 0.0 then
+				return i
+			end
+		end
+
+		return 1
+	end
+
+	-- Which way a screen comes from: the right, or where the language is
+	-- written right to left, the left.
+	static fn side() -> float
+		if Locale.rightToLeft() then
+			return -1.0
+		end
+
+		return 1.0
+	end
+
+	-- What it shows now; built again unless it is the stack alone that is.
+	fn show(view: View, paper: Color, own: boolean) -> nil
+		if view != self.view or not own then
+			self.kept = KeptView.of(self.kept, view, own)
+		end
+
+		self.view = view
+		self.paper = paper
+	end
+
+	-- Headed for `target`, from where it is.
+	fn head(target: float, small: boolean) -> nil
+		if self.place.target == target then
+			return
+		end
+
+		if self.place.resting() then
+			self.place.begin()
+			self.small = small
+			self.place.response = NavigationStack.response
+
+			if small then
+				self.place.response = NavigationStack.quick
+			end
+		end
+
+		self.place.target = target
+		self.replaced = false
+	end
+
+	-- In a finger's hand: the slide, whatever it was moving by.
+	fn taken() -> nil
+		self.small = false
+		self.place.response = NavigationStack.response
+		self.place.speed = 0.0
+	end
+
+	fn step(dt: float, width: float) -> boolean
+		if MotionPrefs.reduced then
+			return self.place.stepEvenly(dt)
+		end
+
+		-- The small way, the last hundredth of a fade is not seen.
+		if self.small then
+			return self.place.step(dt, 0.01)
+		end
+
+		-- Half a pixel from there, it is there.
+		return self.place.step(dt, 0.5 / (width * atLeast(Display.scale(), 0.5)))
+	end
+
+	-- Whether any of it is on the screen, or on its way there.
+	fn seen() -> boolean
+		return self.place.target == 0.0 or not self.place.resting()
+	end
+
+	-- Off to the side, for good.
+	fn gone() -> boolean
+		return self.place.at >= 1.0 and self.place.target >= 1.0
+	end
+
+	-- What decides which screens are built: which there are and which are
+	-- seen.
+	static fn shape(layers: table<StackLayer>, dragging: boolean) -> string
+		local said: string = tostring(dragging)
+
+		for layer: StackLayer in layers do
+			if layer.seen() then
+				said = said .. "+" .. layer.id
+			elseif layer.gone() then
+				said = said .. "x"
+			end
+		end
+
+		return said
+	end
+
+	-- `layers` with the screen `id`, `depth` in, the one to be in front: the
+	-- others headed out of its way. `first`: in place, not coming in.
+	static fn go(
+		layers: table<StackLayer>,
+		id: string,
+		depth: integer,
+		view: View,
+		paper: Color,
+		own: boolean,
+		first: boolean,
+		small: boolean
+	) -> table<StackLayer>
+		local front: StackLayer? = nil
+		local wanted: StackLayer? = nil
+
+		for layer: StackLayer in layers do
+			if layer.place.target == 0.0 then
+				front = layer
+			end
+
+			if layer.id == id then
+				wanted = layer
+			end
+		end
+
+		if wanted != nil and wanted! == front then
+			wanted!.depth = depth
+			wanted!.show(view, paper, own)
+
+			return layers
+		end
+
+		local was: integer = -1
+
+		if front != nil then
+			was = front!.depth
+		end
+
+		-- Another screen as far in as this one, which is itself still on its
+		-- way: it goes on from there as the new one.
+		if front != nil and was == depth and not front!.place.resting() and wanted == nil then
+			front!.id = id
+			front!.show(view, paper, own)
+
+			return layers
+		end
+
+		local beside: boolean = was == depth
+		local fresh: boolean = wanted == nil
+
+		if wanted == nil then
+			wanted = StackLayer(id, depth, view, paper)
+
+			-- It comes in over what is there, or from under it.
+			if first then
+				wanted!.place.snap(0.0)
+			elseif depth >= was then
+				wanted!.place.snap(1.0)
+			else
+				wanted!.place.snap(-1.0)
+			end
+		end
+
+		wanted!.depth = depth
+		wanted!.show(view, paper, own)
+
+		-- In order, the furthest in last; those as far in, which it takes the
+		-- place of, under it.
+		local ordered: table<StackLayer> = {}
+		local placed: boolean = false
+
+		for layer: StackLayer in layers do
+			if layer != wanted! then
+				if layer.depth > depth and not placed then
+					Table.insert(ordered, wanted!)
+					placed = true
+				end
+
+				Table.insert(ordered, layer)
+			end
+		end
+
+		if not placed then
+			Table.insert(ordered, wanted!)
+		end
+
+		for layer: StackLayer in ordered do
+			if layer == wanted! then
+				layer.head(0.0, small or beside)
+			elseif first then
+				-- Under it, never seen.
+				layer.place.snap(-1.0)
+			elseif layer.depth > depth then
+				if layer.seen() then
+					layer.head(1.0, small)
+				else
+					layer.place.snap(1.0)
+				end
+			elseif layer.depth == depth then
+				-- Replaced: it fades where it is, and is let go of.
+				if layer.seen() then
+					layer.head(1.0, true)
+					layer.replaced = true
+				else
+					layer.place.snap(1.0)
+				end
+			else
+				layer.head(-1.0, small)
+			end
+		end
+
+		return ordered
+	end
+
+	-- How far along it is drawn, in points, `width` the stack's.
+	fn shift(width: float) -> float
+		if MotionPrefs.reduced or (self.replaced and self.small) then
+			return 0.0
+		end
+
+		local at: float = self.place.at
+		local far: float = width
+
+		if self.small then
+			far = NavigationStack.near
+		end
+
+		if at < 0.0 then
+			far = far / 3.0
+		end
+
+		return at * far * StackLayer.side()
+	end
+
+	-- The same in whole pixels, as it is drawn: where its near edge is.
+	fn along(width: float) -> float
+		local density: float = Display.scale()
+
+		return (Math.floor(self.shift(width) * density + 0.5) as float) / density
+	end
+
+	-- How strongly it is drawn. Sliding, wholly. Fading, as far as it is
+	-- in; `under` another whose ground hides it, it stays until it is hidden,
+	-- so that nothing shows through the two of them.
+	fn strength(under: boolean) -> float
+		if not self.small and not MotionPrefs.reduced then
+			return 1.0
+		end
+
+		if under and self.paper.a >= 1.0 then
+			return 1.0
+		end
+
+		return Math.clamp(1.0 - Math.abs(self.place.at), 0.0, 1.0)
+	end
+end
+
+-- One screen of the stack, under its own key, on the stack's background:
+-- drawn as far along as it is, and found there by the pointer; not pressed
+-- unless it is the one in front, or coming to be.
+class StackScreen extends View
+	layer: StackLayer
+	-- Whether another is over it.
+	under: boolean
+
+	fn init(layer: StackLayer, under: boolean, key: string? = nil)
 		self.super(key)
 
-		self.child = claimed(child) ?? child
+		self.layer = layer
+		self.under = under
+	end
+
+	fn childViews() -> table<View>
+		return {StackPaper(self.layer.kept, self.layer.paper), Shield(self.layer.place.target != 0.0)}
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		for i = 1, el.childCount() do
+			el.childAt(i)!.layout(constraints)
+			el.childAt(i)!.offset = Offset(0.0, 0.0)
+		end
+
+		return constraints.biggest()
+	end
+
+	-- The one that is the child `at` of `el`.
+	static fn layerIn(el: Element, at: integer) -> StackLayer?
+		local child: View = el.childAt(at)!.view
+
+		if child is StackScreen then
+			return child.layer
+		end
+
+		return nil
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local along: float = self.layer.along(el.size.width)
+		local shown: float = self.layer.strength(self.under)
+
+		el.shiftX = along
+
+		if shown <= 0.0 then
+			return
+		elseif shown >= 1.0 then
+			el.paintChildren(x + along, y)
+
+			return
+		end
+
+		local was: float = Graphics.getOpacity()
+
+		Graphics.setOpacity(was * shown)
+		el.paintChildren(x + along, y)
+		Graphics.setOpacity(was)
+	end
+end
+
+-- A screen on the stack's background.
+class StackPaper extends View
+	child: KeptView
+	paper: Color
+
+	fn init(child: KeptView, paper: Color)
+		self.super(nil)
+
+		self.child = child
 		self.paper = paper
 	end
 
@@ -416,57 +764,9 @@ class StackScreen extends View
 	end
 end
 
--- The dimming of the screen under the one coming in, and the shadow
--- along the edge of that one: drawn from how far it is in as each frame
--- is drawn, not built again.
-class PushShade extends View
-	bag: table
-
-	fn init(bag: table, key: string? = nil)
-		self.super(key)
-
-		self.bag = bag
-	end
-
-	fn ticks() -> boolean
-		return true
-	end
-
-	fn tick(el: Element, dt: float) -> nil
-		local at: float = (self.bag.at as float?) ?? 0.0
-
-		if at != ((el.data.scratch.shadeAt as float?) ?? -1.0) then
-			el.data.scratch.shadeAt = at
-			el.markMoved()
-		end
-	end
-
-	fn paint(el: Element, x: float, y: float) -> nil
-		local at: float = Math.clamp((self.bag.at as float?) ?? 0.0, 0.0, 1.0)
-		local w: float = el.size.width
-		local h: float = el.size.height
-		local edge: float = x + w * (1.0 - at)
-
-		-- The screen under it, a tenth darker once covered.
-		Graphics.setColor(0.0, 0.0, 0.0, 0.1 * at)
-		Graphics.rectangle("fill", x, y, edge - x, h)
-
-		-- The shadow: a dozen points wide, darkest at the edge.
-		local steps: integer = 8
-		local wideBy: float = 12.0 / (steps as float)
-
-		for i = 1, steps do
-			local share: float = (i as float) / (steps as float)
-			Graphics.setColor(0.0, 0.0, 0.0, 0.08 * share * share)
-			Graphics.rectangle("fill", edge - 12.0 + wideBy * ((i - 1) as float), y, wideBy, h)
-		end
-
-		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
-	end
-end
-
 -- The screens, laid out over each other, each the stack's size; the edge
--- a finger draws back from, where there is one, a strip at the left.
+-- a finger draws back from, where there is one, a strip along the side
+-- reading starts from.
 class StackSlide extends View
 	screens: table<View>
 	bag: table
@@ -486,11 +786,106 @@ class StackSlide extends View
 
 	-- Inside its own box: a screen going off to the side is drawn up to
 	-- its edge, not over what is beside the stack (a computer's sidebar).
+	--
+	-- And a screen another slides over, only as far as that one's edge: what
+	-- is covered is not drawn twice, nor seen through a ground that is not
+	-- solid (a window's glass).
 	fn paint(el: Element, x: float, y: float) -> nil
 		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+		local count: integer = el.childCount()
+
+		if self.edged then
+			count = count - 1
+		end
 
 		Graphics.intersectScissor(x, y, el.size.width, el.size.height)
-		el.paintChildren(x, y)
+
+		-- Where the lowest moves the small way, its ground stays whole.
+		if count > 1 then
+			local lowest: StackLayer? = StackScreen.layerIn(el, 1)
+
+			if lowest != nil and lowest!.small and lowest!.paper.a >= 1.0 then
+				lowest!.paper.apply()
+				Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+				Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+			end
+		end
+
+		for i = 1, count do
+			local over: float = 0.0
+			local covered: boolean = false
+
+			-- Where the next one over it that slides has its edge.
+			for j = i + 1, count do
+				local next: StackLayer? = StackScreen.layerIn(el, j)
+
+				if not covered and next != nil and next!.strength(false) >= 1.0 then
+					covered = true
+					over = next!.along(el.size.width)
+				end
+			end
+
+			if covered then
+				self.paintUnder(el, el.childAt(i)!, x, y, over)
+			else
+				el.childAt(i)!.paint(x, y)
+			end
+		end
+
+		Graphics.setScissor(sx, sy, sw, sh)
+	end
+
+	-- `kid` up to the edge of the one over it, `along` from its place, with
+	-- that one's dimming and shadow on it.
+	local fn paintUnder(el: Element, kid: Element, x: float, y: float, along: float) -> nil
+		local w: float = el.size.width
+		local h: float = el.size.height
+		local wide: float = atMost(Math.abs(along), w)
+
+		if wide <= 0.0 then
+			return
+		end
+
+		local left: float = x
+
+		if along < 0.0 then
+			left = x + w - wide
+		end
+
+		local active: boolean = PaintClip.active
+		local pl: float = PaintClip.left
+		local pt: float = PaintClip.top
+		local pr: float = PaintClip.right
+		local pb: float = PaintClip.bottom
+		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+
+		Graphics.intersectScissor(left, y, wide, h)
+		PaintClip.narrow(left, y, wide, h)
+		kid.paint(x, y)
+		PaintClip.restore(active, pl, pt, pr, pb)
+
+		-- A tenth darker once covered.
+		Graphics.setColor(0.0, 0.0, 0.0, 0.1 * (1.0 - wide / w))
+		Graphics.rectangle("fill", left, y, wide, h)
+
+		-- The shadow: a dozen points wide, darkest at the edge.
+		local steps: integer = 8
+		local each: float = 12.0 / (steps as float)
+
+		for i = 1, steps do
+			local share: float = (i as float) / (steps as float)
+			local inward: float = 12.0 - each * ((i - 1) as float)
+			local at: float = left + wide - inward
+
+			if along < 0.0 then
+				at = left + inward - each
+			end
+
+			Graphics.setColor(0.0, 0.0, 0.0, 0.08 * share * share)
+			Graphics.rectangle("fill", at, y, each, h)
+		end
+
+		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
 		Graphics.setScissor(sx, sy, sw, sh)
 	end
 

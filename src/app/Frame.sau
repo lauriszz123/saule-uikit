@@ -288,7 +288,12 @@ export class AppFrame
 		-- Nothing arrived and nothing was already dirty, so no hit test can have
 		-- changed its answer and no handler has anything to run. Skipping the
 		-- focus walk and the hover pass is most of what an idle frame saves.
-		if #events > 0 or self.needsPaint or #AppLoop.pressed > 0 then
+		-- What was moved by drawing it elsewhere dirtied nothing, and is
+		-- looked under the pointer for as it starts and as it stops
+		-- (`Repaint.moving`).
+		local turned: boolean = Repaint.moveTurned()
+
+		if #events > 0 or self.needsPaint or #AppLoop.pressed > 0 or turned then
 			-- Focus order follows the tree, so it has to be re-derived after the
 			-- rebuilds above and before anything is routed.
 			self.focus.refresh(self.rootElement)

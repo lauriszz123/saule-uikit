@@ -12,6 +12,7 @@ from core.Locale import Locale
 from Theme import *
 from animation.Animation import *
 from gestures.Gesture import *
+from gestures.Pressable import *
 from layout.Boxes import *
 from layout.Stacks import *
 from layout.ZStack import *
@@ -181,6 +182,9 @@ export fn showMenu(
 			top = above! - height - 4.0
 		end
 
+		-- Out of the middle of what it opened from, or the point clicked.
+		local grown: Offset = Offset(x + anchorWidth / 2.0, y)
+
 		local release = fn()
 			local upX: float = (cursor.upX as float?) ?? 0.0
 			local upY: float = (cursor.upY as float?) ?? 0.0
@@ -214,10 +218,14 @@ export fn showMenu(
 				handle.dismiss()
 			end,
 			child: Focus(
-				modal: true,
+				-- Chosen from, the keyboard is back where it was, not
+				-- held until the menu has faded.
+				modal: not handle.isClosing(),
 				tabStop: false,
 				onKeyDown: fn(event: KeyEvent)
-					if event.key == "escape" then
+					if handle.isClosing() then
+						return false
+					elseif event.key == "escape" then
 						handle.dismiss()
 
 						return true
@@ -262,12 +270,7 @@ export fn showMenu(
 							width: width,
 							child: OverlayMotion(
 								handle: handle,
-								rise: 8.0,
-								-- Faded as it is drawn: its glass blurs
-								-- what is behind from the first frame, as
-								-- it does once open, not through a picture
-								-- that came in black on some graphics chips.
-								direct: true,
+								at: grown,
 								-- A click in it that is not on an item it
 								-- can choose (a dimmed one, a line, its
 								-- edge) does nothing, rather than reach
@@ -418,20 +421,41 @@ export class MenuRow extends View
 			return
 		end
 
-		if motionOn(el.data.scratch, "hover", self.active(el.data), Durations.hover).step(dt) then
+		local bag: table = el.data.scratch
+		local lit: AnimationController = self.lighting(el.data)
+
+		-- It never rests: which row is lit is the menu's to say.
+		local moved: boolean, _ = stepAll({lit, pressMotion(bag, bag.down == true)}, dt)
+
+		if moved then
+			el.markNeedsPaint()
+		end
+
+		-- Its label turns once, half way: only the ground fades.
+		if (lit.value >= 0.5) != (bag.turned == true) then
 			el.markNeedsBuild()
 		end
+	end
+
+	-- How far it is lit.
+	local fn lighting(data: ElementData) -> AnimationController
+		return motionOn(data.scratch, "hover", self.active(data), Durations.hover)
 	end
 
 	fn body(context: BuildContext) -> View
 		local data: ElementData = context.data()
 
-		-- Always a colour, never nil: a row whose highlight came and went by
-		-- adding and removing the box would have nothing to fade. Lit, a
-		-- row is the accent and its label white, as a Mac's is.
-		local lit: float = motionOn(data.scratch, "hover", self.active(data), Durations.hover).value
+		-- Lit, a row is the accent and its label white, as a Mac's is; held,
+		-- a shade deeper. The ground is only drawn as it fades.
+		local bag: table = data.scratch
+		local lit: AnimationController = self.lighting(data)
+		local press: AnimationController = pressMotion(bag, bag.down == true)
 		local accent: Color = Colors.labelFill(Colors.primary)
-		local fill: Color = accent.withAlpha(lit)
+		local ground = fn() -> Color
+			return PressLight.on(accent.withAlpha(lit.value), press.value)
+		end
+
+		bag.turned = lit.value >= 0.5
 
 		local label: Color = Colors.text
 
@@ -441,7 +465,9 @@ export class MenuRow extends View
 			label = Colors.ink(Colors.danger)
 		end
 
-		label = label.lerp(Colors.onFill(accent), lit)
+		if bag.turned == true then
+			label = Colors.onFill(accent)
+		end
 
 		local text: View = Text(self.item.label, style: TextStyle(color: label, size: TextRole.Body.size()))
 
@@ -458,13 +484,11 @@ export class MenuRow extends View
 			})
 		end
 
-		local row: View = Box(
-			color: fill,
-			radius: Radius.inner(Radius.md(), MenuRow.inset),
+		local row: View = LitGround(Box(
 			padding: EdgeInsets.symmetric(horizontal: Space.s3, vertical: MenuRow.pad()),
 			alignment: Alignment.centerLeft(),
 			child: text
-		)
+		), ground, radius: Radius.inner(Radius.md(), MenuRow.inset))
 
 		if not self.item.enabled then
 			return row
@@ -492,12 +516,15 @@ export class MenuRow extends View
 				if inside then
 					self.cursor.at = self.index
 					self.cursor.over = self.index
-					self.handle.refresh()
 				elseif (self.cursor.over as integer ?? 0) == self.index then
 					self.cursor.over = 0
 				end
 
-				context.markNeedsBuild()
+				stirred(context)
+			end,
+			onPressing: fn(on: boolean)
+				bag.down = on
+				stirred(context)
 			end
 		)
 		-- A finger held down from the menu's button lights each item it

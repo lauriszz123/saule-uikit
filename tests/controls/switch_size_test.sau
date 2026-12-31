@@ -1,0 +1,33 @@
+from init import *
+
+-- A switch is its own size, whatever it stands beside.
+describe("A switch", fn()
+	local tall = fn(label: string, finger: boolean) -> integer
+		Touch.setOn(finger)
+		local t: Tester = Tester(VStack(alignment: StackAlignment.Leading, children: {Toggle(true, label: label)}).padding(20.0), 260, 120)
+		t.settle()
+		local paper: integer = t.pixel(2.0, 2.0)
+		local rows: integer = 0
+		for y = 0, 119 do
+			-- In the track, clear of the knob, which is at the other end.
+			if t.pixel(32.0, (y as float) + 0.5) != paper then
+				rows = rows + 1
+			end
+		end
+		t.close()
+		Touch.setOn(false)
+		return rows
+	end
+
+	test("is as tall without a label as with one", fn()
+		expect(tall("", false)).toBe(20)
+		expect(tall("Wi-Fi", false)).toBe(20)
+	end)
+
+	-- In the middle of 44 points it starts half a point in: a row more
+	-- of pixels has some of it.
+	test("and by touch", fn()
+		expect(tall("", true) <= 32).toBe(true)
+		expect(tall("", true)).toBe(tall("Wi-Fi", true))
+	end)
+end)

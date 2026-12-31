@@ -7,7 +7,9 @@ from core.ThemeData import *
 from core.Input import *
 from core.Callbacks import *
 from framework.Framework import *
+from layout.Boxes import Align
 from gestures.Gesture import *
+from gestures.Pressable import *
 from layout.Stacks import *
 from painting.Paint import *
 from Theme import *
@@ -103,6 +105,10 @@ export class Activatable extends View
 	-- looks like and nothing here tests that.
 	local dimLabel: boolean
 
+	-- Whether the visual sinks while it is pressed. A `Toggle`'s does not:
+	-- its knob stretches.
+	local sinks: boolean
+
 	local onActivate: Action
 	local visual: Visual
 
@@ -112,6 +118,7 @@ export class Activatable extends View
 		autofocus: boolean = false,
 		tracksHover: boolean = true,
 		dimLabel: boolean = true,
+		sinks: boolean = true,
 		onActivate: Action = () => nil,
 		key: string? = nil,
 		visual: Visual = (state: ControlState) => Text("")
@@ -123,6 +130,7 @@ export class Activatable extends View
 		self.autofocus = autofocus
 		self.tracksHover = tracksHover
 		self.dimLabel = dimLabel
+		self.sinks = sinks
 		self.onActivate = onActivate
 		self.visual = visual
 	end
@@ -146,6 +154,11 @@ export class Activatable extends View
 			theme
 		))
 
+		-- Small enough that it sinks further than a button to be seen to.
+		if self.sinks then
+			content = PressFace(content, scratch.scratch, Touch.pick(0.9, 0.84), rests: true)
+		end
+
 		local row: View = content
 
 		if #self.label > 0 then
@@ -163,8 +176,9 @@ export class Activatable extends View
 		end
 
 		-- The label is part of what is clicked, and the whole is at least
-		-- as tall as a pointer's or a finger's target.
-		row = row.frame(minHeight: Touch.pick(28.0, 44.0))
+		-- as tall as a pointer's or a finger's target: what is drawn stays its
+		-- own size in the middle of that, with a label or without.
+		row = Align(alignment: Alignment.center(), child: row, fit: true).frame(minHeight: Touch.pick(28.0, 44.0))
 
 		-- A disabled control is not focusable, so it drops out of the Tab
 		-- order rather than being a stop that does nothing.
@@ -188,15 +202,15 @@ export class Activatable extends View
 					activate()
 				end,
 				onTapDown: fn()
-					scratch.pressed = true
 					node.requestFocus()
-					context.markNeedsBuild()
 				end,
-				onTapUp: fn()
-					scratch.pressed = false
+				onHover: hover,
+				onPressing: fn(on: boolean)
+					scratch.pressed = on
+					scratch.scratch.down = on
+					PressFace.stir(scratch.scratch)
 					context.markNeedsBuild()
-				end,
-				onHover: hover
+				end
 			),
 			node: node,
 			autofocus: self.autofocus,
@@ -205,6 +219,7 @@ export class Activatable extends View
 					return false
 				end
 
+				GestureArea.flash(context.element())
 				activate()
 
 				return true

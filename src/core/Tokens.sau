@@ -280,6 +280,36 @@ end
 export class Springs
 	static const stiffness: float = 520.0
 	static const damping: float = 26.0
+
+	-- What is thrown from one place to another (a switch's knob, a check, a
+	-- segment's thumb): quicker, and home with barely a swing.
+	static const snapStiffness: float = 900.0
+	static const snapDamping: float = 48.0
+end
+
+-- How a press looks, the same on everything that is pressed: small things
+-- (a button, an icon, a tab) sink under it and spring back, wide ones (a
+-- row) light up and keep their size.
+--
+--   wait    how long a finger rests on something in a page that scrolls
+--           before it is lit: a finger that means to scroll has moved by
+--           then
+--   leave   the colour of a press going, slower than it came
+--
+-- How long it is shown at the least is `GestureArea.shown`.
+export class Presses
+	static const wait: float = 0.1
+	static const leave: float = 0.22
+
+	-- How small something `width` by `height` is while pressed, 1 its own
+	-- size. Every edge comes in by about as many points whatever the size,
+	-- so that a wide button does not move more than a small one; further
+	-- under a finger, which covers it, than under a pointer.
+	static fn sunk(width: float, height: float) -> float
+		local longest: float = atLeast(atLeast(width, height), 1.0)
+
+		return atLeast(1.0 - 2.0 * Touch.pick(1.5, 3.0) / longest, Touch.pick(0.94, 0.9))
+	end
 end
 
 -- The heights a window is made of, with a pointer and (`Touch.pick`) by

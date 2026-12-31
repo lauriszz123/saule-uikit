@@ -10,6 +10,7 @@ from framework.Framework import *
 from Theme import *
 from animation.Animation import *
 from controls.Activatable import *
+from gestures.Pressable import *
 from core.Tween import *
 from core.Callbacks import *
 from framework.Diagnostics import *
@@ -108,16 +109,16 @@ export class RadioDot extends View
 
 	local fn motions(bag: table) -> table<AnimationController>
 		return {
-			motionOn(bag, "dot", self.selected, Durations.fast, Easings.enter),
 			motionOn(bag, "glow", self.state.hovered, Durations.hover),
-			motionOn(bag, "press", self.state.pressed, Durations.press),
+			pressMotion(bag, self.state.pressed),
 			motionOn(bag, "ring", self.state.focused, Durations.focus),
 			motionOn(bag, "usable", self.state.enabled, Durations.fast)
 		}
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		if stepMotions(el, self.motions(el.data.scratch), dt) then
+		local bag: table = el.data.scratch
+		if stepSnaps(el, {snapOn(bag, "dot", self.selected)}, self.motions(bag), dt) then
 			el.markNeedsPaint()
 		end
 	end
@@ -127,15 +128,15 @@ export class RadioDot extends View
 		local centreX: float = x + radius
 		local centreY: float = y + radius
 		local now: table<AnimationController> = self.motions(el.data.scratch)
-		local picked: float = now[1]!.value
-		local lit: float = now[2]!.value
-		local pressAt: float = now[3]!.value
-		local ringAt: float = now[4]!.value
-		local usable: float = now[5]!.value
+		local picked: float = snapOn(el.data.scratch, "dot", self.selected).at
+		local lit: float = now[1]!.value
+		local pressAt: float = now[2]!.value
+		local ringAt: float = now[3]!.value
+		local usable: float = now[4]!.value
 		local theme: ThemeData = self.state.theme
 
 		local face: Color = theme.surface.lerp(Colors.toward(theme.surface, 0.12), pressAt)
-		local edge: Color = theme.border.lerp(theme.primary, atLeast(picked, lit))
+		local edge: Color = theme.border.lerp(theme.primary, atMost(atLeast(picked, lit), 1.0))
 		edge = edge.lerp(theme.border.withAlpha(0.5), 1.0 - usable)
 
 		face.apply()

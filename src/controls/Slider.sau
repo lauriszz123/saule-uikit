@@ -1,4 +1,4 @@
-from shine import Graphics
+from shine import Graphics, Timer
 from core.Geometry import *
 from controls.Activatable import *
 from core.Tokens import *
@@ -14,6 +14,7 @@ from Theme import *
 from animation.Animation import *
 from framework.Diagnostics import *
 from gestures.Gesture import *
+from gestures.Pressable import *
 from layout.Boxes import *
 
 -- ============================================================================
@@ -366,6 +367,10 @@ export class SliderTrack extends View
 			end
 
 			el.data.dragging = true
+			-- However soon it is let go, the knob is seen to be taken hold
+			-- of (`GestureArea.shown`).
+			el.data.scratch.grabDue = Timer.getTime() + GestureArea.shown()
+			el.data.scratch.grabTicks = 0
 
 			local press: Action? = self.onPress
 			if press != nil then
@@ -413,27 +418,23 @@ export class SliderTrack extends View
 		end
 
 		local bag: table = el.data.scratch
+		local due = bag.grabDue as float?
+		if due != nil then
+			local ticks: integer = ((bag.grabTicks as integer?) ?? 0) + 1
+			bag.grabTicks = ticks
+			if GestureArea.seen(due!, ticks) then
+				bag.grabDue = nil
+			end
+		end
 		local swell: AnimationController = motionOn(bag, "swell", self.hovered or self.focused, Durations.focus)
 		local ring: AnimationController = motionOn(bag, "ring", self.focused, Durations.focus)
-		local grab: AnimationController = motionOn(bag, "grab", el.data.dragging == true, Durations.press)
+		local grab: AnimationController = pressMotion(bag, el.data.dragging == true or bag.grabDue != nil, "grab")
 		local usable: AnimationController = motionOn(bag, "usable", self.enabled, Durations.fast)
 		local fill: Tracker = self.fill(el)
 
-		local moved: boolean = fill.step(dt)
+		local moved: boolean, running: boolean = stepAll({swell, ring, grab, usable}, dt)
 
-		if grab.step(dt) then
-			moved = true
-		end
-
-		if usable.step(dt) then
-			moved = true
-		end
-
-		if swell.step(dt) then
-			moved = true
-		end
-
-		if ring.step(dt) then
+		if fill.step(dt) then
 			moved = true
 		end
 
@@ -450,6 +451,11 @@ export class SliderTrack extends View
 			el.markMovedWithin(-room, -room, el.size.width + room * 2.0, el.size.height + room, false)
 		end
 		el.data.scratch.bubbled = grab.value > 0.0
+
+		-- Until it is pressed, or built again with a new value.
+		if not (moved or running or el.data.dragging or bag.grabDue != nil or grab.value > 0.0) then
+			el.rest()
+		end
 	end
 
 	-- Dragging is the one case that must not ease. The pointer sets the value
@@ -476,7 +482,7 @@ export class SliderTrack extends View
 		local swell: float = motionOn(bag, "swell", self.hovered or self.focused, Durations.focus).value
 		local ringAt: float = motionOn(bag, "ring", self.focused, Durations.focus).value
 
-		local grabbed: float = motionOn(bag, "grab", el.data.dragging == true, Durations.press).value
+		local grabbed: float = pressMotion(bag, el.data.dragging == true or bag.grabDue != nil, "grab").value
 		local usableAt: float = motionOn(bag, "usable", self.enabled, Durations.fast).value
 
 		local rail: Color = self.theme.border.withAlpha(self.theme.border.a * (0.5 + 0.5 * usableAt))

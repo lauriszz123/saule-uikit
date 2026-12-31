@@ -18,6 +18,7 @@ from framework.Diagnostics import Repaint
 from animation.Animation import *
 from gestures.Gesture import *
 from controls.Activatable import FocusOutline
+from gestures.Pressable import stirred
 
 export class FocusRing extends View
 	child: View
@@ -79,6 +80,8 @@ export class FocusRing extends View
 				end
 
 				if activate != nil and (e.key == "return" or e.key == "space") then
+					-- Seen to be pressed, as with the pointer.
+					GestureArea.flash(context.element())
 					activate!()
 
 					return true
@@ -89,7 +92,7 @@ export class FocusRing extends View
 			onFocusChange: fn(gained: boolean)
 				-- The ring fades in or out from the next tick.
 				bag.focused = gained
-				Repaint.request("FocusRing")
+				stirred(context)
 			end
 		)
 	end

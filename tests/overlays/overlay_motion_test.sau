@@ -1,0 +1,429 @@
+from init import *
+from shine import Headless
+
+-- How what floats over an app comes and goes: from where it was asked for,
+-- usable at once, out of the way as soon as it is closed, and without the
+-- app under it being built again for any of it.
+
+class Under
+	static builds: integer = 0
+	static layer: integer = 0
+	static pressed: integer = 0
+	static said: string = ""
+	static host: BuildContext? = nil
+	static sheet: boolean = false
+	static cancels: integer = 0
+	static refuses: boolean = false
+	static pulls: boolean = true
+
+	static fn reset() -> nil
+		Under.builds = 0
+		Under.layer = 0
+		Under.pressed = 0
+		Under.said = ""
+		Under.sheet = false
+		Under.cancels = 0
+		Under.refuses = false
+		Under.pulls = true
+	end
+
+	static fn show(on: boolean) -> nil
+		Under.sheet = on
+		Under.host!.markNeedsBuild()
+	end
+end
+
+-- What a layer holds, counting how often it is built.
+class Counted extends View
+	fn body(context: BuildContext) -> View
+		Under.layer += 1
+		return Text("In a layer").frame(width: 200.0, height: 100.0)
+	end
+end
+
+class Page extends View
+	fn body(context: BuildContext) -> View
+		Under.builds += 1
+		Under.host = context
+		local sheet: View? = nil
+		if Under.sheet then
+			sheet = Sheet(Counted(), fn()
+				Under.cancels += 1
+				if not Under.refuses then
+					Under.show(false)
+				end
+			end, width: 240.0, pulls: Under.pulls)
+		end
+		local press = GestureArea(child: Spacer().background(Color.rgb(200, 30, 30)), onTap: fn()
+			Under.pressed += 1
+		end)
+		return ZStack(children: {
+			Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: press),
+			Positioned(left: 0.0, top: 0.0, child: Focus(child: Text("Field"), autofocus: true, onKeyDown: fn(e: KeyEvent) -> boolean
+				Under.said = Under.said .. e.key
+				return true
+			end)),
+			Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Presence(sheet, key: "sheet")),
+		})
+	end
+end
+
+local menu = fn(x: float, y: float) -> OverlayHandle
+	return showMenu(Under.host!, x, y, items: {
+		MenuItem("Copy", fn()
+			Under.said = Under.said .. "copy"
+		end),
+		MenuItem("Paste"),
+		MenuItem("Delete"),
+	})!
+end
+
+-- Whether the window is as `was` at a point.
+local differs = fn(t: Tester, x: float, y: float, was: integer) -> boolean
+	return t.pixel(x, y) != was
+end
+
+describe "What floats over an app" do
+	before do
+		Under.reset()
+	end
+
+	after do
+		Touch.setOn(false)
+		MotionPrefs.reduced = false
+		Locale.setLanguage("en")
+	end
+
+	test "builds nothing of the app, and itself once each way" do
+		local t = Tester(Page(), width: 480, height: 400)
+		local app = Under.builds
+		local frames = 0
+		local made = 0
+		local handle = showDialog(Under.host!, content: fn() -> View
+			made += 1
+			return Counted()
+		end)!
+		t.settle()
+		expect(made).toBe(1)
+		expect(Under.layer).toBe(1)
+		handle.dismiss()
+		t.settle()
+		expect(handle.isOpen()).toBeFalse()
+		expect(made).toBe(2)
+		local shown = menu(100.0, 100.0)
+		t.settle()
+		shown.dismiss()
+		t.settle()
+		showToast(Under.host!, "Saved", duration: 0.5)
+		t.wait(1.0)
+		expect(t.has("Saved")).toBeFalse()
+		expect(Under.builds).toBe(app)
+		t.close()
+	end
+
+	test "the app is built again for its own sake while a menu is open" do
+		local t = Tester(Page(), width: 480, height: 400)
+		local app = Under.builds
+		menu(100.0, 100.0)
+		t.settle()
+		Under.host!.markNeedsBuild()
+		t.settle()
+		expect(Under.builds).toBe(app + 1)
+		-- And with all else, for what it is all drawn in.
+		Element.remakes += 1
+		t.frame.rootElement.markNeedsBuild()
+		t.settle()
+		expect(Under.builds).toBe(app + 2)
+		t.close()
+	end
+
+	test "a menu is seen in the frame it is asked for, and chosen from in the next" do
+		local t = Tester(Page(), width: 480, height: 400)
+		local was = t.pixel(110.0, 120.0)
+		local handle = menu(100.0, 100.0)
+		t.pump()
+		expect(differs(t, 110.0, 120.0, was)).toBeTrue()
+		local x, y = t.middle("Copy", AccessRole.MenuItem)
+		t.tapAt(x, y, settles: false)
+		expect(Under.said).toBe("copy")
+		expect(handle.isClosing()).toBeTrue()
+		t.close()
+	end
+
+	test "a pointer or the arrows going down a menu build no more than the rows they pass" do
+		local t = Tester(Page(), width: 480, height: 400)
+		local app = Under.builds
+		menu(100.0, 100.0)
+		t.settle()
+		local x, y = t.middle("Copy", AccessRole.MenuItem)
+		local plain = t.pixel(110.0, y)
+		local built = t.frame.owner.generation
+		Headless.moveMouse(x, y)
+		t.settle()
+		local lit = t.pixel(110.0, y)
+		expect(lit != plain).toBeTrue()
+		-- Its label, once.
+		expect(t.frame.owner.generation - built <= 1).toBeTrue()
+		-- Held, it is deeper yet, and chosen as it is let go of.
+		Headless.pressMouse(1)
+		t.pump(12)
+		expect(t.pixel(110.0, y) != lit).toBeTrue()
+		expect(Under.said).toBe("")
+		Headless.releaseMouse(1)
+		t.pump()
+		expect(Under.said).toBe("copy")
+		expect(Under.builds).toBe(app)
+		t.close()
+	end
+
+	test "what a menu covered is under a still pointer again as it is closed" do
+		local t = Tester(Page(), width: 480, height: 400)
+		local handle = menu(100.0, 100.0)
+		t.settle()
+		local x, y = t.middle("Paste", AccessRole.MenuItem)
+		local plain = t.pixel(110.0, y)
+		handle.dismiss()
+		t.settle()
+		-- And one that opens under it is lit there with no move.
+		Headless.moveMouse(x, y)
+		t.settle()
+		menu(100.0, 100.0)
+		t.settle()
+		expect(t.pixel(110.0, y) != plain).toBeTrue()
+		t.close()
+	end
+
+	test "a menu grows out of the point it was asked for at" do
+		Touch.setOn(true)
+		local t = Tester(Page(), width: 480, height: 400)
+		local far = t.pixel(275.0, 220.0)
+		menu(100.0, 100.0)
+		t.pump()
+		-- Its near corner is where it will be; its far one is not there yet.
+		expect(differs(t, 106.0, 110.0, far)).toBeTrue()
+		expect(differs(t, 275.0, 220.0, far)).toBeFalse()
+		t.settle()
+		expect(differs(t, 275.0, 220.0, far)).toBeTrue()
+		t.close()
+	end
+
+	test "one with no room below grows up, out of what it opened from" do
+		Touch.setOn(true)
+		local t = Tester(Page(), width: 480, height: 400)
+		local was = t.pixel(275.0, 380.0)
+		showMenu(Under.host!, 100.0, 390.0, items: {MenuItem("Copy"), MenuItem("Paste"), MenuItem("Delete")}, above: 370.0)
+		t.pump()
+		expect(differs(t, 180.0, 355.0, was)).toBeTrue()
+		expect(differs(t, 105.0, 232.0, was)).toBeFalse()
+		t.settle()
+		expect(differs(t, 180.0, 232.0, was)).toBeTrue()
+		t.close()
+	end
+
+	test "closed, it is out of the way before it has faded" do
+		local t = Tester(Page(), width: 480, height: 400)
+		local handle = menu(100.0, 100.0)
+		t.settle()
+		handle.dismiss()
+		t.pump()
+		expect(handle.isOpen()).toBeTrue()
+		-- The keyboard is back where it was.
+		t.frame.focus.dispatchKey(t.frame.rootElement, KeyEvent(KeyEventKind.Down, "a", "", false, false, false, false))
+		expect(Under.said).toBe("a")
+		t.tapAt(400.0, 300.0, settles: false)
+		expect(Under.pressed).toBe(1)
+		t.settle()
+		expect(handle.isOpen()).toBeFalse()
+		t.close()
+	end
+
+	test "goes in about 70% of the time it came in" do
+		local t = Tester(Page(), width: 480, height: 400)
+		local handle = menu(100.0, 100.0)
+		local coming = 0
+		while handle.shown() < 1.0 do
+			t.pump()
+			coming += 1
+		end
+		handle.dismiss()
+		local going = 0
+		while handle.isOpen() do
+			t.pump()
+			going += 1
+		end
+		expect(coming <= 11).toBeTrue()
+		expect(going < coming and going >= coming / 2).toBeTrue()
+		t.close()
+	end
+
+	test "closed half way in, and opened again half way out, it goes on from there" do
+		local t = Tester(Page(), width: 480, height: 400)
+		local handle = menu(100.0, 100.0)
+		t.pump(3)
+		local at = handle.shown()
+		expect(at > 0.2 and at < 0.95).toBeTrue()
+		handle.dismiss()
+		t.pump()
+		expect(handle.shown() <= at and handle.shown() > at - 0.3).toBeTrue()
+		t.pump(2)
+		at = handle.shown()
+		expect(at > 0.0).toBeTrue()
+		expect(handle.reopen()).toBeTrue()
+		t.pump()
+		expect(handle.shown() >= at).toBeTrue()
+		t.settle()
+		expect(handle.shown()).toBe(1.0)
+		t.tap("Copy", AccessRole.MenuItem)
+		expect(Under.said).toBe("copy")
+		t.close()
+	end
+
+	test "with Reduce motion it fades where it is, its full size" do
+		Touch.setOn(true)
+		MotionPrefs.reduced = true
+		local t = Tester(Page(), width: 480, height: 400)
+		local was = t.pixel(275.0, 220.0)
+		menu(100.0, 100.0)
+		t.pump()
+		expect(differs(t, 275.0, 220.0, was)).toBeTrue()
+		t.close()
+	end
+
+	test "a layer built from how far it has come is still built for each step" do
+		local t = Tester(Page(), width: 480, height: 400)
+		local overlay = Under.host!.owner()!.overlay()
+		local entry = OverlayEntry(fn() -> View
+			return Frame()
+		end)
+		local handle = OverlayHandle(overlay, entry)
+		local seen: table<float> = {}
+		entry.builder = fn() -> View
+			Table.insert(seen, handle.progress())
+			return OverlayMotion(handle: handle, child: Text("Old way"))
+		end
+		overlay.insert(entry)
+		t.settle()
+		expect(#seen > 5).toBeTrue()
+		expect(seen[#seen]).toBe(1.0)
+		t.close()
+	end
+
+	test "a toast in the place of another leaves it to fade" do
+		local t = Tester(Page(), width: 480, height: 400)
+		showToast(Under.host!, "One")
+		t.wait(0.5)
+		showToast(Under.host!, "Two")
+		t.pump(2)
+		expect(t.has("One")).toBeTrue()
+		expect(t.has("Two")).toBeTrue()
+		t.wait(0.4)
+		expect(t.has("One")).toBeFalse()
+		expect(t.has("Two")).toBeTrue()
+		t.close()
+	end
+
+	test "a sheet follows a finger down, and is flung away the way it was going" do
+		Touch.setOn(true)
+		local t = Tester(Page(), width: 480, height: 400)
+		t.useFinger()
+		Under.show(true)
+		t.settle()
+		local built = Under.layer
+		local y = t.find("In a layer").frame.y
+		Headless.moveMouse(240.0, 200.0)
+		t.pump()
+		Headless.pressMouse(1)
+		t.pump()
+		for i = 1, 5 do
+			Headless.moveMouse(240.0, 200.0 + 16.0 * (i as float))
+			t.pump()
+		end
+		t.pump()
+		expect(t.find("In a layer").frame.y).toBe(y + 80.0)
+		Headless.moveMouse(240.0, 300.0)
+		t.pump()
+		Headless.moveMouse(240.0, 320.0)
+		t.pump()
+		Headless.releaseMouse(1)
+		t.pump()
+		expect(Under.cancels).toBe(1)
+		t.pump()
+		expect(t.find("In a layer").frame.y > y + 120.0).toBeTrue()
+		t.settle()
+		expect(t.has("In a layer")).toBeFalse()
+		expect(Under.layer).toBe(built)
+		t.useMouse()
+		t.close()
+	end
+
+	test "let go of early, or not to be pulled away, or kept by the app, a sheet springs back" do
+		Touch.setOn(true)
+		local t = Tester(Page(), width: 480, height: 400)
+		t.useFinger()
+		Under.show(true)
+		t.settle()
+		local y = t.find("In a layer").frame.y
+		t.dragAt(240.0, 200.0, 0.0, 40.0, steps: 40)
+		expect(Under.cancels).toBe(0)
+		expect(t.find("In a layer").frame.y).toBe(y)
+		-- Asked, and kept.
+		Under.refuses = true
+		t.dragAt(240.0, 200.0, 0.0, 160.0, steps: 6)
+		t.settle()
+		expect(Under.cancels).toBe(1)
+		expect(t.find("In a layer").frame.y).toBe(y)
+		-- One that can't be: it gives a little.
+		Under.pulls = false
+		Under.show(true)
+		t.settle()
+		t.dragAt(240.0, 200.0, 0.0, 180.0, steps: 6)
+		t.settle()
+		expect(Under.cancels).toBe(1)
+		expect(t.find("In a layer").frame.y).toBe(y)
+		t.useMouse()
+		t.close()
+	end
+
+	test "with Reduce motion a sheet still follows the finger, and is back in place at once" do
+		Touch.setOn(true)
+		MotionPrefs.reduced = true
+		local t = Tester(Page(), width: 480, height: 400)
+		t.useFinger()
+		Under.show(true)
+		t.settle()
+		local y = t.find("In a layer").frame.y
+		Headless.moveMouse(240.0, 200.0)
+		t.pump()
+		Headless.pressMouse(1)
+		t.pump()
+		Headless.moveMouse(240.0, 230.0)
+		t.pump(20)
+		expect(t.find("In a layer").frame.y).toBe(y + 30.0)
+		Headless.releaseMouse(1)
+		t.pump(3)
+		expect(t.find("In a layer").frame.y).toBe(y)
+		expect(Under.cancels).toBe(0)
+		t.dragAt(240.0, 200.0, 0.0, 180.0, steps: 6)
+		t.settle()
+		expect(Under.cancels).toBe(1)
+		expect(t.has("In a layer")).toBeFalse()
+		t.useMouse()
+		t.close()
+	end
+
+	test "a sheet asked for again as it goes turns round" do
+		local t = Tester(Page(), width: 480, height: 400)
+		Under.show(true)
+		t.settle()
+		local y = t.find("In a layer").frame.y
+		Under.show(false)
+		t.pump(6)
+		Under.show(true)
+		t.pump()
+		-- One of it, not a second over the first.
+		expect(#t.findAll("In a layer")).toBe(1)
+		t.settle()
+		expect(t.find("In a layer").frame.y).toBe(y)
+		t.close()
+	end
+end

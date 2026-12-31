@@ -2,24 +2,34 @@
 -- two frames.
 --
 -- `Appear` holds what is shown in a place that shows one thing at a
--- time: a pane, a view of a window, a volume chosen. Given another `id`,
--- what it showed fades out where it is while the new one fades in,
--- rising a little into place:
+-- time: a pane, a tab's page, a list and what stands there while it is
+-- empty or still loading. Given another `id`, what it showed fades out
+-- where it is while the new one fades in, rising a little into place:
 --
 --   Appear(PaneView(pane), id: pane.name)
+--   Appear(content, id: loading and "loading" or "loaded")
+--
+-- Built again with the same `id`, it only shows what it was given. Given
+-- back one that is still going, it turns round where it is. What it holds
+-- to begin with is simply there, or arrives as well (`arrives`).
 --
 -- `Presence` holds what is there only some of the time: a sheet, a
--- panel over the window. Given nothing where it had something, it keeps
--- the last of it on screen until it has gone (a `Sheet` in it retracts
--- as its dim fades), then lets go of it:
+-- panel over the window, a line of a form. Given nothing where it had
+-- something, it keeps the last of it on screen until it has gone (a
+-- `Sheet` in it retracts as its dim fades), then lets go of it:
 --
 --   Presence(sheet)      -- sheet: View?, nil once it is answered
+--   Presence(warning, fade: true, grows: true)    -- opens its own room
+--
+-- `MovingRows` is a column of rows that come, go and change places: see
+-- there.
 --
 -- What is going is still drawn, but no longer pressed: a shield over it
 -- takes the pointer, so a second click on its button does nothing.
 -- Painted, not built: each step only moves and fades what was drawn
 -- (uikit's `Motion`), so a large pane costs no more to bring in than to
--- show.
+-- show. What is going is not built again as it goes, nor what stays once
+-- it has gone.
 
 from shine import Graphics
 from core.Geometry import *
@@ -53,15 +63,20 @@ export class Appear extends View
 	-- How far it rises into place, in points; 0 for only a fade.
 	rise: float
 
-	fn init(child: View, id: string = "", rise: float? = nil, key: string? = nil)
+	-- Whether what it holds to begin with fades in as well, rather than
+	-- being there with the window it is in.
+	arrives: boolean
+
+	fn init(child: View, id: string = "", rise: float? = nil, arrives: boolean = false, key: string? = nil)
 		self.super(key)
 		self.child = claimed(child) ?? child
 		self.id = id
 		self.rise = rise ?? Space.s2
+		self.arrives = arrives
 	end
 
 	fn body(context: BuildContext) -> View
-		return Swap.build(context, self.child, self.id, self.rise, true)
+		return Swap.build(context, self.child, self.id, self.rise, true, self.arrives, false)
 	end
 end
 
@@ -73,26 +88,40 @@ export class Presence extends View
 	-- anything else held here is best faded.
 	fade: boolean
 
-	fn init(content: View? = nil, fade: boolean = false, key: string? = nil)
+	-- Whether the room it takes opens and closes with it, for one that
+	-- stands between others (a warning in a form, what a disclosure
+	-- holds): what is below moves over rather than jumps. What is round it
+	-- is laid out again for each frame of that; nothing is built.
+	grows: boolean
+
+	fn init(content: View? = nil, fade: boolean = false, grows: boolean = false, key: string? = nil)
 		self.super(key)
 		self.content = claimed(content)
 		self.fade = fade
+		self.grows = grows
 	end
 
 	fn body(context: BuildContext) -> View
 		local bag: table = context.data().scratch
-		-- Each time it is given something after nothing is a new arrival.
+		-- Each time it is given something after nothing is a new arrival,
+		-- unless the last is of the same kind and still on its way out:
+		-- that one turns round and comes back.
 		local had = bag.had == true
 		local has = self.content != nil
 		if has and not had then
-			bag.generation = ((bag.generation as integer?) ?? 0) + 1
+			local last = Swap.going(bag, "shown:" .. tostring((bag.generation as integer?) ?? 0))
+			if last == nil or not Element.canUpdate(last!.view, self.content!) then
+				bag.generation = ((bag.generation as integer?) ?? 0) + 1
+			end
 		end
+		-- There from the first, a line of a form does not open as the form
+		-- comes; a sheet asked for does.
 		bag.had = has
 		local id = "shown:" .. tostring((bag.generation as integer?) ?? 0)
 		if not has then
 			id = ""
 		end
-		return Swap.build(context, self.content, id, Space.s2, self.fade)
+		return Swap.build(context, self.content, id, Space.s2, self.fade, not self.grows, self.grows)
 	end
 
 	-- How far what holds `context` has gone: a function of 1 while it is
@@ -120,77 +149,129 @@ export class Presence extends View
 	end
 end
 
--- Something on its way out: what it was called, and what it showed.
-class Going
+-- Something shown, or on its way out: what it is called, the view, and
+-- that as it was built.
+class Shown
 	id: string
 	view: View
+	kept: KeptView
+	leaving: boolean = false
+	-- There from the first, with nothing to arrive.
+	there: boolean = false
 
 	fn init(id: string, view: View)
 		self.id = id
 		self.view = view
+		self.kept = KeptView(view)
 	end
 end
 
 -- The machinery both share: the thing shown now, keyed by its id, on
 -- top of whatever is still going, each in a `Phase`.
 class Swap
+	-- The most there are at once: gone through quickly (a sidebar walked
+	-- with the arrows), the one that has faded the most is let go of.
+	static const most: integer = 3
+
 	static fn build(
 		context: BuildContext,
 		child: View?,
 		id: string,
 		rise: float,
-		animate: boolean
+		animate: boolean,
+		arrives: boolean,
+		grows: boolean
 	) -> View
 		local owner: Element = context.element()
 		local bag: table = owner.data.scratch
-		local going = (bag.going as table<Going>?) ?? {}
+		local layers = (bag.layers as table<Shown>?) ?? {}
 
-		-- Something else now: what was shown starts to go.
-		local was = bag.id as string?
-		local last = bag.view as View?
-		if was != nil and was! != id and last != nil then
-			Table.insert(going, Going(was!, last!))
+		-- Built again only for something having gone: what is in it stays
+		-- as it is.
+		local own: boolean = bag.own == true and bag.by == owner.view
+		local first: boolean = bag.by == nil
+		bag.own = false
+		bag.by = owner.view
+
+		-- What is shown now last, over what is going; one that was going
+		-- and is asked for again is the one shown.
+		local now: Shown? = nil
+		local going: table<Shown> = {}
+		for layer in layers do
+			if child != nil and layer.id == id then
+				now = layer
+			else
+				layer.leaving = true
+				layer.kept = KeptView.of(layer.kept, layer.view, true)
+				Table.insert(going, layer)
+			end
 		end
-		bag.id = id
-		bag.view = child
-		bag.going = going
+		if child != nil then
+			if now == nil then
+				now = Shown(id, child!)
+				now!.there = first and not arrives
+			else
+				now!.kept = KeptView.of(now!.kept, child!, own)
+				now!.view = child!
+				now!.leaving = false
+			end
+			Table.insert(going, now!)
+		end
+		while #going > Swap.most do
+			Table.remove(going, 1)
+		end
+		bag.layers = going
 
-		local layers: table<View> = {}
-		for entry in going do
-			local gone = entry.id
-			Table.insert(layers, Phase(
-				entry.view,
+		local views: table<View> = {}
+		for layer in going do
+			local gone = layer
+			Table.insert(views, Phase(
+				layer.kept,
 				rise,
 				animate,
-				leaving: true,
+				leaving: layer.leaving,
+				there: layer.there,
+				grows: grows,
 				onGone: fn()
 					Swap.forget(owner, gone)
 				end,
-				key: "phase:" .. gone
+				key: "phase:" .. layer.id
 			))
-		end
-		if child != nil then
-			Table.insert(layers, Phase(child!, rise, animate, key: "phase:" .. id))
 		end
 		-- The one shown now sizes the place; what is going is laid out over
 		-- the same room.
-		local main = #layers
+		local main = #views
 		if child == nil then
 			main = 1
 		end
-		return Stacked(layers, main)
+		return Stacked(views, main)
 	end
 
-	-- `id` has gone all the way: it is let go of.
-	static fn forget(owner: Element, id: string) -> nil
-		local going = (owner.data.scratch.going as table<Going>?) ?? {}
-		local kept: table<Going> = {}
-		for entry in going do
-			if entry.id != id then
-				Table.insert(kept, entry)
+	-- The one called `id`, where it is on its way out.
+	static fn going(bag: table, id: string) -> Shown?
+		for layer in (bag.layers as table<Shown>?) ?? {} do
+			if layer.id == id and layer.leaving then
+				return layer
 			end
 		end
-		owner.data.scratch.going = kept
+		return nil
+	end
+
+	-- `gone` has gone all the way: it is let go of.
+	static fn forget(owner: Element, gone: Shown) -> nil
+		local bag: table = owner.data.scratch
+		local kept: table<Shown> = {}
+		for layer in (bag.layers as table<Shown>?) ?? {} do
+			if layer != gone or not layer.leaving then
+				Table.insert(kept, layer)
+			end
+		end
+		bag.layers = kept
+		-- Not where the app has had it built already in this frame: that
+		-- is for all of it.
+		if not owner.needsBuild() then
+			bag.own = true
+		end
 		owner.markNeedsBuild()
 	end
 end
@@ -202,6 +283,8 @@ class Phase extends View
 	rise: float
 	animate: boolean
 	leaving: boolean
+	there: boolean
+	grows: boolean
 	onGone: Action?
 
 	fn init(
@@ -209,6 +292,8 @@ class Phase extends View
 		rise: float,
 		animate: boolean,
 		leaving: boolean = false,
+		there: boolean = false,
+		grows: boolean = false,
 		onGone: Action? = nil,
 		key: string? = nil
 	)
@@ -217,6 +302,8 @@ class Phase extends View
 		self.rise = rise
 		self.animate = animate
 		self.leaving = leaving
+		self.there = there
+		self.grows = grows
 		self.onGone = onGone
 	end
 
@@ -228,7 +315,7 @@ class Phase extends View
 	-- moves itself, else there at once (its content arrives its own way).
 	fn motion(bag: table) -> AnimationController
 		local start = 1.0
-		if self.animate then
+		if self.animate and not self.there then
 			start = 0.0
 		end
 		local made = motionIn(bag, "shown", Durations.base, Easings.enter, start)
@@ -242,26 +329,33 @@ class Phase extends View
 	fn tick(el: Element, dt: float) -> nil
 		local bag: table = el.data.scratch
 		local shown = self.motion(bag)
-		if bag.begun != true then
-			bag.begun = true
-			if self.animate then
-				shown.forward()
+		-- Turned round, either way, from where it has got to.
+		if (bag.left == true) != self.leaving then
+			bag.left = self.leaving
+			if self.leaving then
+				shown.duration = Durations.away(Durations.base)
+				shown.setEasing(Easings.exit)
+			else
+				shown.duration = Durations.base
+				shown.setEasing(Easings.enter)
 			end
 		end
-		if self.leaving and bag.left != true then
-			bag.left = true
-			shown.duration = Durations.away(Durations.base)
-			shown.setEasing(Easings.exit)
-			shown.reverse()
-		end
-		if shown.step(Math.min(dt, 0.05)) then
+		shown.animate(not self.leaving)
+		if shown.step(dt) then
 			Repaint.requestMarked()
 		end
-		if self.leaving and shown.value <= 0.0 and bag.gone != true then
-			bag.gone = true
-			if self.onGone != nil then
-				self.onGone!()
+		if self.leaving and shown.value <= 0.0 then
+			if bag.gone != true then
+				bag.gone = true
+				if self.onGone != nil then
+					self.onGone!()
+				end
 			end
+		else
+			bag.gone = false
+		end
+		if not shown.isRunning() then
+			el.rest()
 		end
 	end
 
@@ -281,12 +375,67 @@ class Phase extends View
 		end
 		local shown: View = self.child
 		if self.animate then
-			local rise: float = MotionPrefs.travel(self.rise)
+			local rise: float = self.rise
 			shown = Motion(child: self.child, dy: fn() -> float
-				return (1.0 - at()) * rise
+				return (1.0 - at()) * MotionPrefs.travel(rise)
 			end, opacity: at)
 		end
+		if self.grows then
+			shown = Room(shown, at)
+		end
 		return Stacked({shown, Shield(self.leaving)}, 1)
+	end
+end
+
+-- As much of its child's height as `share` says, the rest cut off: the
+-- room something opens as it comes. Laid out for each step, as what is
+-- below it moves; its child is not.
+class Room extends SingleChildView
+	share: fn() -> float
+
+	fn init(child: View, share: fn() -> float, key: string? = nil)
+		self.super(child, key)
+		self.share = share
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	-- With Reduce motion the room is there from the first to the last.
+	fn open() -> float
+		if MotionPrefs.reduced then
+			return 1.0
+		end
+		local share: fn() -> float = self.share
+		return Math.clamp(share(), 0.0, 1.0)
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if self.open() != (el.data.scratch.open as float?) then
+			el.markNeedsLayout()
+			Repaint.requestMarked()
+		end
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local child = el.childAt(1)!
+		local open = self.open()
+		el.data.scratch.open = open
+		local size = child.layout(Constraints(constraints.minWidth, constraints.maxWidth, 0.0, constraints.maxHeight))
+		child.offset = Offset(0.0, 0.0)
+		return Size(size.width, size.height * open)
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		if self.open() >= 1.0 then
+			el.paintChildren(x, y)
+			return
+		end
+		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+		Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+		el.paintChildren(x, y)
+		Graphics.setScissor(sx, sy, sw, sh)
 	end
 end
 
@@ -328,7 +477,7 @@ end
 -- Over what is going: takes every press there, and hides it from the
 -- pointer, so nothing on its way out is pressed a second time. Nothing
 -- at all while `on` is false.
-class Shield extends View
+export class Shield extends View
 	on: boolean
 
 	fn init(on: boolean, key: string? = nil)
@@ -346,5 +495,322 @@ class Shield extends View
 
 	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
 		return self.on and inside
+	end
+end
+
+-- A column of rows that come, go and change places, each `key`ed by what
+-- it is of. A row added fades in where it stands as those below make room
+-- for it; one taken out fades away as they close up over it; one that
+-- changed places slides to its new one. What is under the column moves
+-- with its foot.
+--
+--     MovingRows(spacing: Space.s1) do
+--         for task in tasks do
+--             TaskRow(task, key: task.id)
+--         end
+--     end
+--
+-- Used where a `VStack` was, as wide as it is given. What it costs: each
+-- change builds the rows once, as it would in a `VStack`; while they move,
+-- the column is laid out again for each frame, and what it is in, up to
+-- the window, but none of the rows, and nothing is built. Every row is
+-- built, in sight or not: for a list of hundreds, `LazyList`. All of the
+-- rows replaced at once is another list, shown in place: that is
+-- `Appear`'s.
+export class MovingRows extends View
+	children: table<View>
+	spacing: float
+
+	-- About how long a row takes to its new place, in seconds.
+	static const response: float = 0.3
+
+	fn init(
+		children: table<View> = {},
+		spacing: float = 0.0,
+		key: string? = nil,
+		content: Action? = nil
+	)
+		self.super(key)
+		self.children = childrenOf(children, content)
+		self.spacing = spacing
+	end
+
+	fn body(context: BuildContext) -> View
+		local owner: Element = context.element()
+		local bag: table = owner.data.scratch
+		local was = (bag.rows as table<RowPlace>?) ?? {}
+		local first: boolean = bag.by == nil
+		local own: boolean = bag.own == true and bag.by == owner.view
+		bag.own = false
+		bag.by = owner.view
+
+		local known: table<string, RowPlace> = {}
+		local shown: integer = 0
+		for row in was do
+			known[row.id] = row
+			if not row.leaving then
+				shown += 1
+			end
+			row.leaving = true
+		end
+
+		local rows: table<RowPlace> = {}
+		local stayed: integer = 0
+		local at: integer = 0
+		for child in self.children do
+			at += 1
+			local id = child.key ?? "at " .. tostring(at)
+			local row: RowPlace? = known[id]
+			if row == nil then
+				row = RowPlace(id, child)
+			else
+				-- Of two under one key, the second is a row of its own.
+				Table.removeKey(known, id)
+				row!.kept = KeptView.of(row!.kept, child, own)
+				row!.leaving = false
+				stayed += 1
+			end
+			Table.insert(rows, row!)
+		end
+
+		-- Nothing of what was there is there now: another list.
+		local another: boolean = first or (stayed == 0 and shown > 0 and #rows > 0)
+		if another then
+			for row in rows do
+				row.fade.value = 1.0
+			end
+			bag.tall = nil
+		end
+
+		-- What is going is drawn first, under those that close over it.
+		local all: table<RowPlace> = {}
+		if not another then
+			for row in was do
+				if row.leaving then
+					Table.insert(all, row)
+				end
+			end
+		end
+		for row in rows do
+			Table.insert(all, row)
+		end
+		bag.rows = all
+
+		return RowColumn(all, self.spacing, bag, fn()
+			local left: table<RowPlace> = {}
+			for row in (bag.rows as table<RowPlace>?) ?? {} do
+				if not row.leaving or row.fade.value > 0.0 then
+					Table.insert(left, row)
+				end
+			end
+			bag.rows = left
+			if not owner.needsBuild() then
+				bag.own = true
+			end
+			owner.markNeedsBuild()
+		end)
+	end
+end
+
+-- A row of `MovingRows`: where it is on its way to its place, and how far
+-- it has come or gone.
+class RowPlace
+	id: string
+	kept: KeptView
+	leaving: boolean = false
+	down: Spring
+	fade: AnimationController
+	-- Whether it has been given a place yet.
+	placed: boolean = false
+
+	fn init(id: string, view: View)
+		self.id = id
+		self.kept = KeptView(view)
+		self.down = Spring(0.0, MovingRows.response)
+		self.fade = AnimationController(duration: Durations.base, easing: Easings.enter)
+	end
+end
+
+-- The rows laid out one below another, each where it has got to.
+class RowColumn extends View
+	rows: table<RowPlace>
+	spacing: float
+	bag: table
+	onGone: Action
+
+	fn init(rows: table<RowPlace>, spacing: float, bag: table, onGone: Action)
+		self.super(nil)
+		self.rows = rows
+		self.spacing = spacing
+		self.bag = bag
+		self.onGone = onGone
+	end
+
+	fn childViews() -> table<View>
+		local views: table<View> = {}
+		for row in self.rows do
+			Table.insert(views, RowFace(row, key: row.id))
+		end
+		return views
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local wide: float = constraints.maxWidth
+		local each = Constraints(0.0, wide, 0.0, Math.huge)
+		if wide < Math.huge then
+			each = Constraints(wide, wide, 0.0, Math.huge)
+		end
+
+		-- Another width is another layout (a window resized): the rows are
+		-- where it has them, none on its way there.
+		local settled: boolean = MotionPrefs.reduced or self.bag.wide != wide or self.bag.tall == nil
+		self.bag.wide = wide
+
+		local y: float = 0.0
+		local across: float = 0.0
+		for i = 1, el.childCount() do
+			local kid = el.childAt(i)!
+			local row = self.rows[i]!
+			local size = kid.layout(each)
+			across = Math.max(across, size.width)
+			if not row.leaving then
+				if settled or not row.placed then
+					row.down.snap(y)
+				elseif row.down.target != y then
+					if row.down.resting() then
+						row.down.begin()
+					end
+					row.down.target = y
+				end
+				row.placed = true
+				y += size.height + self.spacing
+			end
+			kid.offset = Offset(0.0, row.down.at)
+		end
+		local total: float = Math.max(y - self.spacing, 0.0)
+
+		local tall = (self.bag.tall as Spring?) ?? Spring(total, MovingRows.response)
+		self.bag.tall = tall
+		if settled then
+			tall.snap(total)
+		elseif tall.target != total then
+			if tall.resting() then
+				tall.begin()
+			end
+			tall.target = total
+		end
+
+		if self.moving() then
+			el.wake()
+			Repaint.requestMarked()
+		end
+		return constraints.constrain(Size(across, tall.at))
+	end
+
+	local fn moving() -> boolean
+		local tall = self.bag.tall as Spring?
+		if tall != nil and not tall!.resting() then
+			return true
+		end
+		for row in self.rows do
+			if not row.down.resting() or row.leaving or row.fade.value < 1.0 then
+				return true
+			end
+		end
+		return false
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if not self.moving() then
+			el.rest()
+			return
+		end
+		local near: float = 0.5 / Math.max(Display.scale(), 0.5)
+		local moved: boolean = false
+		local gone: boolean = false
+		for i = 1, el.childCount() do
+			local row = self.rows[i]!
+			if row.leaving then
+				row.fade.duration = Durations.away(Durations.base)
+				row.fade.setEasing(Easings.exit)
+			end
+			row.fade.animate(not row.leaving)
+			if row.fade.step(dt) then
+				moved = true
+			end
+			if row.leaving and row.fade.value <= 0.0 then
+				gone = true
+			end
+			if row.down.step(dt, near) then
+				moved = true
+				el.childAt(i)!.offset = Offset(0.0, row.down.at)
+			end
+		end
+		local tall = self.bag.tall as Spring?
+		if tall != nil and tall!.step(dt, near) then
+			moved = true
+			el.markNeedsLayout()
+		end
+		if moved then
+			Repaint.moving()
+			el.markNeedsPaint()
+		end
+		if gone then
+			self.onGone()
+		end
+	end
+
+	-- Cut off at its foot while that moves: a row on its way out is past
+	-- it, over what is below.
+	fn paint(el: Element, x: float, y: float) -> nil
+		local tall = self.bag.tall as Spring?
+		if tall == nil or tall!.resting() then
+			el.paintChildren(x, y)
+			return
+		end
+		local m: float = Element.paintMargin
+		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+		Graphics.intersectScissor(x - m, y - m, el.size.width + 2.0 * m, el.size.height + m)
+		el.paintChildren(x, y)
+		Graphics.setScissor(sx, sy, sw, sh)
+	end
+end
+
+-- A row as it is drawn: as strongly as it has come, and not pressed once
+-- it is going.
+class RowFace extends View
+	row: RowPlace
+
+	fn init(row: RowPlace, key: string? = nil)
+		self.super(key)
+		self.row = row
+	end
+
+	fn childViews() -> table<View>
+		return {self.row.kept, Shield(self.row.leaving)}
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local size = el.childAt(1)!.layout(constraints)
+		el.childAt(1)!.offset = Offset(0.0, 0.0)
+		el.childAt(2)!.layout(Constraints.tight(size))
+		el.childAt(2)!.offset = Offset(0.0, 0.0)
+		return size
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local shown: float = self.row.fade.value
+		if shown >= 1.0 then
+			el.paintChildren(x, y)
+		elseif shown > 0.0 then
+			local was: float = Graphics.getOpacity()
+			Graphics.setOpacity(was * shown)
+			el.paintChildren(x, y)
+			Graphics.setOpacity(was)
+		end
 	end
 end

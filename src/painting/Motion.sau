@@ -108,8 +108,20 @@ export class Motion extends SingleChildView
 
 	-- Made hidden, it is hidden at once: until its first tick it was there
 	-- to be pressed, and took a finger that came down in that frame.
+	--
+	-- And where it starts from is noted: moved by its first tick, it is
+	-- drawn again for that frame too. Only looked at from the first tick
+	-- on, everything that came in did so a frame late.
 	fn mounting(el: Element) -> nil
-		self.hide(el, self.strength())
+		local sx: float, sy: float = self.shift(Display.scale())
+		local opacity: float = self.strength()
+		local scratch: table = el.data.scratch
+
+		scratch.motionX = sx
+		scratch.motionY = sy
+		scratch.motionOpacity = opacity
+
+		self.hide(el, opacity)
 	end
 
 	local fn hide(el: Element, opacity: float) -> nil
@@ -182,6 +194,11 @@ export class Motion extends SingleChildView
 
 		scratch.motionX = sx
 		scratch.motionY = sy
+
+		-- Something else may be under a pointer that keeps still.
+		if lx != sx or ly != sy or (was! > 0.0) != (opacity > 0.0) then
+			Repaint.moving()
+		end
 
 		local m: float = Element.paintMargin
 		local w: float = el.size.width

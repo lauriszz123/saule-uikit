@@ -14,6 +14,7 @@ from core.Tween import *
 from core.Callbacks import *
 from framework.Diagnostics import *
 from gestures.Gesture import *
+from gestures.Pressable import *
 from layout.Boxes import *
 from layout.Stacks import *
 from layout.ZStack import *
@@ -308,12 +309,13 @@ export class TabLabel extends View
 		)
 
 		return GestureArea(
-			child: content,
+			child: PressFace(content, scratch.scratch, rests: true),
 			onTap: self.onSelected,
 			onHover: fn(inside: boolean)
 				scratch.hovered = inside
 				context.markNeedsBuild()
-			end
+			end,
+			onPressing: PressFace.follow(scratch.scratch)
 		)
 	end
 end
@@ -480,13 +482,11 @@ export class TabTrack extends View
 		return true
 	end
 
-	local fn trackers(el: Element) -> table<Tracker>
+	local fn thrown(el: Element) -> table<Snap>
 		local at: table<float> = self.chosen(el)
 		local bag: table = el.data.scratch
-		local left: Tracker = trackerIn(bag, "left", at[1]!, Durations.fast, Easings.move)
-		local wide: Tracker = trackerIn(bag, "wide", at[2]!, Durations.fast, Easings.move)
 
-		return {left, wide}
+		return {snapIn(bag, "left", at[1]!, 0.1), snapIn(bag, "wide", at[2]!, 0.1)}
 	end
 
 	fn tick(el: Element, dt: float) -> nil
@@ -496,23 +496,20 @@ export class TabTrack extends View
 			return
 		end
 
-		local moved: boolean = false
-
-		for tracker: Tracker in self.trackers(el) do
-			if tracker.step(dt) then
-				moved = true
-			end
-		end
-
-		if moved then
+		if stepSnaps(el, self.thrown(el), {}, dt) then
 			el.markNeedsPaint()
 		end
 	end
 
 	fn paint(el: Element, x: float, y: float) -> nil
-		local now: table<Tracker> = self.trackers(el)
-		local left: float = now[1]!.current
-		local wide: float = now[2]!.current
+		local now: table<Snap> = self.thrown(el)
+		local left: float = now[1]!.at
+		local wide: float = now[2]!.at
+
+		-- Laid out somewhere else since it came to rest.
+		if now[1]!.moving() or now[2]!.moving() then
+			el.wake()
+		end
 
 		if self.pill then
 			if wide > 0.0 then

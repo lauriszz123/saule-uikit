@@ -14,6 +14,13 @@
 -- blurred and dimmed under it. With a pointer it comes down a little
 -- from above, as a Mac's sheet drops from its title bar; by touch it
 -- rises a little, as an iPad's alert does.
+--
+-- A finger on its bare parts drags it down, as an iPad's: one
+-- that a click outside cancels (`cancelOutside`), or that says it can be
+-- (`pulls`), follows the finger and is cancelled where it is flung down or
+-- let go of far enough, going on the way it was thrown. Any other gives a
+-- little and springs back.
+from shine import Mouse
 from core.Geometry import *
 from core.Tokens import *
 from core.Semantics import *
@@ -55,10 +62,19 @@ export class Sheet extends View
 	-- of settings, which keeps what was changed either way.
 	cancelOutside: boolean
 
-	-- How far it travels as it comes: down from above with a pointer, up
-	-- from below by touch.
-	static const drop: float = 18.0
-	static const rise: float = 14.0
+	-- Whether drawing it down by a finger is Cancel as well: as
+	-- `cancelOutside`, unless it says.
+	pulls: boolean
+
+	-- How far down it has to be let go of to be cancelled, in points, the
+	-- speed it had counted in (`carry` seconds of it), and how fast at the
+	-- least it goes on down then, in points a second.
+	static const far: float = 120.0
+	static const carry: float = 0.15
+	static const thrown: float = 900.0
+
+	-- How much of the finger's way one that can't be pulled away gives.
+	static const give: float = 0.2
 
 	fn init(
 		content: View,
@@ -67,6 +83,7 @@ export class Sheet extends View
 		onReturn: Action? = nil,
 		holdKeys: boolean = false,
 		cancelOutside: boolean = false,
+		pulls: boolean? = nil,
 		key: string? = nil
 	)
 		self.super(key)
@@ -77,6 +94,7 @@ export class Sheet extends View
 		self.onReturn = onReturn
 		self.holdKeys = holdKeys
 		self.cancelOutside = cancelOutside
+		self.pulls = pulls ?? cancelOutside
 	end
 
 	-- What it is to a screen reader.
@@ -88,19 +106,138 @@ export class Sheet extends View
 		return true
 	end
 
-	-- Coming in: the window softens and dims, and the card fades in moving
-	-- a little (`shown`). Started the first time it is drawn.
-	fn tick(el: Element, dt: float) -> nil
-		local shown: AnimationController = motionIn(el.data.scratch, "shown", Durations.slow, Easings.enter)
+	-- How far in it is, made with the first step taken: the frame it is
+	-- shown in already has some of it.
+	static local fn coming(bag: table) -> AnimationController
+		local made: boolean = bag.shown == nil
+		local shown: AnimationController = motionIn(bag, "shown", Durations.slow, Easings.enter)
 
-		if el.data.scratch.begun != true then
-			el.data.scratch.begun = true
+		if made then
 			shown.forward()
+			shown.step(MotionPrefs.first)
 		end
 
-		if shown.step(Math.min(dt, 0.05)) then
+		return shown
+	end
+
+	-- How far down from its place it has been drawn, in points.
+	static local fn pull(bag: table) -> Spring
+		local had = bag.pull as Spring?
+
+		if had != nil then
+			return had!
+		end
+
+		local made: Spring = Spring(0.0, 0.35)
+		bag.pull = made
+
+		return made
+	end
+
+	-- Coming in: the window softens and dims, and the card fades in moving
+	-- a little (`shown`); and following the finger, springing back from it,
+	-- or going on down as it was thrown (`pull`).
+	fn tick(el: Element, dt: float) -> nil
+		local bag: table = el.data.scratch
+		local shown: AnimationController = Sheet.coming(bag)
+		local pull: Spring = Sheet.pull(bag)
+
+		if shown.step(dt) then
 			Repaint.requestMarked()
 		end
+
+		if bag.dragging == true then
+			-- How fast the finger has it going, for when it lets go.
+			local was: float = (bag.pullWas as float?) ?? pull.at
+
+			if dt > 0.0 then
+				pull.speed = pull.speed * 0.5 + ((pull.at - was) / dt) * 0.5
+			end
+
+			bag.pullWas = pull.at
+
+			return
+		end
+
+		if bag.thrown == true then
+			bag.since = ((bag.since as float?) ?? 0.0) + dt
+
+			-- Still wanted, whatever it answered (it asks something first):
+			-- back into place.
+			if ((bag.since as float?) ?? 0.0) > 0.1 and Presence.leaving(el.context())() >= 1.0 then
+				bag.thrown = false
+				pull.begin()
+			else
+				pull.at = pull.at + pull.speed * MotionPrefs.frame(dt)
+				Repaint.requestMarked()
+
+				return
+			end
+		end
+
+		if MotionPrefs.reduced and pull.at != 0.0 then
+			pull.snap(0.0)
+			Repaint.requestMarked()
+		elseif pull.step(dt, 0.5) then
+			Repaint.requestMarked()
+		end
+	end
+
+	-- What a finger on the card does. Where it is in the window: the card
+	-- moves under it.
+	local fn dragged(card: View, bag: table) -> View
+		local pulls: boolean = self.pulls
+		local onCancel: Action = self.onCancel
+
+		return GestureArea(child: card, onTap: fn()
+		end, onTapDown: fn()
+			-- A mouse has Escape, and the window round it.
+			if not Mouse.isTouch() then
+				return
+			end
+
+			bag.dragFrom = pointerPosition().dy - Sheet.pull(bag).at
+			bag.dragging = true
+			bag.pullWas = nil
+			bag.thrown = false
+			Sheet.pull(bag).speed = 0.0
+		end, onDragTo: fn(x: float, y: float)
+			if bag.dragging != true then
+				return
+			end
+
+			local down: float = pointerPosition().dy - ((bag.dragFrom as float?) ?? 0.0)
+
+			if not pulls then
+				down = down * Sheet.give
+			elseif down < 0.0 then
+				-- Up, it gives a little and no more.
+				down = down * Sheet.give
+			end
+
+			Sheet.pull(bag).at = down
+		end, onTapUp: fn()
+			if bag.dragging != true then
+				return
+			end
+
+			bag.dragging = false
+
+			local pull: Spring = Sheet.pull(bag)
+
+			if pulls and pull.at > 0.0 and pull.at + pull.speed * Sheet.carry > Sheet.far then
+				bag.thrown = true
+				bag.since = 0.0
+				pull.speed = atLeast(pull.speed, Sheet.thrown)
+
+				-- With Reduce motion it fades from where it was let go of.
+				if MotionPrefs.reduced then
+					pull.speed = 0.0
+				end
+
+				onCancel()
+			end
+		end)
 	end
 
 	fn body(context: BuildContext) -> View
@@ -109,21 +246,13 @@ export class Sheet extends View
 		-- How far it has come, and (in a `Presence`, once answered) how far
 		-- it has gone again: it leaves the way it came.
 		local away = Presence.leaving(context)
+		local coming: AnimationController = Sheet.coming(bag)
+		local pull: Spring = Sheet.pull(bag)
 		local shown = fn() -> float
-			local motion = bag.shown as AnimationController?
-
-			if motion == nil then
-				return 0.0
-			end
-
-			return motion!.value * away()
+			return coming.value * away()
 		end
 
-		local travel: float = MotionPrefs.travel(-Sheet.drop)
-
-		if Touch.on() then
-			travel = MotionPrefs.travel(Sheet.rise)
-		end
+		local travel: float = MotionPrefs.travel(Dialogs.rise())
 
 		local onCancel: Action = self.onCancel
 		local onReturn: Action? = self.onReturn
@@ -132,9 +261,13 @@ export class Sheet extends View
 		end
 
 		local card: View = Dialogs.card(self.content, self.width, nil)
-		local held: View = GestureArea(child: card, onTap: nothing)
+		local held: View = self.dragged(card, bag)
 		local moving: View = Motion(child: held.centered(), dy: fn() -> float
-			return (1.0 - shown()) * travel
+			if bag.thrown == true then
+				return pull.at
+			end
+
+			return (1.0 - shown()) * travel + pull.at
 		end, opacity: shown)
 
 		local layers: table<View> = {}
@@ -156,7 +289,10 @@ export class Sheet extends View
 			top: 0.0,
 			right: 0.0,
 			bottom: 0.0,
-			child: Motion(child: Spacer().background(Dialogs.dim()), opacity: shown)
+			-- Drawn down, it lets the window behind through again.
+			child: Motion(child: Spacer().background(Dialogs.dim()), opacity: fn() -> float
+				return shown() * (1.0 - 0.6 * Math.clamp(pull.at / 400.0, 0.0, 1.0))
+			end)
 		))
 		Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: moving))
 

@@ -7,6 +7,7 @@ from core.TextStyle import *
 from framework.Framework import *
 from painting.Paint import *
 from gestures.Gesture import *
+from gestures.Pressable import *
 from core.ThemeData import *
 from Theme import *
 from core.Input import *
@@ -108,9 +109,14 @@ export class Icon extends View
 	size: float
 	color: Color?
 
-	fn init(codepoint: integer = 0, size: float = 20.0, color: Color? = nil, key: string? = nil)
+	-- Its colour asked for as it is drawn, in place of `color`: one that
+	-- fades is drawn again, not built (`IconButton`).
+	tint: (fn() -> Color)?
+
+	fn init(codepoint: integer = 0, size: float = 20.0, color: Color? = nil, key: string? = nil, tint: (fn() -> Color)? = nil)
 		self.super(key)
 
+		self.tint = tint
 		self.codepoint = codepoint
 		self.size = size
 		self.color = color
@@ -136,6 +142,10 @@ export class Icon extends View
 		local codepoint: integer = Icons.facing(self.codepoint)
 
 		local ink: Color = self.color ?? Colors.text
+		if self.tint != nil then
+			local asked: fn() -> Color = self.tint!
+			ink = asked()
+		end
 
 		-- Over glass, the shadow text beside it has (`TextStyle.castShadow`).
 		local shaded: boolean = TextStyle.shadowFor(ink) > 0.0
@@ -158,7 +168,7 @@ export class Icon extends View
 		local previous: Font = Graphics.getFont()
 		Graphics.setFont(handle!)
 
-		local tint: Color = self.color ?? Colors.text
+		local tint: Color = ink
 		tint.apply()
 
 		local scale: float = Display.scale()
@@ -339,17 +349,20 @@ export class IconButton extends View
 		return true
 	end
 
-	fn tick(el: Element, dt: float) -> nil
-		local bag: table = el.data.scratch
-		local motions: table<AnimationController> = {
-			motionOn(bag, "hover", self.enabled and el.data.hovered == true, Durations.hover),
-			motionOn(bag, "press", self.enabled and el.data.pressed == true, Durations.press),
-			motionOn(bag, "focus", self.enabled and el.data.focused == true, Durations.focus),
+	-- Each fades, and is only drawn for it.
+	local fn motions(data: ElementData) -> table<AnimationController>
+		local bag: table = data.scratch
+		return {
+			motionOn(bag, "hover", self.enabled and data.hovered == true, Durations.hover),
+			pressMotion(bag, self.enabled and bag.down == true),
+			motionOn(bag, "focus", self.enabled and data.focused == true, Durations.focus),
 			motionOn(bag, "usable", self.enabled, Durations.fast)
 		}
+	end
 
-		if stepMotions(el, motions, dt) then
-			el.markNeedsBuild()
+	fn tick(el: Element, dt: float) -> nil
+		if stepMotions(el, self.motions(el.data), dt) then
+			el.markNeedsPaint()
 		end
 	end
 
@@ -358,61 +371,63 @@ export class IconButton extends View
 		local scratch: ElementData = context.data()
 		local node: FocusNode = nodeFor(scratch)
 		local bag: table = scratch.scratch
-		local hoverAt: float = motionOn(bag, "hover", self.enabled and scratch.hovered == true, Durations.hover).value
-		local pressAt: float = motionOn(bag, "press", self.enabled and scratch.pressed == true, Durations.press).value
-		local focusAt: float = motionOn(bag, "focus", self.enabled and scratch.focused == true, Durations.focus).value
-		local usableAt: float = motionOn(bag, "usable", self.enabled, Durations.fast).value
+		local lit: table<AnimationController> = self.motions(scratch)
 
 		-- Muted at rest, full under the pointer on a faint fill that
 		-- deepens pressed; dimmed when it cannot be used.
-		local rest: Color = self.color ?? theme.textMuted
-		local ink: Color = rest.lerp(self.color ?? theme.text, hoverAt)
-		ink = ink.lerp(Colors.textDisabled(), 1.0 - usableAt)
-
-		local fill: Color = Colors.fill(Colors.text).withAlpha(0.08 * hoverAt + 0.08 * pressAt)
-		local edge: Color = Colors.focusRing().withAlpha(0.0)
-		if KeyboardMode.on then
-			edge = Colors.focusRing().withAlpha(focusAt)
+		local ink = fn() -> Color
+			local rest: Color = self.color ?? theme.textMuted
+			local shown: Color = rest.lerp(self.color ?? theme.text, atLeast(lit[1]!.value, lit[2]!.value))
+			return shown.lerp(Colors.textDisabled(), 1.0 - lit[4]!.value)
+		end
+		local fill = fn() -> Color
+			return Colors.fill(Colors.text).withAlpha(0.08 * lit[1]!.value + 0.08 * lit[2]!.value)
+		end
+		local edge = fn() -> Color?
+			if not KeyboardMode.on then
+				return nil
+			end
+			return Colors.focusRing().withAlpha(lit[3]!.value)
 		end
 		local target: float = Touch.pick(28.0, 44.0)
-
-		local inner: View = Box(
-			color: fill,
-			border: edge,
-			radius: Radius.sm(),
+		local held: Box = Box(
 			padding: EdgeInsets.all(Space.s1),
 			alignment: Alignment.center(),
-			child: Icon(self.icon, self.size, ink)
-		).frame(minWidth: target, minHeight: target)
-
-		if not self.enabled then
-			return inner
-		end
+			child: Icon(self.icon, self.size, tint: ink)
+		)
+		local inner: View = PressFace(
+			LitGround(held, fill, radius: Radius.sm(), edge: edge).frame(minWidth: target, minHeight: target),
+			bag,
+			rests: true
+		)
 
 		local tappable: View = Focus(
 			child: GestureArea(
 				child: inner,
 				onTap: self.onPressed,
 				onTapDown: fn()
-					scratch.pressed = true
 					node.requestFocus()
-					context.markNeedsBuild()
-				end,
-				onTapUp: fn()
-					scratch.pressed = false
-					context.markNeedsBuild()
 				end,
 				onHover: fn(inside: boolean)
 					scratch.hovered = inside
-					context.markNeedsBuild()
-				end
+					stirred(context)
+				end,
+				onPressing: fn(on: boolean)
+					bag.down = on
+					PressFace.stir(bag)
+					stirred(context)
+				end,
+				enabled: self.enabled
 			),
 			node: node,
 			autofocus: self.autofocus,
+			enabled: self.enabled,
 			onKeyDown: fn(event: KeyEvent)
 				if not isActivator(event) then
 					return false
 				end
+
+				GestureArea.flash(context.element())
 
 				local callback: Action? = self.onPressed
 				if callback != nil then
@@ -423,7 +438,7 @@ export class IconButton extends View
 			end,
 			onFocusChange: fn(gained: boolean)
 				scratch.focused = gained
-				context.markNeedsBuild()
+				stirred(context)
 			end
 		)
 

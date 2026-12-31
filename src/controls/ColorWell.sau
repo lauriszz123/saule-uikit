@@ -9,6 +9,7 @@ from core.Callbacks import *
 from framework.Framework import *
 from Theme import *
 from gestures.Gesture import *
+from gestures.Pressable import *
 from layout.Boxes import *
 from layout.Stacks import *
 from layout.ZStack import *
@@ -87,7 +88,7 @@ export class ColorWell extends View
 		if not self.enabled then
 			return face
 		end
-		return GestureArea(child: face, onTap: fn()
+		return Pressable(face, onTap: fn()
 			self.open(context)
 		end)
 	end
@@ -213,10 +214,11 @@ export fn showColorPopover(
 				handle.dismiss()
 			end,
 			child: Focus(
-				modal: true,
+				-- Closed, the keyboard is back where it was at once.
+				modal: not handle.isClosing(),
 				tabStop: false,
 				onKeyDown: fn(event: KeyEvent)
-					if event.key == "escape" then
+					if event.key == "escape" and not handle.isClosing() then
 						handle.dismiss()
 						return true
 					end
@@ -230,7 +232,7 @@ export fn showColorPopover(
 						width: wide,
 						child: OverlayMotion(
 							handle: handle,
-							rise: 6.0,
+							at: Offset(x, y),
 							child: Glass.surface(
 								ColorPopoverBody(value, onChanged, opacity).padding(pad),
 								Radius.xl()
@@ -379,7 +381,7 @@ export class ColorPopoverBody extends View
 			for i = 1, across do
 				local at = line * across + i
 				local slot = ColorSlot(ColorPopoverBody.kept[at]).frame(width: cell, height: cell)
-				Table.insert(cells, GestureArea(child: slot, onTap: fn()
+				Table.insert(cells, Pressable(slot, onTap: fn()
 					local there: Color? = ColorPopoverBody.kept[at]
 					if there == nil then
 						ColorPopoverBody.kept[at] = now
@@ -468,7 +470,7 @@ export class ColorPopoverBody extends View
 	-- (Return), and a button copying it.
 	static fn field(text: string, set: ValueChanged<Color>) -> View
 		local h = ColorPopoverBody.row
-		local copy = GestureArea(child: CopyGlyph().frame(width: h + 4.0, height: h), onTap: fn()
+		local copy = Pressable(CopyGlyph().frame(width: h + 4.0, height: h), onTap: fn()
 			Clipboard.set(text)
 		end)
 		local typed = TextField(

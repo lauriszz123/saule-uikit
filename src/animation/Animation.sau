@@ -56,6 +56,24 @@ export class MotionPrefs
 
 		return distance
 	end
+
+	-- The most a motion goes on by in one frame: `first` for the frame a
+	-- run starts on, `most` for those after. The frame before a run's
+	-- first is the one that built what is coming in, which on a tablet's
+	-- Atom takes a tenth of a second and more: counted, the motion was
+	-- half over before any of it was seen. A frame later than `most` has
+	-- it go on from where it was, slower, rather than jump.
+	static const first: float = 1.0 / 60.0
+	static const most: float = 0.05
+
+	-- `dt` as a run goes on by it (`first`, `most`).
+	static fn frame(dt: float, starting: boolean = false) -> float
+		if starting then
+			return atMost(dt, MotionPrefs.first)
+		end
+
+		return atMost(dt, MotionPrefs.most)
+	end
 end
 
 -- A 0..1 value that advances with the frame clock.
@@ -94,6 +112,9 @@ export class AnimationController
 	-- Seconds *this* run takes. Equal to `duration` for a full sweep, and
 	-- shorter for a partial one, so the value always moves at the same speed.
 	local runtime: float
+
+	-- Whether the current run has yet to take its first step.
+	local starting: boolean = false
 
 	fn init(
 		duration: float = 0.3,
@@ -226,6 +247,7 @@ export class AnimationController
 		self.value = origin
 		self.elapsed = 0.0
 		self.running = true
+		self.starting = true
 		self.tween.start(seconds)
 	end
 
@@ -243,6 +265,12 @@ export class AnimationController
 			return true
 		end
 
+		-- Something that goes round for ever keeps the clock's time.
+		if not self.repeats and not self.autoReverse then
+			dt = MotionPrefs.frame(dt, self.starting)
+		end
+
+		self.starting = false
 		self.elapsed = self.elapsed + dt
 
 		-- The tween eases 0 → 1 over the run; the endpoints turn that into a
@@ -509,6 +537,144 @@ export fn trackerIn(
 	scratch[name] = made
 
 	return made
+end
+
+-- A place that is headed for on a spring, slowing into it without going
+-- past: what comes and goes under a finger, or may be turned round half
+-- way. Turned round it keeps the speed it has, and a finger letting go
+-- hands it its own (`speed`), so that nothing about it ever jumps.
+--
+--     local slide: Spring = Spring(1.0, response: 0.42)
+--     slide.target = 0.0
+--     if slide.step(dt, 0.001) then
+--         el.markMoved()
+--     end
+--
+-- `response` is about how long it takes, in seconds, as iOS gives its
+-- springs'; the system's pace stretches it (`MotionPrefs`).
+export class Spring
+	at: float
+	-- How fast it goes, in what `at` is measured in, a second.
+	speed: float = 0.0
+	target: float
+	response: float
+
+	local starting: boolean = true
+
+	fn init(at: float, response: float = 0.42)
+		self.at = at
+		self.target = at
+		self.response = response
+	end
+
+	fn resting() -> boolean
+		return self.at == self.target and self.speed == 0.0
+	end
+
+	-- There at once, with nothing left of its speed.
+	fn snap(to: float) -> nil
+		self.at = to
+		self.target = to
+		self.speed = 0.0
+	end
+
+	-- What it is headed for next is a new motion: its first step counts
+	-- as one frame, however long what was built for it took.
+	fn begin() -> nil
+		self.starting = true
+	end
+
+	-- A frame on. Within `near` of its target and slow, it is there: half
+	-- a pixel, in what `at` is measured in, past which nothing on the
+	-- screen would change. Whether it moved.
+	fn step(dt: float, near: float = 0.0005) -> boolean
+		if self.resting() then
+			return false
+		end
+
+		local h: float = MotionPrefs.frame(dt, self.starting)
+		self.starting = false
+
+		-- The way a critically damped spring goes, worked out for the
+		-- whole step at once: the same however long the frames are.
+		local w: float = 2.0 * Math.pi / atLeast(self.response * MotionPrefs.pace, 0.01)
+		local away: float = self.at - self.target
+		local pull: float = self.speed + w * away
+		local fall: float = Math.exp(-w * h)
+		local now: float = (away + pull * h) * fall
+
+		self.speed = (self.speed - w * pull * h) * fall
+		self.at = self.target + now
+
+		-- Flung at its target faster than the spring would bring it, it
+		-- stops there.
+		if (away > 0.0 and now < 0.0) or (away < 0.0 and now > 0.0) then
+			self.snap(self.target)
+		elseif Math.abs(now) < near and Math.abs(self.speed) < near * 60.0 then
+			self.snap(self.target)
+		end
+
+		return true
+	end
+
+	-- The same with Reduce motion: evenly there over a cross-fade's time,
+	-- `span` being the whole of the way.
+	fn stepEvenly(dt: float, span: float = 1.0) -> boolean
+		if self.at == self.target then
+			self.speed = 0.0
+
+			return false
+		end
+
+		local way: float = span * MotionPrefs.frame(dt, self.starting) / atLeast(MotionPrefs.crossFade, 0.01)
+		self.starting = false
+		self.speed = 0.0
+
+		if self.at < self.target then
+			self.at = atMost(self.at + way, self.target)
+		else
+			self.at = atLeast(self.at - way, self.target)
+		end
+
+		return true
+	end
+end
+
+-- A view kept as it was built, for as long as whoever holds it hands back
+-- this very object: what comes and goes builds itself again as a motion
+-- begins and ends, and the page in it must not be built with it. Handed
+-- another, it is built as any view is. Kept only across the holder's own
+-- rebuilds: one asked for from above is for everything in it.
+export class KeptView extends View
+	child: View
+	-- `Element.remakes` as it was made.
+	local made: integer
+
+	fn init(child: View, key: string? = nil)
+		self.super(key)
+
+		self.child = claimed(child) ?? child
+		self.made = Element.remakes
+	end
+
+	fn unchanging() -> boolean
+		return true
+	end
+
+	-- `was`, where the holder is built again of its `own` accord and
+	-- nothing the whole app is drawn in has changed since; else `child`,
+	-- to be built.
+	static fn of(was: KeptView?, child: View, own: boolean) -> KeptView
+		if own and was != nil and was!.child == child and was!.made == Element.remakes then
+			return was!
+		end
+
+		return KeptView(child)
+	end
+
+	fn body(context: BuildContext) -> View
+		return self.child
+	end
 end
 
 -- Rebuilds its subtree while a controller runs.

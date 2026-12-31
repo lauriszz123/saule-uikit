@@ -13,6 +13,8 @@ from layout.Boxes import *
 from overlays.Barrier import *
 from painting.Paint import *
 from painting.Backdrop import *
+from painting.Motion import *
+from layout.Stacks import Spacer
 from layout.ZStack import *
 from painting.Blur import *
 from overlays.Manager import *
@@ -60,6 +62,12 @@ export fn showDialog(
 
 	local handle: OverlayHandle = OverlayHandle(overlay, entry)
 	handle.returnsFocus(owner!.focus())
+	-- At a sheet's pace (`Sheet`): the two are one kind of thing.
+	handle.paced(Durations.slow, Durations.away(Durations.base))
+
+	local shown = fn() -> float
+		return handle.shown()
+	end
 
 	-- The real builder needs the handle so the dialog can close itself, and the
 	-- handle needs the entry — hence the placeholder above, replaced here.
@@ -77,10 +85,12 @@ export fn showDialog(
 		local dim: Color = barrierColor ?? Dialogs.dim()
 
 		local front: View = Focus(
-				modal: true,
+				modal: not handle.isClosing(),
 				tabStop: false,
 				onKeyDown: fn(event: KeyEvent)
-					if dismissible and event.key == "escape" then
+					if handle.isClosing() then
+						return false
+					elseif dismissible and event.key == "escape" then
 						handle.dismiss()
 
 						return true
@@ -91,7 +101,8 @@ export fn showDialog(
 				child: Center(
 					child: OverlayMotion(
 						handle: handle,
-						rise: 14.0,
+						whole: true,
+						rise: Dialogs.rise(),
 						child: Dialogs.card(content(), width, background)
 					)
 				)
@@ -108,15 +119,21 @@ export fn showDialog(
 				top: 0.0,
 				right: 0.0,
 				bottom: 0.0,
-				child: Backdrop(blur: Dialogs.veil).opacity(handle.progress())
+				child: Motion(child: Backdrop(blur: Dialogs.veil), opacity: shown, over: true)
 			))
 		end
 
+		Table.insert(layers, Positioned(
+			left: 0.0,
+			top: 0.0,
+			right: 0.0,
+			bottom: 0.0,
+			child: Motion(child: Spacer().background(dim), opacity: shown)
+		))
 		Table.insert(layers, front)
 
 		return ModalBarrier(
 			role: AccessRole.Dialog,
-			color: dim.withAlpha(dim.a * handle.progress()),
 			onDismiss: dismiss,
 			child: ZStack(children: layers)
 		)
@@ -136,6 +153,13 @@ export class Dialogs
 	-- How far the window under an open dialog is blurred: a softening,
 	-- so that it is still made out.
 	static const veil: float = 8.0
+
+	-- How far a dialog or a sheet comes up into its place: by touch, as an
+	-- iPad's does; with a pointer it comes down, as a Mac's sheet drops
+	-- from its title bar.
+	static fn rise() -> float
+		return Touch.pick(-18.0, 14.0)
+	end
 
 	-- How dark the window under an open dialog goes.
 	static fn dim() -> Color

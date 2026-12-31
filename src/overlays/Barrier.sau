@@ -1,4 +1,4 @@
-from shine import Graphics
+from shine import Graphics, Mouse
 from core.Geometry import *
 from core.Tokens import *
 from core.Semantics import *
@@ -7,8 +7,10 @@ from core.TextStyle import *
 from core.ThemeData import *
 from core.Input import *
 from framework.Framework import *
+from framework.Diagnostics import Repaint
 from Theme import *
 from animation.Animation import *
+from animation.Appear import Shield
 from core.Tween import *
 from core.Callbacks import *
 from layout.Boxes import *
@@ -57,7 +59,7 @@ export class ModalBarrier extends SingleChildView
 	end
 
 	fn semantics(el: Element) -> Semantics?
-		return Semantics(role: self.role, modal: true)
+		return Semantics(role: self.role, modal: el.data.scratch.passes != true)
 	end
 
 	fn layout(el: Element, constraints: Constraints) -> Size
@@ -85,8 +87,11 @@ export class ModalBarrier extends SingleChildView
 
 	-- The barrier is behind the dialog in paint order, so the dialog's own
 	-- views get the press first; anything that reaches here landed outside.
+	--
+	-- Closed, and only fading out (`passes`, which `OverlayMotion` sets),
+	-- it is in nobody's way: a press then is for what is behind it.
 	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
-		if not inside then
+		if not inside or el.data.scratch.passes == true then
 			return false
 		end
 
@@ -121,6 +126,16 @@ export class OverlayHandle
 	-- when the layer closes (`returnsFocus`).
 	local focus: FocusManager?
 	local before: Element?
+	-- How long it takes to come and to go, in seconds (`paced`).
+	local coming: float
+	local going: float
+	-- Whether what builds the layer read `progress`, and so has to build
+	-- it again for each step.
+	local watched: boolean
+	-- Where in the window the pointer was as it was asked for: what the
+	-- layer grows from, unless it says where itself (`OverlayMotion`).
+	local askedX: float
+	local askedY: float
 
 	fn init(overlay: OverlayRegistry, entry: OverlayEntry)
 		self.overlay = overlay
@@ -128,20 +143,48 @@ export class OverlayHandle
 		self.focus = nil
 		self.before = nil
 		self.closing = false
+		self.watched = false
+		self.coming = Durations.surface
+		self.going = Durations.away(Durations.surface)
 		self.motion = AnimationController(duration: Durations.surface, easing: Easings.enter)
+
+		local x: float, y: float = Mouse.getPos()
+
+		self.askedX = Display.toLogical(x)
+		self.askedY = Display.toLogical(y)
+
+		-- The frame it is asked for in already shows some of it.
+		self.motion.animate(true)
+		self.motion.step(MotionPrefs.first)
+	end
+
+	-- Another pace than a menu's, for what is larger: a dialog.
+	fn paced(coming: float, going: float) -> nil
+		self.coming = coming
+		self.going = going
+		self.motion = AnimationController(duration: coming, easing: Easings.enter)
+		self.motion.animate(true)
+		self.motion.step(MotionPrefs.first)
+	end
+
+	-- With the keyboard, what had it: the button it was pressed on.
+	fn askedAt() -> Offset
+		local before: Element? = self.before
+
+		if KeyboardMode.on and before != nil and before!.isMounted() then
+			local at: Offset = before!.inWindow()
+
+			return Offset(at.dx + before!.size.width / 2.0, at.dy + before!.size.height / 2.0)
+		end
+
+		return Offset(self.askedX, self.askedY)
 	end
 
 	-- Remove the layer *now*, with no animation; the focus goes back to
 	-- what had it before the layer opened.
 	fn close() -> nil
 		self.overlay.remove(self.entry)
-
-		local focus: FocusManager? = self.focus
-		local before: Element? = self.before
-
-		if focus != nil and before != nil and before!.isMounted() then
-			focus!.setFocus(before)
-		end
+		self.giveFocusBack()
 
 		self.focus = nil
 		self.before = nil
@@ -155,14 +198,77 @@ export class OverlayHandle
 		self.before = manager.focusedElement()
 	end
 
+	-- Not where something has taken it since: a field that what was chosen
+	-- in the menu opened.
+	local fn giveFocusBack() -> nil
+		local focus: FocusManager? = self.focus
+		local before: Element? = self.before
+
+		if focus == nil or before == nil or not before!.isMounted() then
+			return
+		end
+
+		local now: Element? = focus!.focusedElement()
+
+		if self.closing and now != nil and now!.isMounted() and not self.holds(now!) then
+			return
+		end
+
+		focus!.setFocus(before)
+	end
+
+	-- Whether `el` is in this layer.
+	local fn holds(el: Element) -> boolean
+		local up: Element? = el
+
+		while up != nil do
+			if up!.view.key == self.entry.key() then
+				return true
+			end
+
+			up = up!.parent
+		end
+
+		return false
+	end
+
 	-- Ask the layer to animate out and take itself away once it has.
 	--
 	-- This is what a dismissal should call. `close` cannot animate anything,
 	-- because removing the entry destroys the very views that would have to
 	-- draw the exit — so the removal is deferred to `settle` instead, and until
 	-- then the layer is still mounted and still being ticked.
+	--
+	-- Only its picture is left by then: presses go through to what is behind
+	-- it, and the keyboard is back where it was. The layer is built once more
+	-- for that, `isClosing` true.
 	fn dismiss() -> nil
+		if self.closing then
+			return
+		end
+
+		self.giveFocusBack()
 		self.closing = true
+		self.motion.duration = self.going
+		self.motion.setEasing(Easings.exit)
+		self.refresh()
+	end
+
+	-- Dismissed and still on its way out, it comes back from where it has
+	-- got to. False where it has gone.
+	fn reopen() -> boolean
+		if not self.isOpen() then
+			return false
+		end
+
+		if self.closing then
+			self.closing = false
+			self.motion.duration = self.coming
+			self.motion.setEasing(Easings.enter)
+			self.refresh()
+		end
+
+		return true
 	end
 
 	fn isClosing() -> boolean
@@ -173,10 +279,23 @@ export class OverlayHandle
 		return self.overlay.contains(self.entry)
 	end
 
-	-- How far open the layer is, 0 to 1. Everything in the layer reads its
-	-- opacity and its offset off this, including the barrier behind it.
-	fn progress() -> float
+	-- How far open the layer is, 0 to 1, for what is drawn with it: read
+	-- as it is painted (a `Motion`'s functions), so that a step of it
+	-- builds nothing.
+	fn shown() -> float
 		return self.motion.value
+	end
+
+	-- The same, for what is built with it: the whole layer is then built
+	-- again for each step. `shown` costs nothing.
+	fn progress() -> float
+		self.watched = true
+
+		return self.motion.value
+	end
+
+	fn isWatched() -> boolean
+		return self.watched
 	end
 
 	-- Advance the open/close animation by one frame, returning true when
@@ -201,37 +320,69 @@ export class OverlayHandle
 	end
 end
 
--- Fades and lifts a layer in as it opens, and back out as it is dismissed.
+-- Grows and fades a layer in as it opens, and back out as it is dismissed.
 --
---     OverlayMotion(handle: handle, rise: 14.0, child: dialogBox)
+--     OverlayMotion(handle: handle, child: panel)
+--     OverlayMotion(handle: handle, at: Offset(x, y), child: menu)
+--     OverlayMotion(handle: handle, whole: true, rise: 14.0, child: dialogBox)
 --
 -- Every layer that wants an entrance puts one of these around its contents. It
 -- is also what drives the handle's clock, so a layer built without one will
 -- never finish a `dismiss` — put it inside the entry builder, always.
 --
--- The `Padding` and `Opacity` are kept in the tree even when fully open, rather
--- than being dropped once they stop doing anything: removing them would change
--- the shape of the subtree and rebuild everything below, and a dialog holding a
--- text field would lose its caret and its contents the moment it finished
--- opening. `Opacity` already short-circuits at 1, so the cost of leaving it
--- there is one comparison.
+-- It grows out of what it was asked for from: `at`, a point of the window,
+-- or else where the pointer was then, or what had the keyboard; the nearest
+-- place on it to that point is what stays still, and it goes back in there.
+-- `whole`, it comes up by `rise` instead (down, where that is negative) at
+-- its own size: a dialog, which comes from nowhere in particular.
+--
+-- Drawn so, not built or laid out so: its rows are where they will be from
+-- the first frame, to be pressed at once, and its glass keeps the blur it
+-- has, worked out again only once it is still. With Reduce motion it fades
+-- in where it is.
 export class OverlayMotion extends View
 	handle: OverlayHandle
 	child: View?
 	rise: float
-	-- Faded where it is drawn (`Fade`) rather than through a picture of it
-	-- (`Opacity`): for something small that is one piece, glass and a line
-	-- of text, which a picture would cut at its edges and show its glass
-	-- apart from.
-	direct: boolean
+	whole: boolean
+	at: Offset?
 
-	fn init(handle: OverlayHandle, child: View? = nil, rise: float = 10.0, direct: boolean = false, key: string? = nil)
+	fn init(
+		handle: OverlayHandle,
+		child: View? = nil,
+		rise: float = 10.0,
+		whole: boolean = false,
+		at: Offset? = nil,
+		key: string? = nil
+	)
 		self.super(key)
 
 		self.handle = handle
 		self.child = claimed(child)
 		self.rise = rise
-		self.direct = direct
+		self.whole = whole
+		self.at = at
+	end
+
+	-- How small it is to begin with: a menu under a pointer opens almost
+	-- as it stands, one under a finger grows out from it.
+	static fn least() -> float
+		return Touch.pick(0.94, 0.8)
+	end
+
+	fn childViews() -> table<View>
+		return {self.child ?? Frame(), Shield(self.handle.isClosing())}
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local child: Element = el.childAt(1)!
+		local size: Size = child.layout(constraints)
+
+		child.offset = Offset.zero()
+		el.childAt(2)!.layout(Constraints.tight(size))
+		el.childAt(2)!.offset = Offset.zero()
+
+		return size
 	end
 
 	-- It has a tick to run: see `View.ticks`.
@@ -239,28 +390,90 @@ export class OverlayMotion extends View
 		return true
 	end
 
-	-- The whole entry is rebuilt rather than just this element, because the
-	-- barrier's dim is decided above here and has to fade with everything else.
 	fn tick(el: Element, dt: float) -> nil
-		if self.handle.settle(dt) then
+		if self.handle.isClosing() != (el.data.scratch.closing == true) then
+			el.data.scratch.closing = self.handle.isClosing()
+			self.letThrough(el, self.handle.isClosing())
+			-- What is under it is under the pointer again.
+			Repaint.moving()
+		end
+
+		if not self.handle.settle(dt) then
+			return
+		end
+
+		if self.handle.isWatched() then
 			self.handle.refresh()
+		end
+
+		-- Further past its box where it is drawn away from it.
+		local m: float = Element.paintMargin
+
+		if self.whole then
+			m = m + Math.abs(self.rise)
+		end
+
+		-- It has come between a pointer that keeps still and what it was on.
+		Repaint.moving()
+
+		el.markMovedWithin(-m, -m, el.size.width + m, el.size.height + m, self.handle.shown() < 1.0 and not self.whole)
+	end
+
+	-- The barrier it is on, told whether it is still to hold presses back.
+	local fn letThrough(el: Element, passes: boolean) -> nil
+		local up: Element? = el.parent
+
+		while up != nil do
+			if up!.view is ModalBarrier then
+				up!.data.scratch.passes = passes
+
+				return
+			end
+
+			up = up!.parent
 		end
 	end
 
-	fn body(context: BuildContext) -> View
-		local shown: float = self.handle.progress()
-		local child: View = self.child ?? Frame()
-		-- Where motion is reduced it fades in where it is, rising not at all.
-		local rise: float = MotionPrefs.travel(self.rise)
+	fn paint(el: Element, x: float, y: float) -> nil
+		local shown: float = Math.clamp(self.handle.shown(), 0.0, 1.0)
 
-		if self.direct then
-			return child.fade(shown).padding(
-				insets: EdgeInsets.only(top: rise * (1.0 - shown))
-			)
+		el.shiftY = 0.0
+
+		if shown >= 1.0 then
+			el.paintChildren(x, y)
+
+			return
+		elseif shown <= 0.0 then
+			return
 		end
 
-		return child.opacity(shown).padding(
-			insets: EdgeInsets.only(top: rise * (1.0 - shown))
-		)
+		local was: float = Graphics.getOpacity()
+
+		Graphics.setOpacity(was * shown)
+
+		if MotionPrefs.reduced then
+			el.paintChildren(x, y)
+		elseif self.whole then
+			local density: float = Display.scale()
+			local down: float = (Math.floor(self.rise * (1.0 - shown) * density + 0.5) as float) / density
+
+			el.shiftY = down
+			el.paintChildren(x, y + down)
+		else
+			local asked: Offset = self.at ?? self.handle.askedAt()
+			local ax: float = Math.clamp(asked.dx, x, x + el.size.width)
+			local ay: float = Math.clamp(asked.dy, y, y + el.size.height)
+			local least: float = OverlayMotion.least()
+			local size: float = least + (1.0 - least) * shown
+
+			Graphics.push()
+			Graphics.translate(ax, ay)
+			Graphics.scale(size, size)
+			Graphics.translate(-ax, -ay)
+			el.paintChildren(x, y)
+			Graphics.pop()
+		end
+
+		Graphics.setOpacity(was)
 	end
 end

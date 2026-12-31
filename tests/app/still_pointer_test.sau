@@ -1,0 +1,115 @@
+from init import *
+from shine import Headless
+
+-- What comes to a pointer that is still: it is hovered, though no event says
+-- so and nothing is built for it.
+
+-- How often the tree was asked what is under the pointer: a move reaches the
+-- root of it each time.
+class Walks extends SingleChildView
+	static count: integer = 0
+
+	fn init(child: View)
+		self.super(child)
+	end
+
+	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		if event.kind == PointerKind.Move then
+			Walks.count += 1
+		end
+		return false
+	end
+end
+
+-- Drawn further along as `at` goes from 1 to 0, a step a frame, and never
+-- built or laid out for it: a panel sliding in.
+class Slid extends SingleChildView
+	static at: float = 1.0
+	static going: boolean = false
+	-- Whether it says that it moves.
+	static says: boolean = true
+
+	fn init(child: View)
+		self.super(child)
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn mounting(el: Element) -> nil
+		el.shiftX = Slid.at * 200.0
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		if not Slid.going then
+			return
+		end
+		Slid.at = Math.max(Slid.at - 0.05, 0.0)
+		Slid.going = Slid.at > 0.0
+		el.shiftX = Slid.at * 200.0
+		if Slid.says then
+			Repaint.moving()
+		end
+		el.markMovedWithin(0.0, 0.0, 400.0, 200.0, false)
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		el.paintChildren(x + el.shiftX, y)
+	end
+end
+
+class Panel extends View
+	static hovered: boolean = false
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		return Walks(Slid(VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, children: {
+			GestureArea(child: Spacer().frame(width: 100.0, height: 60.0), onHover: fn(inside: boolean)
+				Panel.hovered = inside
+			end),
+		})))
+	end
+end
+
+describe("Under a still pointer", fn()
+	local slide = fn(says: boolean) -> integer
+		Slid.at = 1.0
+		Slid.going = false
+		Slid.says = says
+		Panel.hovered = false
+		local t: Tester = Tester(Panel(), 400, 200)
+		Headless.moveMouse(40.0, 30.0)
+		t.settle()
+		expect(Panel.hovered).toBeFalse()
+		Walks.count = 0
+		Slid.going = true
+		t.settle()
+		t.close()
+		return Walks.count
+	end
+
+	test("what has slid there is hovered, looked for as it starts and as it stops", fn()
+		local walks: integer = slide(true)
+		expect(Panel.hovered).toBeTrue()
+		expect(walks).toBe(2)
+	end)
+
+	test("what fades where it is, a button pressed, has nothing looked for", fn()
+		local t: Tester = Tester(Walks(VStack(sizing: StackSize.Fit, children: {Button("Save", onPressed: fn() end)})), 300, 200)
+		local x: float, y: float = t.middle("Save", AccessRole.Button)
+		Headless.moveMouse(x, y)
+		t.settle()
+		Headless.pressMouse(1)
+		t.pump()
+		Headless.releaseMouse(1)
+		t.pump()
+		Walks.count = 0
+		t.settle()
+		expect(Walks.count).toBe(0)
+		t.close()
+	end)
+end)

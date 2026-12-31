@@ -88,46 +88,33 @@ export class SourceRow extends View
 		return true
 	end
 
+	-- Under the pointer, pressed and chosen, each fading: drawn, not built.
+	local fn motions(data: ElementData) -> table<AnimationController>
+		local bag: table = data.scratch
+		return {
+			motionOn(bag, "hover", data.hovered == true, Durations.hover),
+			pressMotion(bag, bag.down == true),
+			motionOn(bag, "picked", self.selected, Durations.fast)
+		}
+	end
+
 	fn tick(el: Element, dt: float) -> nil
-		local hover = motionOn(
-			el.data.scratch,
-			"hover",
-			el.data.hovered == true,
-			Durations.hover
-		)
-		local picked = motionOn(
-			el.data.scratch,
-			"picked",
-			self.selected,
-			Durations.fast
-		)
-		if stepMotions(el, {hover, picked}, dt) then
-			el.markNeedsBuild()
+		if stepMotions(el, self.motions(el.data), dt) then
+			el.markNeedsPaint()
 		end
 	end
 
 	fn body(context: BuildContext) -> View
 		local data: ElementData = context.data()
-		local hoverAt = motionOn(
-			data.scratch,
-			"hover",
-			data.hovered == true,
-			Durations.hover
-		).value
-		local pickedAt = motionOn(
-			data.scratch,
-			"picked",
-			self.selected,
-			Durations.fast
-		).value
+		local lit = self.motions(data)
 
 		-- The faint ground under the pointer, then the chosen colour over it
-		-- as far as it is picked.
-		local clear = Colors.control.withAlpha(0.0)
-		local ground = clear.lerp(Colors.control, hoverAt).lerp(
-			Colors.chosen,
-			pickedAt
-		)
+		-- as far as it is picked; held, a shade deeper than either.
+		local ground = fn() -> Color
+			local clear = Colors.control.withAlpha(0.0)
+			local fill = clear.lerp(Colors.control, lit[1]!.value).lerp(Colors.chosen, lit[3]!.value)
+			return PressLight.on(fill, lit[2]!.value)
+		end
 
 		local glyph = self.glyph
 		local size = self.glyphSize
@@ -147,15 +134,13 @@ export class SourceRow extends View
 		local pressed = GestureArea(
 			child: main,
 			onTap: self.onTap,
-			onTapDown: fn()
-				data.scratch.sunk = true
-			end,
-			onTapUp: fn()
-				data.scratch.sunk = false
-			end,
 			onHover: fn(inside: boolean)
 				data.hovered = inside
-				context.markNeedsBuild()
+				stirred(context)
+			end,
+			onPressing: fn(on: boolean)
+				data.scratch.down = on
+				stirred(context)
 			end
 		)
 		local trailing = self.trailing
@@ -166,14 +151,10 @@ export class SourceRow extends View
 			end
 		end
 		local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: self.pad)
-		local laid = row.padding(insets: inset).background(
-			ground,
-			Radius.md()
-		)
-		-- Held, it sinks a little and springs back as it is let go.
-		local sunk = PressFace(laid, data.scratch, Touch.pick(0.97, 0.95), nil, flag: "sunk", rests: true)
+		-- As wide as the sidebar, it lights up rather than sinks.
+		local laid = LitGround(row.padding(insets: inset), ground, radius: Radius.md())
 		-- Reached with Tab too, and chosen with Return or Space.
-		local reached = FocusRing(sunk, onActivate: self.onTap, radius: Radius.md())
+		local reached = FocusRing(laid, onActivate: self.onTap, radius: Radius.md())
 		local shown: View = reached
 		if self.menu != nil then
 			shown = ContextMenu(reached, items: self.menu!)
@@ -189,6 +170,9 @@ end
 -- Mac's menus and lists are: a faint ground fading in and out, over
 -- `fill` where the row has a colour of its own (a row picked). The
 -- pointer stays an arrow. Return or Space presses it from the keyboard.
+--
+-- Pressed, a shade deeper. For something pressed that is not to be reached
+-- with the keyboard, or has a ground of its own, `Pressable.row`.
 --
 --   HoverRow(networkRow, join, radius: 6.0)
 export class HoverRow extends View
@@ -210,34 +194,37 @@ export class HoverRow extends View
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		if stepMotions(el, {motionOn(el.data.scratch, "hover", el.data.hovered == true, Durations.hover)}, dt) then
-			el.markNeedsBuild()
+		if stepMotions(el, self.motions(el.data), dt) then
+			el.markNeedsPaint()
 		end
+	end
+
+	local fn motions(data: ElementData) -> table<AnimationController>
+		local bag: table = data.scratch
+		return {
+			motionOn(bag, "hover", data.hovered == true, Durations.hover),
+			pressMotion(bag, bag.down == true)
+		}
 	end
 
 	fn body(context: BuildContext) -> View
 		local data: ElementData = context.data()
-		local hoverAt = motionOn(data.scratch, "hover", data.hovered == true, Durations.hover).value
-		local base = self.fill ?? Colors.control.withAlpha(0.0)
-		local ground = base.lerp(Colors.control, hoverAt * 0.9)
-		-- Held down, a shade deeper, as a Mac's list row darkens.
-		if data.scratch.down == true then
-			ground = Colors.toward(Colors.control, 0.18)
+		local lit = self.motions(data)
+		local ground = fn() -> Color
+			local base = self.fill ?? Colors.control.withAlpha(0.0)
+			local fill = base.lerp(Colors.control, lit[1]!.value * 0.9)
+			return PressLight.on(fill, lit[2]!.value)
 		end
 		local pressed = GestureArea(
-			child: self.child.background(ground, self.radius),
+			child: LitGround(self.child, ground, radius: self.radius),
 			onTap: self.onTap,
-			onTapDown: fn()
-				data.scratch.down = true
-				context.markNeedsBuild()
-			end,
-			onTapUp: fn()
-				data.scratch.down = false
-				context.markNeedsBuild()
-			end,
 			onHover: fn(inside: boolean)
 				data.hovered = inside
-				context.markNeedsBuild()
+				stirred(context)
+			end,
+			onPressing: fn(on: boolean)
+				data.scratch.down = on
+				stirred(context)
 			end
 		)
 		return FocusRing(pressed, onActivate: self.onTap, radius: self.radius)

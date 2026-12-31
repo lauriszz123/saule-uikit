@@ -7,6 +7,7 @@ from core.ThemeData import *
 from core.Input import *
 from framework.Framework import *
 from framework.Accessibility import *
+from framework.Diagnostics import Repaint
 from Theme import *
 from animation.Animation import *
 from core.Tween import *
@@ -15,7 +16,9 @@ from layout.Boxes import *
 from overlays.Barrier import *
 from painting.Paint import *
 from gestures.Gesture import *
+from gestures.Pressable import *
 from painting.Backdrop import *
+from painting.Motion import *
 from overlays.Manager import *
 from layout.Stacks import *
 from controls.Button import *
@@ -66,10 +69,11 @@ export fn showToast(
 	-- Heard as well as seen.
 	Accessibility.announce(message)
 
-	-- One at a time: a new one takes the place of the last.
+	-- One at a time: a new one takes the place of the last, which fades
+	-- under it.
 	local last: OverlayHandle? = ToastLayer.showing
 	if last != nil then
-		last!.close()
+		last!.dismiss()
 	end
 	ToastLayer.showing = handle
 
@@ -86,6 +90,7 @@ export fn showToast(
 			color: color,
 			actionLabel: actionLabel,
 			onAction: onAction,
+			handle: handle,
 			onDone: fn()
 				handle.close()
 
@@ -102,7 +107,8 @@ export fn showToast(
 end
 
 -- The layer itself. It owns the countdown, using the per-frame `tick` hook —
--- no `State`, and no rebuild until the moment it disappears.
+-- no `State`, and no rebuild until the moment it disappears: it comes and
+-- goes as it is painted (`Motion`).
 export class ToastLayer extends View
 	message: string
 	duration: float
@@ -110,6 +116,8 @@ export class ToastLayer extends View
 	actionLabel: string
 	onAction: Action?
 	onDone: Action?
+	-- Its layer: dismissed, it goes before its time.
+	handle: OverlayHandle?
 
 	-- The toast on screen now, if any.
 	static showing: OverlayHandle? = nil
@@ -130,10 +138,12 @@ export class ToastLayer extends View
 		actionLabel: string = "Undo",
 		onAction: Action? = nil,
 		onDone: Action? = nil,
+		handle: OverlayHandle? = nil,
 		key: string? = nil
 	)
 		self.super(key)
 
+		self.handle = handle
 		self.message = message
 		self.duration = duration
 		self.color = color
@@ -147,8 +157,27 @@ export class ToastLayer extends View
 		return Semantics(role: AccessRole.Status, label: self.message)
 	end
 
-	-- How long the toast takes to arrive and to leave.
-	static local fadeTime: float = Durations.base
+	-- How far it comes up into its place.
+	static const travel: float = 12.0
+
+	-- How long before its time is up it starts to leave.
+	static fn leaving() -> float
+		return MotionPrefs.time(Durations.away(Durations.base))
+	end
+
+	-- How far in it is, made with the first step taken: the frame it is
+	-- shown in already has some of it.
+	static local fn fadeIn(bag: table) -> AnimationController
+		local made: boolean = bag.fade == nil
+		local fade: AnimationController = motionIn(bag, "fade", Durations.base, Easings.enter)
+
+		if made then
+			fade.animate(true)
+			fade.step(MotionPrefs.first)
+		end
+
+		return fade
+	end
 
 	-- It has a tick to run: see `View.ticks`.
 	fn ticks() -> boolean
@@ -156,37 +185,47 @@ export class ToastLayer extends View
 	end
 
 	fn tick(el: Element, dt: float) -> nil
-		local elapsed: float = el.data.scratch.elapsed as float ?? 0.0
+		local bag: table = el.data.scratch
+		local elapsed: float = bag.elapsed as float ?? 0.0
+		local handle: OverlayHandle? = self.handle
+		local closed: boolean = handle != nil and handle!.isClosing()
 
 		-- The countdown waits while the pointer is over it, so that it can
 		-- be read to the end.
-		if el.data.scratch.held != true then
+		if bag.held != true then
 			elapsed = elapsed + dt
 		end
 
-		el.data.scratch.elapsed = elapsed
+		bag.elapsed = elapsed
 
-		-- In on arrival, back out over the last moments of the countdown. The
-		-- controller is aimed at 1 or 0 depending on which side of that line
-		-- the clock is on, and turns itself around.
-		local leaving: boolean = elapsed >= self.duration - ToastLayer.fadeTime
-		local fade: AnimationController = motionIn(
-			el.data.scratch,
-			"fade",
-			ToastLayer.fadeTime,
-			Easings.enter
-		)
+		-- In on arrival, back out over the last moments of the countdown, or
+		-- as it is dismissed. Turned back where the pointer comes to it as
+		-- it goes.
+		local away: boolean = closed or elapsed >= self.duration - ToastLayer.leaving()
+		local fade: AnimationController = ToastLayer.fadeIn(bag)
 
-		fade.animate(not leaving)
+		if away != (bag.away == true) then
+			bag.away = away
 
-		if fade.step(dt) then
-			el.markNeedsBuild()
+			if away then
+				fade.duration = Durations.away(Durations.base)
+				fade.setEasing(Easings.exit)
+			else
+				fade.duration = Durations.base
+				fade.setEasing(Easings.enter)
+			end
 		end
 
-		if elapsed >= self.duration and el.data.scratch.done != true then
+		fade.animate(not away)
+
+		if fade.step(dt) then
+			Repaint.requestMarked()
+		end
+
+		if away and fade.value <= 0.0 and bag.done != true then
 			-- Guard against firing twice: closing removes the entry, but this
 			-- frame's tick has already been scheduled.
-			el.data.scratch.done = true
+			bag.done = true
 
 			local done: Action? = self.onDone
 			if done != nil then
@@ -198,16 +237,8 @@ export class ToastLayer extends View
 	fn body(context: BuildContext) -> View
 		local theme: ThemeData = Theme.of(context)
 		local bag: table = context.data().scratch
-		local shown: float = motionIn(
-			context.data().scratch,
-			"fade",
-			ToastLayer.fadeTime,
-			Easings.enter
-		).value
+		local fade: AnimationController = ToastLayer.fadeIn(bag)
 
-		-- `.opacity` sits on the box rather than on the alignment, so the canvas
-		-- it allocates is the size of the toast instead of the whole window.
-		-- Read the chain bottom-up and that ordering is right there in it.
 		local text: View = Text(
 			self.message,
 			style: TextStyle(color: theme.text, size: TextRole.Body.size()),
@@ -229,7 +260,7 @@ export class ToastLayer extends View
 				-- around both.
 				padding: EdgeInsets.symmetric(horizontal: Space.s2),
 				onPressed: fn()
-					bag.elapsed = atLeast(bag.elapsed as float ?? 0.0, duration - ToastLayer.fadeTime)
+					bag.elapsed = atLeast(bag.elapsed as float ?? 0.0, duration - ToastLayer.leaving())
 					bag.held = false
 					onAction!()
 				end
@@ -248,19 +279,25 @@ export class ToastLayer extends View
 		end
 
 		-- Held under the pointer it waits; clicked, it goes.
-		local touchable: View = GestureArea(
-			child: card,
+		local touchable: View = Pressable(
+			card,
 			onHover: fn(inside: boolean)
 				bag.held = inside
 			end,
 			onTap: fn()
 				local elapsed: float = bag.elapsed as float ?? 0.0
-				bag.elapsed = atLeast(elapsed, self.duration - ToastLayer.fadeTime)
+				bag.elapsed = atLeast(elapsed, self.duration - ToastLayer.leaving())
 				bag.held = false
 			end
 		)
 
-		return touchable.opacity(shown).padding(insets: EdgeInsets.only(bottom: Space.s4 + ToastLayer.lift + MotionPrefs.travel(12.0) * shown)).aligned(
+		local moving: View = Motion(child: touchable, dy: fn() -> float
+			return MotionPrefs.travel(ToastLayer.travel) * (1.0 - fade.value)
+		end, opacity: fn() -> float
+			return fade.value
+		end)
+
+		return moving.padding(insets: EdgeInsets.only(bottom: Space.s4 + ToastLayer.lift + ToastLayer.travel)).aligned(
 			Alignment.bottomCenter()
 		)
 	end

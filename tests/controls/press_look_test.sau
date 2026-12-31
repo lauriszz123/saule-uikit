@@ -1,0 +1,648 @@
+from init import *
+from shine import Graphics, Headless, Keyboard
+
+-- How a press looks: seen however short it is, on everything that is pressed.
+
+-- A box that says how wide it was last drawn, and how strongly.
+class Gauge extends View
+	static wide: float = 0.0
+	static strong: float = 1.0
+	static built: integer = 0
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		Gauge.built += 1
+		return Size(60.0, 40.0)
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local left: float, top: float = Graphics.transformPoint(x, y)
+		local right: float, bottom: float = Graphics.transformPoint(x + 60.0, y + 40.0)
+		Gauge.wide = (right - left) / Display.toPhysical(1.0)
+		Gauge.strong = Graphics.getOpacity()
+		Graphics.rectangle("fill", x, y, 60.0, 40.0)
+	end
+end
+
+-- Whatever `make` says, in a page.
+class Page extends View
+	static make: fn() -> View = fn() -> View
+		return Text("")
+	end
+	static scrolls: boolean = false
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		local make = Page.make
+		local shown: View = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, children: {make()}).padding(20.0)
+		if Page.scrolls then
+			return ScrollView(child: VStack(children: {shown, Spacer().frame(height: 900.0)}))
+		end
+		return shown
+	end
+end
+
+-- What was told, in order.
+class Said
+	static all: table<string> = {}
+
+	static fn add(what: string) -> nil
+		Table.insert(Said.all, what)
+	end
+
+	static fn take() -> string
+		local told: string = Table.concat(Said.all, " ")
+		Said.all = {}
+		return told
+	end
+end
+
+-- The kit's colours, light or as they were.
+class Palette
+	static was: table<Color> = {}
+
+	static fn use(light: boolean) -> nil
+		if #Palette.was == 0 then
+			Palette.was = {Colors.surface, Colors.surfaceLight, Colors.border, Colors.text, Colors.textMuted, Colors.primary, Colors.control, Colors.controlOn, Colors.page}
+		end
+		local now: table<Color> = Palette.was
+		if light then
+			local t: ThemeData = ThemeData.light()
+			now = {t.surface, t.surfaceLight, t.border, t.text, t.textMuted, t.primary, Color(0.0, 0.0, 0.0, 0.07), Color(0.0, 0.0, 0.0, 0.2), t.surface}
+		end
+		Colors.light = light
+		Colors.surface = now[1]!
+		Colors.surfaceLight = now[2]!
+		Colors.border = now[3]!
+		Colors.text = now[4]!
+		Colors.textMuted = now[5]!
+		Colors.primary = now[6]!
+		Colors.control = now[7]!
+		Colors.controlOn = now[8]!
+		Colors.page = now[9]!
+	end
+end
+
+local open = fn(make: fn() -> View, scrolls: boolean, finger: boolean) -> Tester
+	Page.make = make
+	Page.scrolls = scrolls
+	Said.all = {}
+	local t: Tester = Tester(Page(), 300, 240)
+	if finger then
+		t.useFinger()
+	end
+	t.settle()
+	Headless.moveMouse(50.0, 40.0)
+	t.settle()
+	return t
+end
+
+-- Down and up with no frame between them, as events read in one go are.
+-- (`Headless` reports a button by where it is once a frame, and would say
+-- nothing.)
+local atOnce = fn(t: Tester) -> nil
+	local root: Element = t.frame.rootElement
+	local at: Offset = pointerPosition()
+	local x: float = at.dx
+	local y: float = at.dy
+	root.dispatch(PointerEvent(PointerKind.Down, x, y, 0.0, 0.0, 1), 0.0, 0.0)
+	root.dispatch(PointerEvent(PointerKind.Up, x, y, 0.0, 0.0, 1), 0.0, 0.0)
+end
+
+-- A press `held` seconds long.
+local press = fn(t: Tester, held: float) -> nil
+	if held <= 0.0 then
+		atOnce(t)
+		return
+	end
+	Headless.pressMouse(1)
+	t.wait(held)
+	Headless.releaseMouse(1)
+	t.pump()
+end
+
+local gauge = fn() -> View
+	return Pressable(Gauge(), onTap: fn()
+		Said.add("tap")
+	end)
+end
+
+local lamp = fn() -> View
+	return GestureArea(
+		child: Gauge(),
+		onTap: fn() Said.add("tap") end,
+		onTapDown: fn() Said.add("down") end,
+		onTapUp: fn() Said.add("up") end,
+		onPressing: fn(on: boolean)
+			if on then
+				Said.add("lit")
+			else
+				Said.add("out")
+			end
+		end
+	)
+end
+
+describe("A press", fn()
+	test("is seen whole however short: at once, 0.05 s and 0.08 s", fn()
+		for finger: boolean in {false, true} do
+			for held: float in {0.0, 0.05, 0.08} do
+				local t: Tester = open(gauge, false, finger)
+				local whole: float = 60.0 * Presses.sunk(60.0, 40.0)
+				expect(Gauge.wide).toBe(60.0)
+				press(t, held)
+				expect(Said.take()).toBe("tap")
+				local least: float = Gauge.wide
+				local seen: integer = 0
+				local grown: float = 0.0
+				for i = 1, 60 do
+					t.pump()
+					least = Math.min(least, Gauge.wide)
+					grown = Math.max(grown, Gauge.wide)
+					if Gauge.wide < 59.5 then
+						seen += 1
+					end
+				end
+				-- All the way in, there for a few frames, back a touch past
+				-- its size, and home.
+				expect(least < whole + 0.15).toBeTrue()
+				expect(seen >= 5).toBeTrue()
+				expect(grown > 60.0).toBeTrue()
+				expect(Gauge.wide).toBe(60.0)
+				t.close()
+			end
+		end
+	end)
+
+	test("each of several taps in quick succession answers", fn()
+		local t: Tester = open(gauge, false, false)
+		local times: integer = 0
+		local was: float = 60.0
+		local falling: boolean = false
+		for tap = 1, 3 do
+			atOnce(t)
+			for i = 1, 11 do
+				t.pump()
+				if Gauge.wide < was and not falling then
+					times += 1
+				end
+				if Gauge.wide != was then
+					falling = Gauge.wide < was
+				end
+				was = Gauge.wide
+			end
+		end
+		expect(Said.take()).toBe("tap tap tap")
+		expect(times).toBe(3)
+		t.close()
+	end)
+
+	test("acts at once, and tells what only shows it when it has been seen", fn()
+		local t: Tester = open(lamp, false, false)
+		atOnce(t)
+		expect(Said.take()).toBe("lit down tap")
+		t.wait(0.05)
+		expect(Said.take()).toBe("")
+		t.wait(0.1)
+		expect(Said.take()).toBe("out up")
+		-- Held longer than that, it is told as it is let go, before the tap.
+		Headless.pressMouse(1)
+		t.wait(0.3)
+		expect(Said.take()).toBe("lit down")
+		Headless.releaseMouse(1)
+		t.pump()
+		expect(Said.take()).toBe("out up tap")
+		t.close()
+	end)
+
+	test("tells a release at once where it is the action, or ends a drag", fn()
+		local t: Tester = open(fn() -> View
+			return GestureArea(child: Gauge(), onTapDown: fn() Said.add("down") end, onTapUp: fn() Said.add("up") end)
+		end, false, false)
+		atOnce(t)
+		expect(Said.take()).toBe("down up")
+		t.close()
+		t = open(fn() -> View
+			return GestureArea(child: Gauge(), onTap: fn() Said.add("tap") end, onTapDown: fn() Said.add("down") end, onTapUp: fn() Said.add("up") end, onDragTo: fn(x: float, y: float)
+				Said.add("")
+			end)
+		end, false, false)
+		atOnce(t)
+		expect(Said.take()).toBe("down up tap")
+		t.close()
+	end)
+
+	test("is put out by what the tap takes away", fn()
+		local shown: table<boolean> = {true}
+		local t: Tester = open(fn() -> View
+			if not shown[1]! then
+				return Text("gone")
+			end
+			return GestureArea(child: Gauge(), onTap: fn()
+				Said.add("tap")
+				shown[1] = false
+				AppLoop.press({"f13"})
+			end, onTapDown: fn() Said.add("down") end, onTapUp: fn() Said.add("up") end, onPressing: fn(on: boolean)
+				Said.add(tostring(on))
+			end)
+		end, false, false)
+		atOnce(t)
+		expect(Said.take()).toBe("true down tap")
+		t.frame.rootElement.markNeedsBuild()
+		t.pump()
+		expect(Said.take()).toBe("false up")
+		t.close()
+	end)
+
+	test("lets go when slid off, and comes back with the pointer", fn()
+		local t: Tester = open(lamp, false, false)
+		Headless.pressMouse(1)
+		t.wait(0.2)
+		Headless.moveMouse(200.0, 200.0)
+		t.pump()
+		expect(Said.take()).toBe("lit down out")
+		Headless.moveMouse(50.0, 40.0)
+		t.pump()
+		expect(Said.take()).toBe("lit")
+		Headless.moveMouse(200.0, 200.0)
+		t.pump()
+		Headless.releaseMouse(1)
+		t.wait(0.3)
+		expect(Said.take()).toBe("out up")
+		t.close()
+	end)
+
+	test("is not made, nor in the way, where it is off", fn()
+		local t: Tester = open(fn() -> View
+			return GestureArea(onTap: fn() Said.add("behind") end, child: Pressable(Gauge(), onTap: fn()
+				Said.add("tap")
+			end, enabled: false))
+		end, false, false)
+		atOnce(t)
+		t.wait(0.2)
+		expect(Said.take()).toBe("behind")
+		expect(Gauge.wide).toBe(60.0)
+		t.close()
+	end)
+
+	test("rests once it is over, having built and laid out nothing", fn()
+		local t: Tester = open(gauge, false, false)
+		local owner: BuildOwner = t.frame.owner
+		local resting: integer = t.frame.rootElement.tickers
+		local built: integer = owner.generation
+		local laid: integer = Gauge.built
+		atOnce(t)
+		t.pump()
+		expect(t.frame.rootElement.tickers > resting).toBeTrue()
+		t.settle()
+		expect(t.frame.rootElement.tickers).toBe(resting)
+		expect(owner.generation).toBe(built)
+		expect(Gauge.built).toBe(laid)
+		t.close()
+	end)
+
+	test("dims in place of moving where motion is reduced", fn()
+		MotionPrefs.reduced = true
+		local t: Tester = open(gauge, false, false)
+		atOnce(t)
+		local faint: float = 1.0
+		for i = 1, 40 do
+			t.pump()
+			faint = Math.min(faint, Gauge.strong)
+			expect(Gauge.wide).toBe(60.0)
+		end
+		MotionPrefs.reduced = false
+		expect(faint < 0.7).toBeTrue()
+		expect(Gauge.strong).toBe(1.0)
+		t.close()
+	end)
+end)
+
+describe("A finger in a page that scrolls", fn()
+	test("lights what it rests on after a moment, and presses it as it lifts", fn()
+		local t: Tester = open(lamp, true, true)
+		Headless.pressMouse(1)
+		t.wait(0.05)
+		expect(Said.take()).toBe("")
+		t.wait(0.1)
+		expect(Said.take()).toBe("lit")
+		t.wait(0.3)
+		expect(Said.take()).toBe("")
+		Headless.releaseMouse(1)
+		t.pump()
+		expect(Said.take()).toBe("out down tap")
+		t.wait(0.2)
+		expect(Said.take()).toBe("up")
+		t.close()
+	end)
+
+	test("lit by the clock, with nothing else happening", fn()
+		local t: Tester = open(gauge, true, true)
+		Headless.pressMouse(1)
+		t.wait(0.5)
+		expect(Math.abs(Gauge.wide - 60.0 * Presses.sunk(60.0, 40.0)) < 0.2).toBeTrue()
+		Headless.releaseMouse(1)
+		t.settle()
+		expect(Gauge.wide).toBe(60.0)
+		t.close()
+	end)
+
+	test("flashes it for a quick tap", fn()
+		local t: Tester = open(lamp, true, true)
+		atOnce(t)
+		expect(Said.take()).toBe("lit down tap")
+		t.wait(0.2)
+		expect(Said.take()).toBe("out up")
+		t.close()
+	end)
+
+	test("lets it go without acting when it scrolls", fn()
+		local t: Tester = open(lamp, true, true)
+		Headless.pressMouse(1)
+		t.wait(0.2)
+		expect(Said.take()).toBe("lit")
+		Headless.moveMouse(50.0, 20.0)
+		t.wait(0.05)
+		Headless.moveMouse(50.0, 0.0)
+		t.wait(0.05)
+		Headless.releaseMouse(1)
+		t.settle()
+		local told: string = Said.take()
+		expect(String.find(told, "out") != nil).toBeTrue()
+		expect(String.find(told, "tap") == nil).toBeTrue()
+		expect(String.find(told, "down") == nil).toBeTrue()
+		t.close()
+	end)
+
+	test("lights nothing when it scrolls from the start", fn()
+		local t: Tester = open(lamp, true, true)
+		Headless.pressMouse(1)
+		t.pump()
+		Headless.moveMouse(50.0, 20.0)
+		t.pump()
+		Headless.moveMouse(50.0, 4.0)
+		t.wait(0.3)
+		Headless.releaseMouse(1)
+		t.settle()
+		expect(String.find(Said.take(), "lit") == nil).toBeTrue()
+		t.close()
+	end)
+
+	test("held to a tile's hold does not tap it as well", fn()
+		local t: Tester = open(fn() -> View
+			return Pressable(Gauge(), onTap: fn() Said.add("tap") end, onHold: fn() Said.add("held") end)
+		end, true, true)
+		Headless.pressMouse(1)
+		t.wait(0.8)
+		Headless.releaseMouse(1)
+		t.settle()
+		expect(Said.take()).toBe("held")
+		t.close()
+	end)
+end)
+
+describe("A row", fn()
+	test("lights up and keeps its size, over a ground of its own", fn()
+		for light: boolean in {false, true} do
+			for finger: boolean in {false, true} do
+				Palette.use(light)
+				local t: Tester = open(fn() -> View
+					return Pressable.row(Gauge().background(Colors.surfaceLight), onTap: fn() Said.add("tap") end, radius: 6.0)
+				end, false, finger)
+				local rest: integer = t.pixel(70.0, 50.0)
+				atOnce(t)
+				t.wait(0.08)
+				expect(t.pixel(70.0, 50.0) != rest).toBeTrue()
+				expect(Gauge.wide).toBe(60.0)
+				t.settle()
+				expect(t.pixel(70.0, 50.0)).toBe(rest)
+				t.close()
+				Palette.use(false)
+			end
+		end
+	end)
+end)
+
+-- What is drawn in the box from (20, 20), read at points across it.
+local drawn = fn(width: integer, height: integer) -> string
+	local path: string = (Os.getenv("SAULE_TEST_ROOT") ?? ".") .. "/tests/snapshots/.press-look.png"
+	Graphics.captureScreenshot(path)
+	local image: any = Graphics.loadImage(path)!
+	Os.remove(path)
+	local scale: float = Graphics.getDPIScale()
+	local out: table<string> = {}
+	for y = 16, height + 24, 2 do
+		for x = 16, width + 24, 3 do
+			Table.insert(out, tostring(image.getPixel(Math.floor((x as float) * scale) ?? 0, Math.floor((y as float) * scale) ?? 0)))
+		end
+	end
+	return Table.concat(out, ",")
+end
+
+local none = fn() -> nil
+	local nothing = 0
+end
+
+class Case
+	name: string
+	make: fn(boolean) -> View
+	-- Whether Tab reaches it and Space presses it.
+	keys: boolean
+
+	fn init(name: string, make: fn(boolean) -> View, keys: boolean = true)
+		self.name = name
+		self.make = make
+		self.keys = keys
+	end
+end
+
+-- The controls that can be off.
+local controls: table<Case> = {
+	Case("button", fn(on: boolean) -> View return Button("Save", onPressed: none, enabled: on) end),
+	Case("prominent", fn(on: boolean) -> View return Button("Save", style: ButtonStyle.Prominent, onPressed: none, enabled: on) end),
+	Case("plain", fn(on: boolean) -> View return Button("Save", style: ButtonStyle.Plain, onPressed: none, enabled: on) end),
+	Case("bar", fn(on: boolean) -> View return BarButton("Back", none, enabled: on) end),
+	Case("barLit", fn(on: boolean) -> View return BarButton("Back", none, on: true, enabled: on) end),
+	Case("icon", fn(on: boolean) -> View return IconButton(Icons.close, none, enabled: on) end),
+	Case("checkbox", fn(on: boolean) -> View return Checkbox(true, label: "On", enabled: on) end),
+	Case("radio", fn(on: boolean) -> View return Radio("a", "a", label: "On", enabled: on) end),
+	Case("toggle", fn(on: boolean) -> View return Toggle(true, enabled: on) end),
+	Case("row", fn(on: boolean) -> View return Pressable.row(Text("Line").padding(8.0), onTap: none, enabled: on) end, false),
+	Case("tile", fn(on: boolean) -> View return Pressable(Text("Tile").padding(8.0), onTap: none, enabled: on) end, false),
+}
+-- Those that cannot.
+local always: table<Case> = {
+	Case("hoverRow", fn(on: boolean) -> View return HoverRow(Text("Line").padding(8.0), none) end),
+	Case("sourceRow", fn(on: boolean) -> View return SourceRow("Line", none).frame(width: 90.0) end),
+	Case("sourceChosen", fn(on: boolean) -> View return SourceRow("Line", none, selected: true).frame(width: 90.0) end, false),
+	Case("link", fn(on: boolean) -> View return Row.link("Line", "", none).frame(width: 90.0) end),
+	Case("segments", fn(on: boolean) -> View return Segmented({"a", "b"}, {"Aaaa", "Bbb"}, "a", fn(to: string) none() end) end, false),
+	Case("tabs", fn(on: boolean) -> View return TabBar(tabs: {"Aaaa", "Bbb"}, index: 1) end, false),
+}
+
+-- Tapped in one instant, `make` looks pressed a few frames later, and as it
+-- was once that is over.
+local answers = fn(make: fn(boolean) -> View, on: boolean, finger: boolean, key: boolean) -> boolean
+	local t: Tester = open(fn() -> View
+		return make(on)
+	end, false, finger)
+	Headless.moveMouse(34.0, 34.0)
+	t.settle()
+	if key then
+		t.press("tab")
+	end
+	local rest: string = drawn(100, 44)
+	if key then
+		Keyboard.pressKey("space", {})
+	else
+		atOnce(t)
+	end
+	t.pump(5)
+	local lit: boolean = drawn(100, 44) != rest
+	t.settle()
+	if not key then
+		-- As it was, but for a toggle or a tab that keeps nothing of it.
+		if drawn(100, 44) != rest then
+			t.close()
+			return not on
+		end
+	end
+	t.close()
+	return lit
+end
+
+describe("Every control", fn()
+	local states = fn(check: fn(boolean) -> nil) -> nil
+		for light: boolean in {false, true} do
+			for reduced: boolean in {false, true} do
+				for finger: boolean in {false, true} do
+					Palette.use(light)
+					MotionPrefs.reduced = reduced
+					Touch.setOn(finger)
+					check(finger)
+				end
+			end
+		end
+		Palette.use(false)
+		MotionPrefs.reduced = false
+		Touch.setOn(false)
+	end
+	local missing = fn(all: table<Case>, on: boolean, key: boolean) -> string
+		local quiet: table<string> = {}
+		states(fn(finger: boolean)
+			for one: Case in all do
+				if answers(one.make, on, finger, key) != on then
+					Table.insert(quiet, String.format("%s light %s reduced %s finger %s", one.name, tostring(Colors.light), tostring(MotionPrefs.reduced), tostring(finger)))
+				end
+			end
+		end)
+		return Table.concat(quiet, "; ")
+	end
+
+	test("answers the shortest tap, light and dark, by pointer and finger, with motion or without", fn()
+		expect(missing(controls, true, false)).toBe("")
+		expect(missing(always, true, false)).toBe("")
+	end)
+
+	test("answers nothing while it is off", fn()
+		expect(missing(controls, false, false)).toBe("")
+	end)
+
+	test("looks pressed when the keyboard presses it", fn()
+		for some: table<Case> in {controls, always} do
+			for one: Case in some do
+				if one.keys then
+					expect(one.name .. " " .. tostring(answers(one.make, true, false, true))).toBe(one.name .. " true")
+				end
+			end
+		end
+	end)
+
+	test("that opens something is seen to be pressed, and a slider's knob taken", fn()
+		local opens: table<Case> = {
+			Case("picker", fn(on: boolean) -> View return Picker("One", options: {"One", "Two"}, width: 90.0, enabled: on) end),
+			Case("date", fn(on: boolean) -> View return DateField(width: 90.0, enabled: on) end),
+			Case("colour", fn(on: boolean) -> View return ColorWell(value: Colors.danger, enabled: on) end),
+			Case("slider", fn(on: boolean) -> View return Slider(value: 0.1, width: 90.0, enabled: on) end),
+		}
+		for one: Case in opens do
+			for on: boolean in {true, false} do
+				local t: Tester = open(fn() -> View
+					return one.make(on)
+				end, false, false)
+				Headless.moveMouse(30.0, 32.0)
+				t.settle()
+				local rest: string = drawn(100, 20)
+				atOnce(t)
+				t.pump(4)
+				expect(one.name .. " " .. tostring(drawn(100, 20) != rest)).toBe(one.name .. " " .. tostring(on))
+				t.close()
+			end
+		end
+	end)
+
+	test("springs back though the press switched it off", fn()
+		local busy: table<boolean> = {false}
+		local t: Tester = open(fn() -> View
+			return Button("Save", enabled: not busy[1]!, onPressed: fn()
+				busy[1] = true
+			end)
+		end, false, false)
+		Headless.moveMouse(34.0, 34.0)
+		t.settle()
+		atOnce(t)
+		expect(busy[1]!).toBeTrue()
+		t.frame.rootElement.markNeedsBuild()
+		t.pump(5)
+		-- The same face as before, on its way back.
+		local face: Element? = nil
+		local left: table<Element> = {t.frame.rootElement}
+		while #left > 0 do
+			local el: Element = Table.remove(left)!
+			if el.view is PressFace then
+				face = el
+			end
+			for i = 1, el.childCount() do
+				Table.insert(left, el.childAt(i)!)
+			end
+		end
+		expect(((face!.data.scratch.at as float?) ?? 0.0) > 0.5).toBeTrue()
+		t.settle()
+		expect(face!.isMounted()).toBeTrue()
+		expect((face!.data.scratch.at as float?) ?? 1.0).toBe(0.0)
+		t.close()
+	end)
+
+	test("a switch without a label still says which way it is while it is held", fn()
+		Touch.setOn(true)
+		local t: Tester = Tester(VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, children: {Toggle(true)}), 200, 100)
+		local track: Element? = nil
+		local left: table<Element> = {t.frame.rootElement}
+		while #left > 0 do
+			local el: Element = Table.remove(left)!
+			if el.view is ToggleTrack then
+				track = el
+			end
+			for i = 1, el.childCount() do
+				Table.insert(left, el.childAt(i)!)
+			end
+		end
+		local at: Offset = track!.inWindow()
+		local x: float = at.dx + 5.0
+		local y: float = at.dy + track!.size.height / 2.0
+		Headless.moveMouse(at.dx + 25.0, y)
+		Headless.pressMouse(1)
+		t.pump(20)
+		local r: integer, g: integer, b: integer = Tester.rgb(t.pixel(x, y))
+		expect(r < 200).toBeTrue()
+		Headless.releaseMouse(1)
+		t.close()
+		Touch.setOn(false)
+	end)
+end)

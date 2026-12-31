@@ -9,9 +9,10 @@
 --     fn(choice: string) options.appearance = choice end
 --   )
 --
--- Choosing another slides the thumb across to it (`Durations.fast`), as
+-- Choosing another throws the thumb across to it on the snappy spring, as
 -- far and as wide as the segment it goes to, rather than one lighting as
--- the other goes out; under the pointer a segment's word brightens.
+-- the other goes out; under the pointer a segment's word brightens, and
+-- pressed it sinks.
 
 from shine import Graphics
 from core.Geometry import *
@@ -28,6 +29,7 @@ from framework.Diagnostics import Repaint
 from Theme import *
 from animation.Animation import *
 from gestures.Gesture import *
+from gestures.Pressable import *
 from layout.Boxes import *
 from layout.Stacks import *
 from layout.ZStack import *
@@ -201,14 +203,20 @@ class SegmentLabel extends View
 		end
 		-- On a tablet or a phone, as high as a finger needs.
 		return GestureArea(
-			child: Align(alignment: Alignment.center(), child: label, fit: true)
-				.padding(insets: inset)
-				.frame(minHeight: Touch.pick(0.0, 36.0)),
+			child: PressFace(
+				Align(alignment: Alignment.center(), child: label, fit: true)
+					.padding(insets: inset)
+					.frame(minHeight: Touch.pick(0.0, 36.0)),
+				data.scratch,
+				Touch.pick(0.94, 0.9),
+				rests: true
+			),
 			onTap: self.onTap,
 			onHover: fn(inside: boolean)
 				data.hovered = inside
 				context.markNeedsBuild()
-			end
+			end,
+			onPressing: PressFace.follow(data.scratch)
 		)
 	end
 end
@@ -231,12 +239,15 @@ class SegmentThumb extends SingleChildView
 
 	fn tick(el: Element, dt: float) -> nil
 		local bag = el.data.scratch
-		if bag.sliding == true then
-			bag.slid = ((bag.slid as float?) ?? 0.0) + Math.min(dt, 0.05)
-			el.markNeedsPaint()
-		else
-			-- Until it is drawn under another segment (`paint`).
+		local along = bag.along as Snap?
+		local wide = bag.wide as Snap?
+		if along == nil or wide == nil then
 			el.rest()
+			return
+		end
+		-- At rest until it is drawn under another segment (`paint`).
+		if stepSnaps(el, {along!, wide!}, {}, dt) then
+			el.markNeedsPaint()
 		end
 	end
 
@@ -256,43 +267,14 @@ class SegmentThumb extends SingleChildView
 		local toW = segment!.size.width
 		local h = segment!.size.height
 
-		-- Where it was going, and where it is now.
-		local goalX = bag.goalX as float?
-		local goalW = bag.goalW as float?
-		local nowX = (bag.nowX as float?) ?? toX
-		local nowW = (bag.nowW as float?) ?? toW
-		if goalX == nil or goalW == nil then
-			-- The first time it is drawn it is simply there.
-			bag.fromX = toX
-			bag.fromW = toW
-			bag.goalX = toX
-			bag.goalW = toW
-		elseif goalX! != toX or goalW! != toW then
-			bag.fromX = nowX
-			bag.fromW = nowW
-			bag.goalX = toX
-			bag.goalW = toW
-			bag.slid = 0.0
-			bag.sliding = true
+		-- The first time it is drawn it is simply there.
+		local along = snapIn(bag, "along", toX, 0.1)
+		local wide = snapIn(bag, "wide", toW, 0.1)
+		if along.moving() or wide.moving() then
 			el.wake()
-			Repaint.request("SegmentThumb")
 		end
-
-		local fromX = (bag.fromX as float?) ?? toX
-		local fromW = (bag.fromW as float?) ?? toW
-		local share = 1.0
-		if bag.sliding == true then
-			share = ((bag.slid as float?) ?? 0.0) / MotionPrefs.time(Durations.fast)
-			if share >= 1.0 then
-				share = 1.0
-				bag.sliding = false
-			end
-		end
-		local eased = Easings.settle(share)
-		local tx = fromX + (toX - fromX) * eased
-		local tw = fromW + (toW - fromW) * eased
-		bag.nowX = tx
-		bag.nowW = tw
+		local tx = along.at
+		local tw = wide.at
 
 		local radius = Radius.inner(Radius.sm(), 2.0)
 		local fill = Segmented.thumb()

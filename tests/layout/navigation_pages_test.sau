@@ -1,0 +1,368 @@
+from init import *
+from shine import Headless
+
+-- A navigation stack with more than one screen to go to (`page`, `depth`),
+-- turned round, taken by a finger, mirrored, and on a computer (`small`):
+-- where each screen is, frame by frame, and what it builds on the way.
+
+class Way
+	-- The screens gone into, the last in front.
+	static pages: table<string> = {}
+	-- A page beside the others: chosen, not gone into.
+	static small: boolean = false
+	static paper: Color? = nil
+	static builds: integer = 0
+	static backs: integer = 0
+	static opened: integer = 0
+	static host: BuildContext? = nil
+
+	static fn reset() -> nil
+		Way.pages = {}
+		Way.small = false
+		Way.paper = nil
+		Way.builds = 0
+		Way.backs = 0
+		Way.opened = 0
+	end
+
+	static fn go(pages: table<string>) -> nil
+		Way.pages = pages
+		Way.host!.markNeedsBuild()
+	end
+end
+
+class Leaf extends View
+	name: string
+	fn init(name: string)
+		self.super(nil)
+		self.name = name
+	end
+	fn body(context: BuildContext) -> View
+		Way.builds += 1
+		return VStack(alignment: StackAlignment.Fill) do
+			Text(self.name)
+			Button(label: "Open in " .. self.name, onPressed: fn()
+				Way.opened += 1
+			end)
+		end
+	end
+end
+
+class Stack extends View
+	fn body(context: BuildContext) -> View
+		Way.host = context
+		local top: View? = nil
+		local page = ""
+		if #Way.pages > 0 then
+			page = Way.pages[#Way.pages]!
+			top = Leaf(page)
+		end
+		return NavigationStack(
+			root: Leaf("Home"),
+			top: top,
+			page: page,
+			depth: #Way.pages,
+			small: Way.small,
+			background: Way.paper,
+			onBack: fn()
+				Way.backs += 1
+				local left: table<string> = {}
+				for i = 1, #Way.pages - 1 do
+					Table.insert(left, Way.pages[i]!)
+				end
+				Way.go(left)
+			end,
+			key: "stack"
+		)
+	end
+end
+
+local at = fn(t: Tester, name: string) -> float
+	return t.find(name, AccessRole.Text).frame.x
+end
+
+local shows = fn(t: Tester, name: string) -> boolean
+	return t.has(name, AccessRole.Text)
+end
+
+describe "A navigation stack of pages" do
+	before do
+		Way.reset()
+	end
+
+	after do
+		Touch.setOn(false)
+		MotionPrefs.reduced = false
+		MotionPrefs.pace = 1.0
+		Locale.setLanguage("en")
+	end
+
+	test "moves on the frame after a page was built, however long that took" do
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.pump()
+		-- There already, at the edge it comes from.
+		expect(at(t, "One")).toBe(300.0)
+		-- A quarter of a second to build and draw it.
+		Headless.advance(0.25)
+		t.frame.step()
+		local x = at(t, "One")
+		expect(x < 300.0).toBeTrue()
+		expect(x > 280.0).toBeTrue()
+		t.close()
+	end
+
+	test "builds nothing between its first frame and its last, in or out" do
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.pump()
+		local built = Way.builds
+		t.settle()
+		expect(shows(t, "Home")).toBeFalse()
+		expect(Way.builds).toBe(built)
+		Way.go({})
+		t.pump()
+		built = Way.builds
+		t.settle()
+		expect(shows(t, "One")).toBeFalse()
+		expect(Way.builds).toBe(built)
+		t.close()
+	end
+
+	test "goes further in over the page before, and back off it" do
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.settle()
+		Way.go({"One", "Two"})
+		t.pump(6)
+		expect(at(t, "Two") > 0.0 and at(t, "Two") < 300.0).toBeTrue()
+		expect(at(t, "One") < 0.0 and at(t, "One") >= -100.0).toBeTrue()
+		expect(shows(t, "Home")).toBeFalse()
+		t.settle()
+		expect(at(t, "Two")).toBe(0.0)
+		expect(shows(t, "One")).toBeFalse()
+		Way.go({"One"})
+		t.pump(6)
+		expect(at(t, "Two") > 0.0).toBeTrue()
+		expect(at(t, "One") < 0.0).toBeTrue()
+		t.settle()
+		expect(at(t, "One")).toBe(0.0)
+		expect(shows(t, "Two")).toBeFalse()
+		t.close()
+	end
+
+	test "two pages back at once shows only the one gone to and the one left" do
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.settle()
+		Way.go({"One", "Two"})
+		t.settle()
+		Way.go({})
+		t.pump(5)
+		expect(at(t, "Two") > 0.0).toBeTrue()
+		expect(at(t, "Home") < 0.0).toBeTrue()
+		expect(shows(t, "One")).toBeFalse()
+		t.settle()
+		expect(at(t, "Home")).toBe(0.0)
+		t.close()
+	end
+
+	test "a page as far in takes its place with a small move, and the same page none" do
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.settle()
+		Way.go({"Other"})
+		t.pump(3)
+		expect(shows(t, "One")).toBeTrue()
+		expect(at(t, "One")).toBe(0.0)
+		expect(at(t, "Other") > 0.0 and at(t, "Other") <= NavigationStack.near).toBeTrue()
+		t.settle()
+		expect(shows(t, "One")).toBeFalse()
+		expect(at(t, "Other")).toBe(0.0)
+		-- Built again, it is the same screen.
+		Way.go({"Other"})
+		for i = 1, 5 do
+			t.pump()
+			expect(at(t, "Other")).toBe(0.0)
+		end
+		t.close()
+	end
+
+	test "on a computer the small move is all there is, both ways" do
+		Way.small = true
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.pump(3)
+		expect(at(t, "One") > 0.0 and at(t, "One") <= NavigationStack.near).toBeTrue()
+		expect(at(t, "Home") <= 0.0 and at(t, "Home") >= -NavigationStack.near).toBeTrue()
+		-- Quickly over.
+		t.wait(0.35)
+		expect(shows(t, "Home")).toBeFalse()
+		Way.go({})
+		t.pump(3)
+		expect(at(t, "One") > 0.0 and at(t, "One") <= NavigationStack.near).toBeTrue()
+		t.settle()
+		expect(at(t, "Home")).toBe(0.0)
+		expect(shows(t, "One")).toBeFalse()
+		t.close()
+	end
+
+	test "turned back half way, it goes back from where it is" do
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.pump(8)
+		local x = at(t, "One")
+		expect(x > 30.0 and x < 270.0).toBeTrue()
+		Way.go({})
+		local last = x
+		local before2 = x
+		for i = 1, 60 do
+			t.pump()
+			if shows(t, "One") then
+				local now = at(t, "One")
+				-- No frame goes much further than the one before it did.
+				expect(Math.abs((now - last) - (last - before2)) < 25.0 or i == 1).toBeTrue()
+				expect(Math.abs(now - last) < 45.0).toBeTrue()
+				before2 = last
+				last = now
+			end
+		end
+		t.settle()
+		expect(at(t, "Home")).toBe(0.0)
+		t.close()
+	end
+
+	test "let go of by a finger, it goes on at the finger's speed" do
+		Touch.setOn(true)
+		local t = Tester(Stack(), width: 300, height: 200)
+		t.useFinger()
+		Way.go({"One"})
+		t.settle()
+		local built = Way.builds
+		Headless.moveMouse(4.0, 150.0)
+		t.pump()
+		Headless.pressMouse(1)
+		t.pump()
+		for i = 1, 10 do
+			Headless.moveMouse(4.0 + 9.0 * (i as float), 150.0)
+			t.pump()
+		end
+		-- The page is under the finger.
+		local held = at(t, "One")
+		expect(Math.abs(held - 90.0) <= 9.0).toBeTrue()
+		-- The page under it was built as it was taken hold of; no other.
+		expect(Way.builds).toBe(built + 1)
+		Headless.releaseMouse(1)
+		t.pump()
+		expect(Way.backs).toBe(1)
+		t.pump()
+		local now = at(t, "One")
+		expect(now - held > 5.0).toBeTrue()
+		expect(now - held < 40.0).toBeTrue()
+		t.settle()
+		expect(shows(t, "One")).toBeFalse()
+		expect(at(t, "Home")).toBe(0.0)
+		t.useMouse()
+		t.close()
+	end
+
+	test "from two pages in, a finger takes back the last alone" do
+		Touch.setOn(true)
+		local t = Tester(Stack(), width: 300, height: 200)
+		t.useFinger()
+		Way.go({"One"})
+		t.settle()
+		Way.go({"One", "Two"})
+		t.settle()
+		t.dragAt(4.0, 150.0, 200.0, 0.0, steps: 12)
+		t.settle()
+		expect(Way.backs).toBe(1)
+		expect(at(t, "One")).toBe(0.0)
+		expect(shows(t, "Home")).toBeFalse()
+		t.useMouse()
+		t.close()
+	end
+
+	test "written right to left, it comes from the left and is drawn back from the right" do
+		Locale.setLanguage("ar")
+		Touch.setOn(true)
+		local t = Tester(Stack(), width: 300, height: 200)
+		t.useFinger()
+		local home = at(t, "Home")
+		Way.go({"One"})
+		t.pump(6)
+		local settled = at(t, "One")
+		expect(at(t, "Home") > home).toBeTrue()
+		t.settle()
+		expect(settled < at(t, "One")).toBeTrue()
+		t.dragAt(296.0, 150.0, -200.0, 0.0, steps: 12)
+		t.settle()
+		expect(Way.backs).toBe(1)
+		expect(at(t, "Home")).toBe(home)
+		t.useMouse()
+		t.close()
+	end
+
+	test "a page on its way out is not pressed a second time" do
+		local t = Tester(Stack(), width: 300, height: 200)
+		local x, y = t.middle("Open in Home")
+		Way.go({"One"})
+		t.pump(3)
+		t.tapAt(20.0, y, settles: false)
+		expect(Way.opened).toBe(0)
+		t.settle()
+		-- And one coming in is, before it is there.
+		Way.go({})
+		t.pump(12)
+		t.tapAt(20.0, y, settles: false)
+		expect(Way.opened).toBe(1)
+		t.close()
+	end
+
+	test "nothing of the page under shows through a ground that is not solid" do
+		Way.paper = Color(0.0, 0.0, 1.0, 0.5)
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.settle()
+		local alone = t.pixel(290.0, 150.0)
+		Way.go({"One", "Two"})
+		t.pump(10)
+		local x = at(t, "Two")
+		expect(x > 0.0 and x < 200.0).toBeTrue()
+		expect(t.pixel(290.0, 150.0)).toBe(alone)
+		t.close()
+	end
+
+	test "with Reduce motion a page fades in where it stays, forward and back" do
+		MotionPrefs.reduced = true
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.settle()
+		Way.go({"One", "Two"})
+		t.pump(4)
+		expect(at(t, "Two")).toBe(0.0)
+		expect(at(t, "One")).toBe(0.0)
+		t.settle()
+		expect(shows(t, "One")).toBeFalse()
+		Way.go({"One"})
+		t.settle()
+		expect(at(t, "One")).toBe(0.0)
+		expect(shows(t, "Two")).toBeFalse()
+		t.close()
+	end
+
+	test "takes the system's pace" do
+		local t = Tester(Stack(), width: 300, height: 200)
+		Way.go({"One"})
+		t.pump(8)
+		local usual = at(t, "One")
+		t.settle()
+		Way.go({})
+		t.settle()
+		MotionPrefs.pace = 2.0
+		Way.go({"One"})
+		t.pump(8)
+		expect(at(t, "One") > usual + 20.0).toBeTrue()
+		t.close()
+	end
+end

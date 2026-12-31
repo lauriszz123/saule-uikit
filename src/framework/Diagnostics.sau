@@ -454,6 +454,29 @@ export class Repaint
 		Repaint.markedNext = true
 	end
 
+	-- Something was drawn in another place this frame, or came into sight or
+	-- went out of it, with nothing built or laid out for it: said by what
+	-- moves it, on each frame it does. What is under a pointer that keeps
+	-- still may then be something else, which no event tells. Not for what
+	-- fades or sinks where it is.
+	static fn moving() -> nil
+		Repaint.movedNow = true
+	end
+
+	static local movedNow: boolean = false
+	static local movedLast: boolean = false
+
+	-- Whether such a motion has just begun or just ended, asked once a frame
+	-- by the frame loop, which then looks for what is under the pointer. On
+	-- the frames between it would be looked for again at every step.
+	static fn moveTurned() -> boolean
+		local turned: boolean = Repaint.movedNow != Repaint.movedLast
+		Repaint.movedLast = Repaint.movedNow
+		Repaint.movedNow = false
+
+		return turned
+	end
+
 	-- Repaint once the clock reaches `at`, for a change that will be
 	-- marked on its element then (`Element.markNeedsPaintAt`).
 	static fn requestMarkedAt(at: float) -> nil

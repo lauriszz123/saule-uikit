@@ -10,6 +10,7 @@ from framework.Framework import *
 from Theme import *
 from animation.Animation import *
 from controls.Activatable import *
+from gestures.Pressable import *
 from core.Tween import *
 from core.Callbacks import *
 from framework.Diagnostics import *
@@ -63,9 +64,8 @@ export class CheckMark extends View
 	-- in the element's scratch and turns it round where it has got to.
 	local fn motions(bag: table) -> table<AnimationController>
 		return {
-			motionOn(bag, "mark", self.checked or self.mixed, Durations.fast, Easings.enter),
 			motionOn(bag, "glow", self.state.hovered, Durations.hover),
-			motionOn(bag, "press", self.state.pressed, Durations.press),
+			pressMotion(bag, self.state.pressed),
 			motionOn(bag, "ring", self.state.focused, Durations.focus),
 			motionOn(bag, "usable", self.state.enabled, Durations.fast)
 		}
@@ -77,7 +77,8 @@ export class CheckMark extends View
 	-- box is simply drawn differently, so a tick sweeping on costs a repaint
 	-- and no build work whatsoever.
 	fn tick(el: Element, dt: float) -> nil
-		if stepMotions(el, self.motions(el.data.scratch), dt) then
+		local bag: table = el.data.scratch
+		if stepSnaps(el, {snapOn(bag, "mark", self.checked or self.mixed)}, self.motions(bag), dt) then
 			el.markNeedsPaint()
 		end
 	end
@@ -88,11 +89,11 @@ export class CheckMark extends View
 		-- paints before it has ever ticked — and a box built already-checked
 		-- has to draw checked rather than sweeping itself on.
 		local now: table<AnimationController> = self.motions(el.data.scratch)
-		local ticked: float = now[1]!.value
-		local lit: float = now[2]!.value
-		local pressAt: float = now[3]!.value
-		local ringAt: float = now[4]!.value
-		local usable: float = now[5]!.value
+		local ticked: float = Math.clamp(snapOn(el.data.scratch, "mark", self.checked or self.mixed).at, 0.0, 1.0)
+		local lit: float = now[1]!.value
+		local pressAt: float = now[2]!.value
+		local ringAt: float = now[3]!.value
+		local usable: float = now[4]!.value
 		local theme: ThemeData = self.state.theme
 		local accent: Color = Colors.labelFill(theme.primary)
 		local radius: float = Radius.fits(Radius.xs(), side, side)
