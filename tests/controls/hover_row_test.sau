@@ -1,0 +1,23 @@
+from init import *
+from shine import Headless
+
+-- A row picked keeps its colour under the pointer, lit a little.
+describe("A row with a colour of its own", fn()
+	test("keeps it under the pointer", fn()
+		local row = HoverRow(Text("Speakers").padding(12.0), fn()
+			local chosen = true
+		end, fill: Color(0.2, 0.4, 0.9))
+		local t: Tester = Tester(VStack(alignment: StackAlignment.Leading, children: {row, Spacer()}), 220, 160)
+		Headless.moveMouse(210.0, 150.0)
+		t.settle()
+		local r, g, b = Tester.rgb(t.pixel(40.0, 6.0))
+		Headless.moveMouse(40.0, 20.0)
+		t.settle()
+		local r2, g2, b2 = Tester.rgb(t.pixel(40.0, 6.0))
+		t.close()
+		expect(b).toBe(230)
+		local moved: integer = Math.abs(r2 - r) + Math.abs(g2 - g) + Math.abs(b2 - b)
+		expect(moved > 0).toBe(true)
+		expect(moved < 40).toBe(true)
+	end)
+end)

@@ -211,8 +211,12 @@ export class HoverRow extends View
 		local data: ElementData = context.data()
 		local lit = self.motions(data)
 		local ground = fn() -> Color
-			local base = self.fill ?? Colors.control.withAlpha(0.0)
-			local fill = base.lerp(Colors.control, lit[1]!.value * 0.9)
+			-- On a colour of its own the hover is a light over it, not
+			-- another colour in its place.
+			local fill = Colors.control.withAlpha(0.0).lerp(Colors.control, lit[1]!.value * 0.9)
+			if self.fill != nil then
+				fill = PressLight.on(self.fill!, lit[1]!.value * 0.4)
+			end
 			return PressLight.on(fill, lit[2]!.value)
 		end
 		local pressed = GestureArea(
