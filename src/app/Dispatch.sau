@@ -13,20 +13,46 @@ from app.Loop import *
 --
 -- What a frame (`AppFrame`) does with each event the window reports.
 
--- Route one event into the tree.
+-- Command (macOS) / Windows / Super: whether it was held as each event came.
 --
--- Pointer motion is deliberately absent: the frame loop resolves hover once per
--- frame from the latest position, because a view wants to know where the
--- pointer ended up, not every step it took getting there.
---
--- Tab is handled last, and only if nothing claimed it: a view that wants
--- literal tabs just returns true from `handleKey`.
--- Is Command (macOS) / Windows / Super held?
---
--- Polled rather than taken off the event: the engine's key events carry shift,
--- ctrl and alt only, so this is the one modifier that has to be read at level.
-local fn metaDown() -> boolean
-	return Keyboard.isAnyDown({"lgui", "rgui"})
+-- The engine's key events carry shift, ctrl and alt only, and whether it is
+-- held now is the end of the frame's story: on a slow frame a quick Command+C
+-- was over by then, and a space typed before Command went down had it. So it
+-- is followed through the events, its own going down and coming up among them.
+class CommandKey
+	static held: boolean = false
+
+	static fn isKey(key: string) -> boolean
+		return key == "lgui" or key == "rgui"
+	end
+
+	-- Whether it was held before the first of `events`: the opposite of what
+	-- it first did among them, and as it is now where it did nothing.
+	static fn before(events: table<Event>) -> boolean
+		for event: Event in events do
+			match event
+				case Event.KeyPressed(key, _, _, _) then
+					if CommandKey.isKey(key) then
+						return false
+					end
+				case Event.KeyReleased(key, _, _, _) then
+					if CommandKey.isKey(key) then
+						return true
+					end
+				case _ then nil
+			end
+		end
+
+		return Keyboard.isAnyDown({"lgui", "rgui"})
+	end
+end
+
+-- A frame's events, each in its turn.
+export fn dispatchEvents(focus: FocusManager, root: Element, events: table<Event>) -> nil
+	CommandKey.held = CommandKey.before(events)
+	for event: Event in events do
+		dispatchEvent(focus, root, event)
+	end
 end
 
 -- Whether `events` are the pointer moving and nothing else (none at all
@@ -56,6 +82,14 @@ export fn watchPointer(events: table<Event>, watch: fn(string, float, float, flo
 	end
 end
 
+-- Route one event into the tree.
+--
+-- Pointer motion is deliberately absent: the frame loop resolves hover once per
+-- frame from the latest position, because a view wants to know where the
+-- pointer ended up, not every step it took getting there.
+--
+-- Tab is handled last, and only if nothing claimed it: a view that wants
+-- literal tabs just returns true from `handleKey`.
 export fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 	match event
 		case Event.MousePressed(x, y, button) then
@@ -92,9 +126,12 @@ export fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 			)
 
 		case Event.KeyPressed(key, shift, ctrl, alt) then
+			if CommandKey.isKey(key) then
+				CommandKey.held = true
+			end
 			local handled: boolean = focus.dispatchKey(
 				root,
-				KeyEvent(KeyEventKind.Down, key, "", shift, ctrl, alt, metaDown())
+				KeyEvent(KeyEventKind.Down, key, "", shift, ctrl, alt, CommandKey.held)
 			)
 
 			-- Tab moves to the next control and Shift+Tab back; an arrow
@@ -130,15 +167,16 @@ export fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 				end
 			end
 
-		case Event.KeyReleased(key, shift, ctrl, alt) then focus.dispatchKey(
-			root,
-			KeyEvent(KeyEventKind.Up, key, "", shift, ctrl, alt, metaDown())
-		)
+		case Event.KeyReleased(key, shift, ctrl, alt) then
+			if CommandKey.isKey(key) then
+				CommandKey.held = false
+			end
+			focus.dispatchKey(root, KeyEvent(KeyEventKind.Up, key, "", shift, ctrl, alt, CommandKey.held))
 
 		-- Typed text is separate from key presses: it is already modifier- and
 		-- layout-corrected, and one keypress can produce several characters.
-		-- The event carries no modifiers of its own, so they are read at level
-		-- — which is what a handler wants anyway ("was ctrl held as I typed").
+		-- The event carries no modifiers of its own, so shift, ctrl and alt are
+		-- read at level.
 		case Event.TextInput(typed) then focus.dispatchKey(
 			root,
 			KeyEvent(
@@ -148,7 +186,7 @@ export fn dispatchEvent(focus: FocusManager, root: Element, event: Event) -> nil
 				Keyboard.isAnyDown({"lshift", "rshift"}),
 				Keyboard.isAnyDown({"lctrl", "rctrl"}),
 				Keyboard.isAnyDown({"lalt", "ralt"}),
-				metaDown()
+				CommandKey.held
 			)
 		)
 

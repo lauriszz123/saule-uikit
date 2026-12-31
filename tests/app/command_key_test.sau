@@ -1,0 +1,45 @@
+from init import *
+from app.Dispatch import dispatchEvents
+
+-- Command, held for some of the keys that came in one frame: each key has
+-- it or not as it was when that key went down.
+
+fn down(key: string) -> Event
+	return Event.KeyPressed(key, false, false, false)
+end
+
+fn up(key: string) -> Event
+	return Event.KeyReleased(key, false, false, false)
+end
+
+-- The keys that went down among `events`, all of one frame, and whether
+-- each had Command.
+fn seen(events: table<Event>) -> string
+	local heard: table<string> = {}
+	local root: View = KeyboardListener(onKeyDown: fn(e: KeyEvent) -> boolean
+		local name: string = e.key
+		if e.meta then
+			name = "cmd+" .. name
+		end
+		Table.insert(heard, name)
+		return true
+	end, child: Text("keys"))
+	local t: Tester = Tester(root, width: 200, height: 100)
+	dispatchEvents(t.frame.focus, t.frame.rootElement, events)
+	t.close()
+	return Table.concat(heard, " ")
+end
+
+describe "Command among a frame's keys" do
+	test "is held for a key pressed while it was down, though it is up by now" do
+		expect(seen({down("lgui"), down("c"), up("c"), up("lgui"), down("d")})).toBe("cmd+lgui cmd+c d")
+	end
+
+	test "is not held for what was typed before it went down" do
+		expect(seen({down("space"), Event.TextInput(" "), up("space"), down("lgui"), down("v")})).toBe("space cmd+lgui cmd+v")
+	end
+
+	test "was held from the frame before where it only comes up in this one" do
+		expect(seen({down("c"), up("lgui"), down("d")})).toBe("cmd+c d")
+	end
+end
