@@ -79,13 +79,22 @@ export class TitleStrip
 		end
 	end
 
+	-- How high the strip asked for was last.
+	static fn asking() -> float
+		return TitleStrip.asked
+	end
+
 	-- Once a frame (`AppLoop.watch`): the strip asked for as high as it
 	-- is, and whether what the server said, or whether a toolbar claims
 	-- the strip, changed since: then every view is built again.
 	static fn changed() -> boolean
 		local wanted: float = Sizes.bar()
 
-		if TitleStrip.claims > 0 then
+		-- One claimed with no height (a phone's bar along the foot) is asked
+		-- for as high as any: for none, the server says it takes none, the
+		-- bar has none to claim then, and the strip with the title comes in
+		-- its place, asked for again, with the window built anew each time.
+		if TitleStrip.claims > 0 and TitleStrip.claimedHeight > 0.0 then
 			wanted = TitleStrip.claimedHeight
 		end
 

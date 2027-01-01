@@ -1,0 +1,39 @@
+from init import *
+from shine import Headless
+
+-- A phone's window: its bar along the foot, which claims the strip so that
+-- none is drawn over the page, where there is one.
+class Foot extends View
+	static mounted: integer = 0
+
+	fn body(context: BuildContext) -> View
+		local bag: table = context.data().scratch
+		if bag.seen != true then
+			bag.seen = true
+			Foot.mounted += 1
+		end
+		local bar: View = Frame(height: 40.0)
+		if TitleStrip.on then
+			bar = StripClaim(bar, 0.0)
+		end
+		return VStack(alignment: StackAlignment.Fill, children: {Spacer().expanded(), bar})
+	end
+end
+
+describe "A strip claimed with no height" do
+	test "is not asked for and given back for ever" do
+		local t = Tester(Foot(), width: 300, height: 400)
+		Headless.setTitleBar(true, 0.0, 0.0)
+		t.settle()
+		local mounted = Foot.mounted
+		for i = 1, 20 do
+			-- As the display server answers: none, for none.
+			Headless.setTitleBar(TitleStrip.asking() > 0.0, 0.0, 0.0)
+			t.pump()
+		end
+		expect(TitleStrip.on).toBeTrue()
+		expect(Foot.mounted).toBe(mounted)
+		Headless.setTitleBar(false, 0.0, 0.0)
+		t.close()
+	end
+end
