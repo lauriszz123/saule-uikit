@@ -88,6 +88,7 @@ from framework.Diagnostics import PaintClip, Repaint
 from animation.Animation import *
 from animation.Appear import Shield
 from painting.LazyView import LazyView
+from painting.Reach import Reach
 from layout.Boxes import *
 from layout.Stacks import Spacer
 from gestures.Gesture import GestureArea
@@ -959,7 +960,11 @@ class StackSlide extends View
 			count = count - 1
 		end
 
-		Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+		-- On under a tablet's bars, as its screens' backgrounds go (`Reach`).
+		local top: float = Reach.above(y)
+		local tall: float = Reach.below(y + el.size.height) - top
+
+		Graphics.intersectScissor(x, top, el.size.width, tall)
 
 		-- Where the lowest moves the small way, its ground stays whole.
 		local lowest: integer = 1
@@ -973,7 +978,7 @@ class StackSlide extends View
 
 			if layer != nil and layer!.small and layer!.paper.a >= 1.0 then
 				layer!.paper.apply()
-				Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+				Graphics.rectangle("fill", x, top, el.size.width, tall)
 				Graphics.setColor(1.0, 1.0, 1.0, 1.0)
 			end
 		end
@@ -1008,7 +1013,8 @@ class StackSlide extends View
 	-- that one's dimming and shadow on it.
 	local fn paintUnder(el: Element, kid: Element, x: float, y: float, along: float) -> nil
 		local w: float = el.size.width
-		local h: float = el.size.height
+		local top: float = Reach.above(y)
+		local h: float = Reach.below(y + el.size.height) - top
 		local wide: float = atMost(Math.abs(along), w)
 
 		if wide <= 0.0 then
@@ -1028,14 +1034,14 @@ class StackSlide extends View
 		local pb: float = PaintClip.bottom
 		local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
 
-		Graphics.intersectScissor(left, y, wide, h)
-		PaintClip.narrow(left, y, wide, h)
+		Graphics.intersectScissor(left, top, wide, h)
+		PaintClip.narrow(left, top, wide, h)
 		kid.paint(x, y)
 		PaintClip.restore(active, pl, pt, pr, pb)
 
 		-- A tenth darker once covered.
 		Graphics.setColor(0.0, 0.0, 0.0, 0.1 * (1.0 - wide / w))
-		Graphics.rectangle("fill", left, y, wide, h)
+		Graphics.rectangle("fill", left, top, wide, h)
 
 		-- The shadow: a dozen points wide, darkest at the edge.
 		local steps: integer = 8
@@ -1051,7 +1057,7 @@ class StackSlide extends View
 			end
 
 			Graphics.setColor(0.0, 0.0, 0.0, 0.08 * share * share)
-			Graphics.rectangle("fill", at, y, each, h)
+			Graphics.rectangle("fill", at, top, each, h)
 		end
 
 		Graphics.setColor(1.0, 1.0, 1.0, 1.0)
