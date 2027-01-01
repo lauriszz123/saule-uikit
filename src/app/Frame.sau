@@ -9,6 +9,7 @@ from framework.Framework import *
 from framework.Diagnostics import *
 from framework.Accessibility import *
 from painting.Paint import *
+from painting.Reach import Reach
 from overlays.Manager import *
 from painting.LazyView import *
 from scrolling.ScrollView import *
@@ -268,6 +269,7 @@ export class AppFrame
 			Repaint.changedEverywhere("the window's size")
 		end
 
+		Reach.set(Display.toLogical(insetTop), Display.toLogical(insetBottom), logical.height)
 		self.rootElement.offset = Offset(Display.toLogical(insetLeft), Display.toLogical(insetTop))
 		self.rootElement.layout(Constraints.tight(inside))
 
@@ -408,6 +410,17 @@ export class AppFrame
 			local partial: boolean = AppLoop.partial
 				and LazyView.keeping()
 				and Repaint.region(logical.width, logical.height, margin, density)
+
+			-- A background at a strip's edge runs on under it: drawn again,
+			-- the strip is too.
+			if partial then
+				if Reach.top > 0.0 and Repaint.regionTop <= Reach.top then
+					Repaint.regionTop = 0.0
+				end
+				if Reach.bottom > 0.0 and Repaint.regionBottom >= logical.height - Reach.bottom then
+					Repaint.regionBottom = logical.height
+				end
+			end
 
 			Repaint.partial = partial
 			if timing then

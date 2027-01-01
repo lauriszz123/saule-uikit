@@ -1,0 +1,38 @@
+from init import *
+from shine import Graphics, Headless
+
+-- A sidebar and a round button, each up against the strips a display
+-- server draws over (`Window.getInsets`).
+class Sides extends View
+	fn body(context: BuildContext) -> View
+		return HStack(alignment: StackAlignment.Fill, children: {
+			Spacer().frame(width: 100.0).background(Color(1.0, 0.0, 0.0)),
+			Spacer().frame(width: 100.0).background(Color(0.0, 1.0, 0.0), radius: 8.0),
+			Spacer().expanded(),
+		})
+	end
+end
+
+describe "A background up against a tablet's bars" do
+	test "runs on under them, and a round one does not" do
+		local t = Tester(Sides(), width: 400, height: 200)
+		Headless.setInsets(20.0, 0.0, 24.0, 0.0)
+		t.settle()
+		local at = Fake.home() .. "/reach.png"
+		Graphics.captureScreenshot(at)
+		local seen: any = Graphics.loadImage(at)!
+		-- The side and the round one, each in its middle and under the bars.
+		local told: table<string> = {}
+		for x in {50, 150} do
+			for y in {100, 2, 197} do
+				Table.insert(told, tostring(seen.getPixel(x, y)))
+			end
+		end
+		Headless.setInsets(0.0, 0.0, 0.0, 0.0)
+		t.close()
+		expect(told[2]).toBe(told[1])
+		expect(told[3]).toBe(told[1])
+		expect(told[5] != told[4]).toBeTrue()
+		expect(told[6] != told[4]).toBeTrue()
+	end
+end

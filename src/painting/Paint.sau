@@ -11,6 +11,7 @@ from layout.Boxes import *
 from painting.Backdrop import *
 from painting.GlassPane import *
 from painting.Edges import *
+from painting.Reach import Reach
 
 -- ============================================================================
 -- Painted views
@@ -82,7 +83,12 @@ export class Surface extends SingleChildView
 
 		if fill != nil then
 			fill.apply()
-			Graphics.rectangle("fill", x, y, el.size.width, el.size.height, self.radius, self.radius)
+			if self.radius > 0.0 then
+				Graphics.rectangle("fill", x, y, el.size.width, el.size.height, self.radius, self.radius)
+			else
+				local top: float = Reach.above(y)
+				Graphics.rectangle("fill", x, top, el.size.width, Reach.below(y + el.size.height) - top)
+			end
 
 			-- What is in it lies on it: an edge of what scrolls in it
 			-- fades into it (`Behind`), and text on it needs no shadow

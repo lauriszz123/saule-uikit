@@ -1,0 +1,36 @@
+-- The strips a display server draws over at a window's edges (a tablet's
+-- status bar and the line along its foot, `Window.getInsets`): what an app
+-- lays out is kept out of them, but a background that goes up to one runs
+-- on under it to the window's edge, as an iPad's sidebars and bars do.
+
+export class Reach
+	-- How much of the window is under each, in points, and how tall the
+	-- window is: said by `AppFrame` each frame.
+	static top: float = 0.0
+	static bottom: float = 0.0
+	static height: float = 0.0
+
+	static fn set(top: float, bottom: float, height: float) -> nil
+		Reach.top = top
+		Reach.bottom = bottom
+		Reach.height = height
+	end
+
+	-- Where a background from `y`, `h` tall, is painted from, and how
+	-- tall: on past the strip's edge where it goes up to it.
+	static fn above(y: float) -> float
+		if Reach.top > 0.0 and Math.abs(y - Reach.top) < 0.5 then
+			return 0.0
+		end
+
+		return y
+	end
+
+	static fn below(bottom: float) -> float
+		if Reach.bottom > 0.0 and Math.abs(Reach.height - Reach.bottom - bottom) < 0.5 then
+			return Reach.height
+		end
+
+		return bottom
+	end
+end
