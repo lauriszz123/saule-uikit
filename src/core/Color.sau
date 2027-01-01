@@ -135,6 +135,17 @@ export class Colors
 		return Colors.onFill(Colors.labelFill(Colors.primary))
 	end
 
+	-- Text on a row that is chosen (`chosen`): as any text, but on a colour
+	-- it would be lost in (white on the pale blue of a wallpaper's accent)
+	-- white or black, whichever reads. A wash of the colour, as a light
+	-- look's, is under the text it has anyway.
+	static fn textOnChosen() -> Color
+		if Colors.chosen.a >= 1.0 and Colors.ratio(Colors.text, Colors.chosen) < 2.5 then
+			return Colors.onFill(Colors.chosen)
+		end
+		return Colors.text
+	end
+
 	-- Text on a fill of `fill`: white wherever it reads (4.5:1), black
 	-- where it does not and black reads better.
 	static fn onFill(fill: Color) -> Color

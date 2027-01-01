@@ -1,0 +1,17 @@
+from init import *
+
+describe "text on a chosen row" do
+	test "is as any text, but on a colour it would be lost in" do
+		local text: Color = Colors.text
+		local chosen: Color = Colors.chosen
+		Colors.text = Colors.white
+		Colors.chosen = Color.rgb(96, 132, 220)
+		expect(Colors.textOnChosen()).toEqual(Colors.white)
+		Colors.chosen = Color.rgb(140, 240, 245)
+		expect(Colors.textOnChosen()).toEqual(Colors.black)
+		Colors.chosen = Color.rgb(140, 240, 245).withAlpha(0.3)
+		expect(Colors.textOnChosen()).toEqual(Colors.white)
+		Colors.text = text
+		Colors.chosen = chosen
+	end
+end

@@ -119,8 +119,12 @@ export class SourceRow extends View
 		local glyph = self.glyph
 		local size = self.glyphSize
 		local compact = self.compact
+		local ink = Colors.text
+		if self.selected then
+			ink = Colors.textOnChosen()
+		end
 		local name = Text(self.title).font(self.size).foregroundStyle(
-			Colors.text
+			ink
 		).lineLimit(1)
 		local main = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
 			if glyph != nil then
