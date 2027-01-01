@@ -1,0 +1,116 @@
+from shine import Camera, Light, Material3D, Mesh, Scene
+from painting.SceneView import *
+from app.Tester import *
+from framework.Framework import *
+
+-- Not `init`: its `Scene` is an app's.
+
+local fn world() -> Scene
+	local w: Scene = Scene()
+	w.add(Mesh.plane(4.0, 4.0), Material3D(0xFFB08A60, 0.6))
+	w.add(Mesh.box(0.6, 0.6, 0.6), Material3D(0xFFC03A2B, 0.5)).setPosition(0.0, 0.3, 0.0)
+	w.addLight(Light.sun(0.5, 1.0, 0.4))
+	w.setBackground(0xFF20242C)
+
+	return w
+end
+
+local fn eye() -> Camera
+	return Camera.perspective(40.0, 0.05, 50.0)
+end
+
+describe("An orbit") do
+	test("is where it was placed") do
+		local o: Orbit = Orbit()
+		o.place(3.0, 2.0, -1.0, 0.5, 0.5, 0.5)
+		o.jump()
+		local x: float, y: float, z: float = o.eye()
+		expect(Math.abs(x - 3.0) + Math.abs(y - 2.0) + Math.abs(z + 1.0) < 0.0001).toBeTrue()
+	end
+
+	test("comes to rest where it is asked to") do
+		local o: Orbit = Orbit(distance: 4.0)
+		o.zoom(0.5)
+		o.orbit(1.0, 0.2)
+		local steps: integer = 0
+
+		while o.settle(0.016) and steps < 1000 do
+			steps = steps + 1
+		end
+
+		expect(steps > 5 and steps < 200).toBeTrue()
+		expect(o.nowDistance).toBe(2.0)
+	end
+
+	test("keeps within its limits") do
+		local o: Orbit = Orbit()
+		o.nearest = 1.0
+		o.orbit(0.0, 10.0)
+		o.zoom(0.0001)
+		expect(o.tilt).toBe(o.highest)
+		expect(o.distance).toBe(1.0)
+	end
+end
+
+describe("A scene view") do
+	test("is turned by a drag about the point looked at") do
+		local o: Orbit = Orbit()
+		local t = Tester(SceneView(scene: world(), orbit: o, camera: eye()), width: 300, height: 200)
+		local turn: float = o.turn
+		t.dragAt(150.0, 100.0, 50.0, 0.0)
+		expect(Math.abs(o.turn - turn) > 0.3).toBeTrue()
+		expect(o.x).toBe(0.0)
+		t.close()
+	end
+
+	test("goes closer with the wheel") do
+		local o: Orbit = Orbit(distance: 5.0)
+		local t = Tester(
+			SceneView(scene: world(), orbit: o, camera: eye(), label: "World"),
+			width: 300,
+			height: 200
+		)
+		t.scroll("World", -2.0)
+		expect(o.distance < 5.0).toBeTrue()
+		t.close()
+	end
+
+	test("stays put when it is fixed") do
+		local o: Orbit = Orbit(distance: 5.0)
+		local t = Tester(
+			SceneView(scene: world(), orbit: o, camera: eye(), fixed: true, label: "World"),
+			width: 300,
+			height: 200
+		)
+		t.scroll("World", -2.0)
+		expect(o.distance).toBe(5.0)
+		t.close()
+	end
+
+	test("is not drawn again while nothing moves") do
+		local t = Tester(
+			SceneView(scene: world(), orbit: Orbit(), camera: eye()),
+			width: 300,
+			height: 200
+		)
+		local drawn: integer = SceneView.drawn
+		t.pump(5)
+		expect(SceneView.drawn).toBe(drawn)
+		t.close()
+	end
+
+	test("follows, and says when it is drawn") do
+		local o: Orbit = Orbit()
+		local calls: integer = 0
+		local view: View = SceneView(scene: world(), orbit: o, camera: eye(), follow: fn(orbit: Orbit)
+			orbit.lookAt(1.0, 0.0, 2.0)
+		end, before: fn(dt: float)
+			calls = calls + 1
+		end)
+		local t = Tester(view, width: 300, height: 200)
+		expect(o.nowX).toBe(1.0)
+		expect(o.nowZ).toBe(2.0)
+		expect(calls > 1).toBeTrue()
+		t.close()
+	end
+end

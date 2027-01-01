@@ -1,0 +1,410 @@
+from shine import Camera, Canvas, Graphics, Keyboard, Node, Scene
+from core.Color import *
+from core.Geometry import *
+from core.Input import *
+from core.Semantics import *
+from core.TextStyle import *
+from framework.Framework import *
+
+-- ============================================================================
+-- A 3D scene in the view tree
+-- ============================================================================
+
+-- Where a `SceneView` is looked from: a point looked at, the turn about it,
+-- how far above it and how far away. Kept by the app, so that it outlives a
+-- rebuild and can be set from buttons.
+--
+-- What is asked for (`turn`, `distance`, …) is reached softly: `settle` takes
+-- the camera there over a few frames.
+export class Orbit
+	-- The point looked at.
+	x: float
+	y: float
+	z: float
+	-- Radians: about the upright from +X towards -Z, and above the level.
+	turn: float
+	tilt: float
+	-- Metres from the point.
+	distance: float
+	nearest: float = 0.05
+	farthest: float = 100.0
+	lowest: float = -0.1
+	highest: float = 1.5
+	-- How much of the way is left after a second; 0 goes there at once.
+	softness: float = 0.0001
+
+	-- Where it really is now.
+	nowX: float
+	nowY: float
+	nowZ: float
+	nowTurn: float
+	nowTilt: float
+	nowDistance: float
+
+	fn init(
+		x: float = 0.0,
+		y: float = 0.0,
+		z: float = 0.0,
+		turn: float = 0.8,
+		tilt: float = 0.5,
+		distance: float = 5.0
+	)
+		self.x = x
+		self.y = y
+		self.z = z
+		self.turn = turn
+		self.tilt = tilt
+		self.distance = distance
+		self.nowX = x
+		self.nowY = y
+		self.nowZ = z
+		self.nowTurn = turn
+		self.nowTilt = tilt
+		self.nowDistance = distance
+	end
+
+	-- Looks at another point from the same side.
+	fn lookAt(x: float, y: float, z: float) -> nil
+		self.x = x
+		self.y = y
+		self.z = z
+	end
+
+	-- Looks from one place at another.
+	fn place(x: float, y: float, z: float, tx: float, ty: float, tz: float) -> nil
+		local dx: float = x - tx
+		local dy: float = y - ty
+		local dz: float = z - tz
+		local far: float = Math.sqrt(dx * dx + dy * dy + dz * dz)
+
+		if far < 0.0001 then
+			return
+		end
+
+		self.lookAt(tx, ty, tz)
+		self.distance = far
+		self.tilt = Math.asin(dy / far)
+		self.turn = Math.atan(-dz, dx)
+		-- The short way round.
+		self.nowTurn = self.turn + Orbit.wrapped(self.nowTurn - self.turn)
+	end
+
+	-- There at once, with no way in between.
+	fn jump() -> nil
+		self.nowX = self.x
+		self.nowY = self.y
+		self.nowZ = self.z
+		self.nowTurn = self.turn
+		self.nowTilt = self.tilt
+		self.nowDistance = self.distance
+	end
+
+	static local fn wrapped(a: float) -> float
+		return a - Math.floor(a / (2.0 * Math.pi) + 0.5) as float * 2.0 * Math.pi
+	end
+
+	fn orbit(turn: float, tilt: float) -> nil
+		self.turn = self.turn + turn
+		self.tilt = Math.max(self.lowest, Math.min(self.highest, self.tilt + tilt))
+	end
+
+	-- Closer for a `factor` under 1.
+	fn zoom(factor: float) -> nil
+		self.distance = Math.max(self.nearest, Math.min(self.farthest, self.distance * factor))
+	end
+
+	-- Moves the point looked at along the ground: `right` and `ahead` as the
+	-- view has them, in metres.
+	fn pan(right: float, ahead: float) -> nil
+		local c: float = Math.cos(self.turn)
+		local s: float = Math.sin(self.turn)
+		self.x = self.x + right * s - ahead * c
+		self.z = self.z + right * c + ahead * s
+	end
+
+	-- A step towards what is asked for. Whether there is more to go.
+	fn settle(dt: float) -> boolean
+		local t: float = 1.0
+
+		if self.softness > 0.0 then
+			t = 1.0 - Math.pow(self.softness, dt)
+		end
+
+		local moved: float = Math.abs(self.x - self.nowX) + Math.abs(self.y - self.nowY) + Math.abs(
+			self.z - self.nowZ
+		)
+		moved = moved / self.distance + Math.abs(self.turn - self.nowTurn) + Math.abs(
+			self.tilt - self.nowTilt
+		)
+		moved = moved + Math.abs(self.distance / self.nowDistance - 1.0)
+
+		if moved < 0.0002 then
+			self.jump()
+
+			return false
+		end
+
+		self.nowX = self.nowX + (self.x - self.nowX) * t
+		self.nowY = self.nowY + (self.y - self.nowY) * t
+		self.nowZ = self.nowZ + (self.z - self.nowZ) * t
+		self.nowTurn = self.nowTurn + (self.turn - self.nowTurn) * t
+		self.nowTilt = self.nowTilt + (self.tilt - self.nowTilt) * t
+		self.nowDistance = self.nowDistance + (self.distance - self.nowDistance) * t
+
+		return true
+	end
+
+	-- Where the camera is now.
+	fn eye() -> (float, float, float)
+		local level: float = Math.cos(self.nowTilt) * self.nowDistance
+		return self.nowX + level * Math.cos(self.nowTurn), self.nowY + Math.sin(self.nowTilt) * self.nowDistance, self.nowZ - level * Math.sin(
+			self.nowTurn
+		)
+	end
+
+	-- Puts a camera there.
+	fn apply(camera: Camera) -> nil
+		local x: float, y: float, z: float = self.eye()
+		camera.lookAt(x, y, z, self.nowX, self.nowY, self.nowZ)
+	end
+end
+
+-- Shows a Shine `Scene`, looked at from an `Orbit`:
+--
+--     SceneView(scene: world, orbit: orbit, camera: camera)
+--
+-- Dragging turns the view about the point looked at. With the second or
+-- middle button, or Shift held, it moves that point along the ground instead.
+-- The wheel and a pinch go closer and away. With `fixed` none of that
+-- happens, and the camera is left where the app put it.
+--
+-- A still scene is drawn again when the camera moves or the view is built
+-- anew; `live: true` draws it every frame, for one that moves by itself.
+-- `follow` is given the orbit each frame, to look at something that moves
+-- (`orbit.lookAt`). `before` is called right before a drawing, with the
+-- seconds since the last one: the place to move nodes and choose lights.
+export class SceneView extends SingleChildView
+	scene: Scene
+	orbit: Orbit
+	camera: Camera
+	live: boolean
+	fixed: boolean
+	follow: (fn(Orbit) -> nil)?
+	before: (fn(float) -> nil)?
+	onMoved: (fn() -> nil)?
+	label: string
+	-- Pixels of the picture for each of the screen's: under 1 where the
+	-- chip is slow.
+	sharpness: float
+
+	-- How many times any was drawn, for telling whether a still one rests.
+	static drawn: integer = 0
+
+	fn init(
+		scene: Scene,
+		orbit: Orbit,
+		camera: Camera,
+		live: boolean = false,
+		fixed: boolean = false,
+		follow: (fn(Orbit) -> nil)? = nil,
+		before: (fn(float) -> nil)? = nil,
+		onMoved: (fn() -> nil)? = nil,
+		label: string = "3D view",
+		sharpness: float = 1.0,
+		child: View? = nil,
+		key: string? = nil
+	)
+		self.super(child, key)
+
+		self.scene = scene
+		self.orbit = orbit
+		self.camera = camera
+		self.live = live
+		self.fixed = fixed
+		self.follow = follow
+		self.before = before
+		self.onMoved = onMoved
+		self.label = label
+		self.sharpness = sharpness
+	end
+
+	fn semantics(el: Element) -> Semantics?
+		return Semantics(role: AccessRole.Image, label: self.label)
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local size: Size = constraints.biggest()
+		local child: Element? = el.childAt(1)
+
+		if child != nil then
+			child!.layout(Constraints.tight(size))
+			child!.offset = Offset.zero()
+		end
+
+		return size
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local scratch: table = el.data.scratch
+		local moves: boolean = false
+
+		if not self.fixed then
+			local follow: (fn(Orbit) -> nil)? = self.follow
+
+			if follow != nil then
+				follow!(self.orbit)
+			end
+
+			moves = self.orbit.settle(dt)
+		end
+
+		scratch.sceneSince = (scratch.sceneSince as float ?? 0.0) + dt
+
+		if moves or self.live then
+			scratch.sceneOld = true
+			el.markNeedsPaint()
+		end
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local scratch: table = el.data.scratch
+		local density: float = Display.scale()
+		local width: integer = Math.max(1, Math.round(el.size.width * density * self.sharpness))
+		local height: integer = Math.max(1, Math.round(el.size.height * density * self.sharpness))
+		local canvas: Canvas? = scratch.sceneCanvas as Canvas
+		local old: boolean = scratch.sceneOld != false or scratch.sceneView != self
+
+		if canvas == nil or canvas!.getWidth() != width or canvas!.getHeight() != height then
+			canvas = Graphics.newCanvas(width, height)
+			scratch.sceneCanvas = canvas
+			old = true
+		end
+
+		if old then
+			local before: (fn(float) -> nil)? = self.before
+
+			if before != nil then
+				before!(scratch.sceneSince as float ?? 0.0)
+			end
+
+			if not self.fixed then
+				self.orbit.apply(self.camera)
+			end
+
+			scratch.sceneShown = self.scene.render(self.camera, canvas!)
+			scratch.sceneSince = 0.0
+			scratch.sceneOld = false
+			scratch.sceneView = self
+			SceneView.drawn = SceneView.drawn + 1
+		end
+
+		if scratch.sceneShown == true then
+			Graphics.setColor(1.0, 1.0, 1.0)
+			Graphics.draw(
+				canvas!,
+				x,
+				y,
+				0.0,
+				el.size.width / (width as float),
+				el.size.height / (height as float)
+			)
+		else
+			self.lacking(el, x, y)
+		end
+
+		el.paintChildren(x, y)
+	end
+
+	-- A machine with nothing to draw scenes with.
+	local fn lacking(el: Element, x: float, y: float) -> nil
+		Colors.surface.apply()
+		Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+
+		local style: TextStyle = TextStyle(Colors.textMuted, 13.0)
+		local text: string = style.truncated(
+			"3D graphics are not available on this computer.",
+			el.size.width - 24.0
+		)
+		local size: Size = style.measure(text)
+		style.draw(text, x + (el.size.width - size.width) / 2.0, y + (el.size.height - size.height) / 2.0)
+	end
+
+	local fn moved(el: Element) -> nil
+		el.data.scratch.sceneOld = true
+		el.markNeedsPaint()
+
+		local onMoved: (fn() -> nil)? = self.onMoved
+
+		if onMoved != nil then
+			onMoved!()
+		end
+	end
+
+	fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+		if self.fixed then
+			return false
+		end
+
+		local scratch: table = el.data.scratch
+
+		if event.kind == PointerKind.Scroll then
+			if event.scrollY == 0.0 then
+				return false
+			end
+
+			self.orbit.zoom(Math.pow(0.88, Math.max(-6.0, Math.min(6.0, event.scrollY))))
+			self.moved(el)
+
+			return true
+		end
+
+		if event.kind == PointerKind.Zoom then
+			self.orbit.zoom(1.0 / Math.max(0.2, Math.min(5.0, event.scrollX)))
+			self.moved(el)
+
+			return true
+		end
+
+		if event.kind == PointerKind.Down then
+			if not inside then
+				return false
+			end
+
+			el.data.dragging = true
+			scratch.scenePans = event.button != 1 or Keyboard.isDown("lshift") or Keyboard.isDown("rshift")
+			scratch.sceneX = x
+			scratch.sceneY = y
+
+			return true
+		end
+
+		if event.kind == PointerKind.Up then
+			el.data.dragging = false
+
+			return false
+		end
+
+		if event.kind == PointerKind.Move and el.data.dragging == true then
+			local dx: float = x - (scratch.sceneX as float ?? x)
+			local dy: float = y - (scratch.sceneY as float ?? y)
+			scratch.sceneX = x
+			scratch.sceneY = y
+
+			if scratch.scenePans == true and self.follow == nil then
+				-- About what is under the pointer keeps up with it.
+				local far: float = self.orbit.distance / Math.max(1.0, el.size.height)
+				self.orbit.pan(-dx * far, dy * far)
+			else
+				self.orbit.orbit(-dx * 0.008, dy * 0.006)
+			end
+
+			self.moved(el)
+		end
+
+		return false
+	end
+end

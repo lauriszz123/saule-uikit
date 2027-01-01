@@ -1204,6 +1204,30 @@ Decoding is cached by path in `Images`, so writing `Image(path: …)` inside a
 frame down; a file that exists but isn't a valid PNG is a hard error, because an
 error inside a native call cannot be caught in Saule.
 
+### A 3D view
+
+`SceneView` shows a Shine 3D `Scene`, and lets it be looked round: drag to
+turn, Shift-drag or the right button to move sideways, scroll or pinch to go
+nearer.
+
+```saule
+local orbit: Orbit = Orbit(turn: 0.6, tilt: 0.4, distance: 5.0)
+local camera: Camera = Camera.perspective(45.0, 0.05, 100.0)
+
+SceneView(scene: world, orbit: orbit, camera: camera, label: "Model")
+```
+
+The app keeps the `Orbit`, so the place looked from outlasts a rebuild. What
+is asked of it (`turn`, `tilt`, `distance`, `lookAt`) is gone to smoothly;
+`jump()` is there at once. The view is drawn again when the camera moves, and
+every frame with `live: true`, for a scene that moves by itself. `before(dt)`
+runs just before that, to bring the scene up to date, and `follow(orbit)` every
+frame, to keep something in the middle. `fixed: true` leaves the camera to the
+app. `sharpness` under 1 draws fewer pixels, for a slow chip.
+
+A file that imports all of uikit has uikit's `Scene`; name what is wanted from
+`shine` in a file of its own.
+
 ### Asset paths
 
 ```saule
@@ -1264,7 +1288,8 @@ animation costs one comparison per frame, not a rebuild. `lerp`, `lerpColor`,
 
 **Scrolling** — `ScrollView`, `List`, `Viewport`, `ScrollBar`, `ScrollController`
 
-**Painting** — `Box`, `Surface`, `Text`, `Canvas`, `Image`, `Opacity`, `Assets`
+**Painting** — `Box`, `Surface`, `Text`, `Canvas`, `Image`, `Opacity`, `Assets`,
+`SceneView`, `Orbit`
 
 **Controls** — `Button`, `Checkbox`, `Radio`, `Toggle`, `Slider`,
 `ProgressView`, `Picker`, `TabView`, `TabBar`, `DateField`
