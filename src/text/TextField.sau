@@ -250,8 +250,8 @@ export class TextField extends View
 	reserveError: boolean
 
 	-- Draw the contents as asterisks. The field still *holds* the real text —
-	-- `onChanged` reports it, and copy still copies it. This only changes what
-	-- is painted, which is all a password field should change.
+	-- `onChanged` reports it — but nothing of it can be copied or cut out, as
+	-- in a Mac's password field: the clipboard is read by every app.
 	--
 	-- Asterisks rather than bullets on purpose: the caret is placed by
 	-- measuring the drawn string, and a one-byte glyph keeps every index the
@@ -261,6 +261,11 @@ export class TextField extends View
 	-- Everything in it selected when it gains the keyboard, so what is
 	-- typed replaces it, as in Safari's address field.
 	selectOnFocus: boolean
+
+	-- Only so much of it, from its beginning, selected then: a file's name
+	-- without its ending, as in the Finder. In bytes, as `String.len`
+	-- counts; nil for none of it. A finger has the handles at both ends.
+	selectTo: integer?
 
 	-- What gives this field the keyboard from outside: keep one and call
 	-- `requestFocus` on it. Without one the field keeps its own, and the
@@ -289,6 +294,7 @@ export class TextField extends View
 		reserveError: boolean = false,
 		obscure: boolean = false,
 		selectOnFocus: boolean = false,
+		selectTo: integer? = nil,
 		node: FocusNode? = nil,
 		key: string? = nil
 	)
@@ -313,6 +319,7 @@ export class TextField extends View
 		self.reserveError = reserveError
 		self.obscure = obscure
 		self.selectOnFocus = selectOnFocus
+		self.selectTo = selectTo
 		self.node = node
 	end
 
@@ -354,6 +361,23 @@ export class TextField extends View
 
 		if stepMotions(el, motions, dt) then
 			el.markNeedsBuild()
+		end
+
+		-- Selected as it was given the keyboard, by a finger: the handles,
+		-- now that it has been laid out.
+		if bag.handles == true then
+			bag.handles = nil
+			local area: Element? = el
+
+			while area != nil and not (area!.view is GestureArea) do
+				area = area!.childAt(1)
+			end
+
+			local lent = bag.touch as fn() -> TouchText
+
+			if area != nil and lent != nil then
+				TouchText.given(lent!(), area!)
+			end
 		end
 	end
 
@@ -418,7 +442,7 @@ export class TextField extends View
 			shown = String.rep("*", String.len(text))
 		end
 
-		local editor: TextEngine = TextEngine(scratch, context, self.onChanged)
+		local editor: TextEngine = TextEngine(scratch, context, self.onChanged, secret: self.obscure)
 
 		local inner: View = Box(
 			child: EditableText(
@@ -482,6 +506,8 @@ export class TextField extends View
 				return style.indexAt(shown, x - left)
 			end, scratch, plain: true)
 		end
+
+		scratch.touch = touch
 
 		local field: View = Focus(
 			child: GestureArea(
@@ -553,7 +579,11 @@ export class TextField extends View
 			end,
 			onFocusChange: fn(gained: boolean)
 				data.focused = gained
-				if gained and self.selectOnFocus then
+				if gained and self.selectTo != nil then
+					editor.placeCaret(0, false)
+					editor.placeCaret(self.selectTo!, true)
+					scratch.handles = Mouse.isTouch() and editor.hasSelection()
+				elseif gained and self.selectOnFocus then
 					editor.selectAll()
 				end
 				if not gained then

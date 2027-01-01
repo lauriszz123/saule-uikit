@@ -698,7 +698,8 @@ searchNode.requestFocus()
 
 `selectOnFocus: true` selects all of the field's text whenever it gains the
 keyboard, so what is typed next replaces it: an address field, a search that
-is run again.
+is run again. `selectTo: 12` selects only the first 12 bytes of it then: a
+file's name without its ending, which typing leaves as it is.
 
 `onSubmitted` is *declared before* `onChanged` so that this works out. A block
 binds to the last function-typed parameter nothing else claimed, so whichever

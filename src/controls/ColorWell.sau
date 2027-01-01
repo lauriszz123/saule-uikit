@@ -1,4 +1,4 @@
-from shine import Clipboard, Graphics, Window
+from shine import Clipboard, Graphics
 from core.Geometry import *
 from painting.Backdrop import *
 from core.Tokens import *
@@ -195,18 +195,18 @@ export fn showColorPopover(
 		local pad: float = Space.s3
 		local wide: float = ColorPopoverBody.width + 2.0 * pad
 		local high: float = ColorPopoverBody.height(opacity) + 2.0 * pad
-		local pixelsWide: integer, pixelsHigh: integer = Window.getSize()
-		local windowWidth: float = Display.toLogical(pixelsWide as float)
-		local windowHeight: float = Display.toLogical(pixelsHigh as float)
-		local left: float = atLeast(atMost(x - wide / 2.0, windowWidth - wide - 8.0), 8.0)
-		local top: float = y
+		-- Placed inside the clear part of the window, and counted from its
+		-- corner.
+		local clear: Rect = OverlaySlot.clear()
+		local left: float = atLeast(atMost(x - clear.x - wide / 2.0, clear.width - wide - 8.0), 8.0)
+		local top: float = y - clear.y
 		-- No room below: above what it opened from where there is room
 		-- there, or else as low as it fits.
-		if top + high > windowHeight - 8.0 then
-			if above != nil and above! - high - 6.0 >= 8.0 then
-				top = above! - high - 6.0
+		if top + high > clear.height - 8.0 then
+			if above != nil and above! - clear.y - high - 6.0 >= 8.0 then
+				top = above! - clear.y - high - 6.0
 			else
-				top = atLeast(8.0, windowHeight - high - 8.0)
+				top = atLeast(8.0, clear.height - high - 8.0)
 			end
 		end
 		return ModalBarrier(
@@ -232,7 +232,7 @@ export fn showColorPopover(
 						width: wide,
 						child: OverlayMotion(
 							handle: handle,
-							at: Offset(x, y),
+							at: Offset(x - clear.x, y - clear.y),
 							child: Glass.surface(
 								ColorPopoverBody(value, onChanged, opacity).padding(pad),
 								Radius.xl()

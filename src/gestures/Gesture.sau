@@ -190,13 +190,15 @@ export class GestureArea extends SingleChildView
 		local count: integer = 1
 		local at: Offset = pointerPosition()
 
+		-- As far apart as the system's settings have it: one number for every
+		-- app, and the one Shine counts by.
 		local before: float? = GestureArea.tapTime
 		if before != nil then
 			local elapsed: float = now - before!
 			local dx: float = at.dx - GestureArea.tapX
 			local dy: float = at.dy - GestureArea.tapY
 
-			if elapsed >= 0.0 and elapsed < 0.4 and dx * dx + dy * dy < 36.0 then
+			if elapsed >= 0.0 and elapsed < Mouse.getDoubleClickTime() and dx * dx + dy * dy < 36.0 then
 				count = Math.max(GestureArea.tapCount, 1) % 3 + 1
 			end
 		end

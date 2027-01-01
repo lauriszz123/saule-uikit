@@ -1,4 +1,4 @@
-from shine import Graphics, Mouse, Timer, Window
+from shine import Graphics, Mouse, Timer
 from core.Geometry import *
 from core.Tokens import *
 from core.Semantics import *
@@ -45,7 +45,10 @@ from scrolling.ScrollView import *
 -- right to left it opens leftward: its right edge at `x` plus `anchorWidth`
 -- (the width of what it opened from, its edges lined up with that one's). On a tablet (`Touch`) its rows are a finger's
 -- height, as an iPad's pop-up menus are; an item `checked` has a tick
--- before it, the others room for one.
+-- before it, the others room for one. Opened by a finger still
+-- held, and with `above` given, it leaves what it opened from in sight,
+-- scrolling in the room above or below that (`MenuItem.placeOf`): the finger can
+-- slide onto it, or off to the side.
 export fn showMenu(
 	context: BuildContext,
 	x: float,
@@ -93,6 +96,7 @@ export fn showMenu(
 		places: places,
 	}
 	local usable: table<integer> = {}
+	local keepsOff: boolean = Mouse.isTouch() and PointerEvent.primaryHeld
 
 	for i = 1, #items do
 		local item: MenuItem = items[i]!
@@ -137,10 +141,8 @@ export fn showMenu(
 			marks = marks or item.checked
 		end
 
-		local lines: integer = 0
 		for item: MenuItem in items do
 			if item.separator then
-				lines = lines + 1
 				rows[#rows + 1] = Spacer()
 					.frame(height: 1.0)
 					.background(Colors.separator())
@@ -150,40 +152,16 @@ export fn showMenu(
 			end
 		end
 
-		-- Rough height: enough to keep the menu on screen without measuring
-		-- it; at most the window's, less a margin each end, scrolling.
-		-- The window in points, as everything here is placed: its size in
-		-- pixels let a menu run off the screen where there are more of them.
-		local pixelsWide: integer, pixelsHigh: integer = Window.getSize()
-		local windowWidth: float = Display.toLogical(pixelsWide as float)
-		local windowHeight: float = Display.toLogical(pixelsHigh as float)
-		local room: float = windowHeight - 16.0
-		local height: float = ((#rows - lines) as float) * MenuRow.height()
-			+ (lines as float) * (1.0 + 2.0 * MenuRow.linePad)
-			+ MenuRow.inset * 2.0
+		local clear: Rect = OverlaySlot.clear()
+		local place: Rect = MenuItem.placeOf(x, y, items, width, above, anchorWidth, keepsOff)
 		local list: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, children: rows)
 
-		if height > room then
-			height = room
-			list = ScrollView(child: list).frame(height: room - 12.0)
-		end
-
-		local left: float = x
-
-		if Locale.rightToLeft() then
-			left = x + anchorWidth - width
-		end
-
-		left = atLeast(atMost(left, windowWidth - width - 8.0), 8.0)
-		local top: float = atMost(y, windowHeight - height - 8.0)
-
-		-- No room below and room above what it opened from: upward.
-		if y + height > windowHeight - 8.0 and above != nil and above! - height - 4.0 >= 8.0 then
-			top = above! - height - 4.0
+		if MenuItem.heightOf(items) > place.height then
+			list = ScrollView(child: list).frame(height: place.height - 12.0)
 		end
 
 		-- Out of the middle of what it opened from, or the point clicked.
-		local grown: Offset = Offset(x + anchorWidth / 2.0, y)
+		local grown: Offset = Offset(x - clear.x + anchorWidth / 2.0, y - clear.y)
 
 		local release = fn()
 			local upX: float = (cursor.upX as float?) ?? 0.0
@@ -196,6 +174,12 @@ export fn showMenu(
 				return
 			end
 			local at: integer = (cursor.over as integer?) ?? 0
+
+			-- Past the edge of a menu that scrolls, its other rows are not
+			-- there to be let go over.
+			if not MenuItem.placeOf(x, y, items, width, above, anchorWidth, keepsOff).contains(upX, upY) then
+				return
+			end
 
 			if at == 0 then
 				for place: MenuRowPlace in places do
@@ -265,8 +249,8 @@ export fn showMenu(
 					mirrored: false,
 					children: {
 						Positioned(
-							left: atLeastZero(left),
-							top: atLeastZero(top),
+							left: atLeastZero(place.x - clear.x),
+							top: atLeastZero(place.y - clear.y),
 							width: width,
 							child: OverlayMotion(
 								handle: handle,
@@ -347,6 +331,75 @@ export class MenuItem
 		self.enabled = enabled
 		self.checked = checked
 		self.destructive = destructive
+	end
+
+	-- How tall the menu of `items` is, about: enough to keep it on the screen
+	-- without measuring it.
+	static fn heightOf(items: table<MenuItem>) -> float
+		local height: float = MenuRow.inset * 2.0
+
+		for item: MenuItem in items do
+			if item.separator then
+				height = height + 1.0 + 2.0 * MenuRow.linePad
+			else
+				height = height + MenuRow.height()
+			end
+		end
+
+		return height
+	end
+
+	-- Where `showMenu`, given the same, puts its menu, in the window's points:
+	-- at most as tall as the clear part of the window (`OverlaySlot.clear`), less a
+	-- margin each end. One that keeps off what it opened from takes the side
+	-- with more room, above or below; with next to none on either, beside it.
+	static fn placeOf(
+		x: float,
+		y: float,
+		items: table<MenuItem>,
+		width: float = 180.0,
+		above: float? = nil,
+		anchorWidth: float = 0.0,
+		keepsOff: boolean = false
+	) -> Rect
+		local clear: Rect = OverlaySlot.clear()
+		local first: float = clear.y + 8.0
+		local last: float = clear.y + clear.height - 8.0
+		local height: float = atMost(MenuItem.heightOf(items), last - first)
+		local left: float = x
+
+		if Locale.rightToLeft() then
+			left = x + anchorWidth - width
+		end
+
+		local top: float = atLeast(atMost(y, last - height), clear.y)
+
+		if y + height > last and above != nil then
+			local over: float = above! - 4.0 - first
+			local under: float = last - y
+
+			if over >= height then
+				top = above! - height - 4.0
+			elseif keepsOff and atLeast(over, under) >= MenuRow.height() * 2.5 then
+				if over > under then
+					height = over
+					top = first
+				else
+					height = under
+					top = y
+				end
+			elseif keepsOff then
+				left = x + anchorWidth + 4.0
+
+				if left + width > clear.x + clear.width - 8.0 then
+					left = x - width - 4.0
+				end
+			end
+		end
+
+		left = atLeast(atMost(left, clear.x + clear.width - width - 8.0), clear.x + 8.0)
+
+		return Rect(left, top, width, height)
 	end
 
 	-- A line between groups of items, as a Mac's menus have: what ends

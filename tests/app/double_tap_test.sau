@@ -1,4 +1,5 @@
 from init import *
+from shine import Mouse
 
 -- A list whose rows are made again when one is chosen, as a file list's
 -- are: a click chooses a row, a double click opens it.
@@ -65,4 +66,18 @@ test "a new window does not take a click for the second of one in the window bef
 	second.tap("Row 2", AccessRole.ListItem)
 	second.close()
 	expect(Rows.opened).toEqual({})
+end
+
+test "how slow a double click may be is the system's setting" do
+	Rows.chosen = 0
+	Rows.opened = {}
+	local was = Mouse.getDoubleClickTime()
+	Mouse.setDoubleClickTime(0.9)
+	local t = Tester(Rows(), width: 200, height: 200)
+	t.tap("Row 2", AccessRole.ListItem)
+	t.wait(0.6)
+	t.tap("Row 2", AccessRole.ListItem)
+	expect(Rows.opened).toEqual({2})
+	Mouse.setDoubleClickTime(was)
+	t.close()
 end

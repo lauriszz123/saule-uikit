@@ -23,6 +23,64 @@ class Form extends View
 	end
 end
 
+-- A file's name, chosen without its ending as the field is put up.
+fn naming(said: table<string>, to: integer?) -> View
+	return TextField(value: "Trip.mp4", autofocus: true, selectTo: to, onChanged: fn(text: string)
+		said[1] = text
+	end).padding(40.0)
+end
+
+-- "Rename", and once it is tapped the field.
+class Renaming extends View
+	said: table<string>
+
+	fn init(said: table<string>)
+		self.super(nil)
+		self.said = said
+	end
+
+	fn body(context: BuildContext) -> View
+		local shown = context.state("shown", 0)
+		if shown.int(0) == 1 then
+			return naming(self.said, 4)
+		end
+		return GestureArea(child: Text("Rename"), onTap: fn()
+			shown.set(1)
+		end)
+	end
+end
+
+describe "A field that selects the beginning of its text" do
+	after do
+		TouchText.dismiss()
+	end
+
+	test "has that replaced by what is typed, and the rest stay" do
+		local said: table<string> = {}
+		local t = Tester(naming(said, 4), width: 300, height: 160)
+		t.typeText("Summer")
+		expect(said[1]).toBe("Summer.mp4")
+		expect(t.has("Selection Start", AccessRole.Button)).toBeFalse()
+		t.close()
+	end
+
+	test "has the handles of a finger at both ends, and no menu" do
+		local said: table<string> = {}
+		local t = Tester(Renaming(said), width: 300, height: 160)
+		t.useFinger()
+		t.tap("Rename")
+		t.settle()
+		expect(t.has("Selection Start", AccessRole.Button)).toBeTrue()
+		expect(t.has("Selection End", AccessRole.Button)).toBeTrue()
+		expect(t.has("Copy", AccessRole.Button)).toBeFalse()
+		t.typeText("Summer")
+		t.settle()
+		expect(said[1]).toBe("Summer.mp4")
+		expect(t.has("Selection Start", AccessRole.Button)).toBeFalse()
+		t.close()
+	end
+end
+
 describe "A text field" do
 	local said: table<string> = {}
 	local t: Tester? = nil

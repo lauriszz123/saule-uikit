@@ -1,0 +1,110 @@
+from init import *
+from shine import Headless
+
+-- A menu on a tablet or phone, under whose top and foot the window
+-- manager draws its bars: inside what is left of the window, and where it
+-- was asked for.
+class Placed
+	static host: BuildContext? = nil
+	static chosen: string = ""
+end
+
+class Ground extends View
+	fn body(context: BuildContext) -> View
+		Placed.host = context
+		return Spacer()
+	end
+end
+
+fn ten() -> table<MenuItem>
+	local items: table<MenuItem> = {}
+	for i = 1, 10 do
+		local name = "Item " .. tostring(i)
+		Table.insert(items, MenuItem(name, fn()
+			Placed.chosen = name
+		end))
+	end
+	return items
+end
+
+fn small() -> Tester
+	return Tester(Ground(nil), device: Device("small phone", 320, 568, touch: true, phone: true))
+end
+
+describe "A menu's place" do
+	after do
+		Device.computer().use()
+	end
+
+	test "is inside the status bar and the home bar, and scrolls where it does not fit" do
+		local t = small()
+		local clear = OverlaySlot.clear()
+		expect(clear.y > 0.0).toBeTrue()
+		expect(clear.y + clear.height < 568.0).toBeTrue()
+		showMenu(Placed.host!, 80.0, 300.0, items: ten())
+		t.settle()
+		local last: float = 0.0
+		for i = 1, 10 do
+			local name = "Item " .. tostring(i)
+			local _, y = t.middle(name, AccessRole.MenuItem)
+			last = y
+		end
+		expect(last + MenuRow.height() / 2.0 <= clear.y + clear.height).toBeTrue()
+		expect(t.layoutProblems()).toEqual({})
+		t.close()
+	end
+
+	test "is where it was asked for, under what is drawn there" do
+		local t = small()
+		showMenu(Placed.host!, 40.0, 100.0, items: {MenuItem("Only")})
+		t.settle()
+		local _, y = t.middle("Only", AccessRole.MenuItem)
+		expect(Math.abs(y - 100.0 - MenuRow.inset - MenuRow.height() / 2.0) < 2.0).toBeTrue()
+		t.close()
+	end
+
+	test "keeping off what it opened from is above or below it, on the side with more room" do
+		local t = small()
+		-- Something from 200 to 300.
+		local low = MenuItem.placeOf(60.0, 304.0, ten(), above: 200.0, anchorWidth: 100.0, keepsOff: true)
+		expect(low.y).toBe(304.0)
+		expect(low.y + low.height <= OverlaySlot.clear().y + OverlaySlot.clear().height).toBeTrue()
+		-- From 400 to 500.
+		local high = MenuItem.placeOf(60.0, 504.0, ten(), above: 400.0, anchorWidth: 100.0, keepsOff: true)
+		expect(high.y + high.height <= 396.0).toBeTrue()
+		expect(high.y >= OverlaySlot.clear().y).toBeTrue()
+		-- Nearly all of the height: beside it.
+		local beside = MenuItem.placeOf(10.0, 480.0, ten(), above: 90.0, anchorWidth: 100.0, keepsOff: true)
+		expect(beside.x).toBe(114.0)
+		-- Opened with a finger down: so; with a mouse, as tall as it is.
+		t.useFinger()
+		Headless.moveMouse(100.0, 250.0)
+		Headless.pressMouse(1)
+		t.pump()
+		showMenu(Placed.host!, 60.0, 304.0, items: ten(), above: 200.0, anchorWidth: 100.0)
+		t.wait(0.5)
+		local _, y = t.middle("Item 1", AccessRole.MenuItem)
+		expect(y > 304.0).toBeTrue()
+		Headless.releaseMouse(1)
+		t.settle()
+		t.close()
+	end
+
+	test "let go past its edge, it chooses none of the rows out of sight there" do
+		local t = small()
+		t.useFinger()
+		Headless.moveMouse(100.0, 380.0)
+		Headless.pressMouse(1)
+		t.pump()
+		-- Above what is held, from 340 on, and scrolling: more rows than
+		-- there is room for, the finger where a later one would be.
+		Placed.chosen = ""
+		showMenu(Placed.host!, 60.0, 440.0, items: ten(), above: 340.0, anchorWidth: 100.0)
+		t.wait(0.8)
+		Headless.releaseMouse(1)
+		t.settle()
+		expect(Placed.chosen).toBe("")
+		expect(t.has("Item 1", AccessRole.MenuItem)).toBeTrue()
+		t.close()
+	end
+end

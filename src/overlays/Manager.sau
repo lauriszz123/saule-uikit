@@ -1,3 +1,4 @@
+from shine import Window
 from core.Geometry import *
 from framework.Framework import *
 from core.Input import *
@@ -25,6 +26,23 @@ export class OverlaySlot extends SingleChildView
 		self.super(child, key)
 
 		self.opaque = opaque
+	end
+
+	-- The part of the window layers lie in, in points: inside the strips a
+	-- display server draws over (a tablet's status bar and home bar,
+	-- `Window.getInsets`), as the app under them. What is placed in a layer
+	-- counts from its corner, and where an element is (`absoluteOf`) from
+	-- the window's. The on-screen keyboard makes the window itself smaller.
+	static fn clear() -> Rect
+		local pixelsWide: integer, pixelsHigh: integer = Window.getSize()
+		local top: float, right: float, bottom: float, left: float = Window.getInsets()
+
+		return Rect(
+			Display.toLogical(left),
+			Display.toLogical(top),
+			atLeastZero(Display.toLogical((pixelsWide as float) - left - right)),
+			atLeastZero(Display.toLogical((pixelsHigh as float) - top - bottom))
+		)
 	end
 
 	-- Focus is confined to an opaque layer, so Tab cannot walk into the screen

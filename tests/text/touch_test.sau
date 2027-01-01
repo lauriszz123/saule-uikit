@@ -213,6 +213,24 @@ describe "Text edited with a finger" do
 		expect(Clipboard.get()).toBe("bybyvtvtvyvy")
 		t.close()
 	end
+
+	test "under a tablet's status bar, the handles are at the line and the menu over it" do
+		local view = TextField(value: Typed.words, width: 400.0).padding(insets: EdgeInsets.only(left: 40.0, top: 200.0))
+		local t = Tester(view.aligned(Alignment.topLeft()), device: Device.tabletUpright())
+		t.useFinger()
+		local x, y = overWord(t, AccessRole.TextField, TextField.inset().left)
+		doubleTapAt(t, x, y)
+		local field = t.find(nil, AccessRole.TextField).frame
+		local first = t.find("Selection Start", AccessRole.Button).frame
+		local last = t.find("Selection End", AccessRole.Button).frame
+		local over = t.find("Edit", AccessRole.Menu).frame
+		local half = TextStyle(size: TextRole.Body.size()).lineHeight() / 2.0
+		expect(Math.abs(first.y + first.height - (y + half)) < 1.5).toBeTrue()
+		expect(Math.abs(last.y - (y - half)) < 1.5).toBeTrue()
+		expect(over.y + over.height < field.y + field.height / 2.0 - half).toBeTrue()
+		expect(over.y > field.y - 80.0).toBeTrue()
+		t.close()
+	end
 end
 
 describe "Text edited with a mouse" do

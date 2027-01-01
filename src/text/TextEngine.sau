@@ -41,10 +41,20 @@ export class TextEngine
 	local context: BuildContext
 	local onChanged: ValueChanged<string>?
 
-	fn init(scratch: table, context: BuildContext, onChanged: ValueChanged<string>? = nil)
+	-- A password's: what is typed is hidden, and does not leave the field.
+	-- Nothing of it is copied or cut, as in a Mac's.
+	secret: boolean
+
+	fn init(scratch: table, context: BuildContext, onChanged: ValueChanged<string>? = nil, secret: boolean = false)
 		self.scratch = scratch
 		self.context = context
 		self.onChanged = onChanged
+		self.secret = secret
+	end
+
+	-- Whether there is something chosen that may be copied or cut.
+	fn copies() -> boolean
+		return self.hasSelection() and not self.secret
 	end
 
 	-- The scratch is an untyped bag, so these three are the only places that
@@ -273,13 +283,13 @@ export class TextEngine
 	-- --- clipboard -----------------------------------------------------------
 
 	fn copy() -> nil
-		if self.hasSelection() then
+		if self.copies() then
 			Clipboard.set(self.selectedText())
 		end
 	end
 
 	fn cut() -> nil
-		if self.hasSelection() then
+		if self.copies() then
 			Clipboard.set(self.selectedText())
 			self.deleteSelection()
 		end

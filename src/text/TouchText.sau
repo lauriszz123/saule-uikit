@@ -1,4 +1,4 @@
-from shine import Clipboard, Graphics, Mouse, Window
+from shine import Clipboard, Graphics, Mouse
 from core.Geometry import *
 from core.Tokens import *
 from core.Color import *
@@ -124,6 +124,13 @@ export class TouchText
 		TouchText.show(text, true)
 	end
 
+	-- Something chosen for it as it was given the keyboard, its tap area
+	-- `area`: the handles at its ends, and no menu till it is asked for.
+	static fn given(text: TouchText, area: Element) -> nil
+		text.area = area
+		TouchText.show(text, false)
+	end
+
 	-- A finger held on the text at `index`: the caret there (or what is
 	-- chosen, held inside it, kept), and the menu over it.
 	static fn held(text: TouchText, index: integer) -> nil
@@ -143,7 +150,7 @@ export class TouchText
 	-- area: the menu a Mac has there, of what can be done with it.
 	static fn rightClicked(text: TouchText, context: BuildContext, x: float, y: float) -> nil
 		local engine: TextEngine = text.engine
-		local chosen: boolean = engine.hasSelection()
+		local chosen: boolean = engine.copies()
 		local origin: Offset = Offset(0.0, 0.0)
 
 		if text.area != nil then
@@ -207,8 +214,10 @@ export class TouchText
 		local out: table<string> = {}
 
 		if engine.hasSelection() then
-			Table.insert(out, "Cut")
-			Table.insert(out, "Copy")
+			if engine.copies() then
+				Table.insert(out, "Cut")
+				Table.insert(out, "Copy")
+			end
 			if pasting then
 				Table.insert(out, "Paste")
 			end
@@ -270,15 +279,15 @@ export class TouchText
 		return now != nil and now!.owner == text.owner
 	end
 
-	-- Where the window is, in points.
+	-- How large the layer they are placed in is, in points.
 	static fn window() -> Size
-		local wide: integer, high: integer = Window.getSize()
+		local clear: Rect = OverlaySlot.clear()
 
-		return Size(Display.toLogical(wide as float), Display.toLogical(high as float))
+		return Size(clear.width, clear.height)
 	end
 
-	-- The caret's box at `index` of the current text, in the window's
-	-- points; nil with none.
+	-- The caret's box at `index` of the current text, in the points of the
+	-- layer they are placed in (`OverlaySlot.clear`); nil with none.
 	static fn boxAt(index: integer) -> Rect?
 		local text: TouchText? = TouchText.current
 
@@ -290,7 +299,9 @@ export class TouchText
 		local origin: Offset = area.inWindow()
 		local box: Rect = text!.caretBox(index, area.size)
 
-		return Rect(origin.dx + box.x, origin.dy + box.y, box.width, box.height)
+		local clear: Rect = OverlaySlot.clear()
+
+		return Rect(origin.dx + box.x - clear.x, origin.dy + box.y - clear.y, box.width, box.height)
 	end
 
 	local static fn show(text: TouchText, menu: boolean) -> nil
@@ -440,7 +451,7 @@ class TouchMenu
 		local right: float = last!.x
 
 		if Math.abs(first!.y - last!.y) > 0.5 then
-			right = origin.dx + area.size.width
+			right = origin.dx + area.size.width - OverlaySlot.clear().x
 		end
 
 		local screen: Size = TouchText.window()
