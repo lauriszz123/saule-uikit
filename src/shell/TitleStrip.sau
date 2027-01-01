@@ -16,6 +16,8 @@ from core.Tokens import *
 from core.Input import *
 from core.Locale import *
 from framework.Framework import *
+from animation.Animation import MotionPrefs
+from framework.Diagnostics import Repaint
 
 export class TitleStrip
 	-- Whether the display server took the strip, and how far its window
@@ -123,6 +125,13 @@ export class TitleStrip
 		end
 
 		return onLeft, onRight
+	end
+
+	-- `item`, standing in the strip, to slide to its place as the window's
+	-- buttons come beside it and go (`StripItem`): a `Toolbar` has each of
+	-- its own so.
+	static fn sliding(item: View) -> View
+		return StripItem(item, key: item.key)
 	end
 end
 
@@ -234,6 +243,163 @@ export class StripClaim extends View
 			el.data.scratch.claiming = false
 			TitleStrip.release()
 		end
+	end
+end
+
+-- What stands in the strip beside the window's buttons: as those come over
+-- it and go (a window that fills the screen has them only while its menu bar
+-- is out), it slides to its place in the time and along the curve the bar
+-- comes and goes by. It is laid out once, in the place it is going to, and
+-- only drawn on its way there from the other. At once where motion is
+-- reduced, or where the window is another size than it was.
+class StripItem extends SingleChildView
+	static const coming: float = Durations.slow
+	static const going: float = Durations.slow * 0.7
+
+	fn init(child: View? = nil, key: string? = nil)
+		self.super(child, key)
+	end
+
+	-- It shares in the row's free space as what it holds does.
+	fn flexFactor() -> integer
+		local child: View? = self.child
+
+		if child == nil then
+			return 0
+		end
+
+		return child!.flexFactor()
+	end
+
+	fn laysOutAs(old: View) -> boolean
+		if old is StripItem then
+			return old.flexFactor() == self.flexFactor()
+		end
+
+		return false
+	end
+
+	fn ticks() -> boolean
+		return true
+	end
+
+	-- Whether the window's buttons are over the strip now.
+	static local fn covered() -> boolean
+		return TitleStrip.left + TitleStrip.right > 0.0
+	end
+
+	-- How far from its own place it is drawn: `bag.at` is how far the
+	-- buttons have come, 0 to 1, `bag.clear` and `bag.beside` where it
+	-- stood without them and with them, in a window `bag.wide` across.
+	static local fn shift(bag: table) -> float
+		local clear: float? = bag.clear as float?
+		local beside: float? = bag.beside as float?
+
+		if clear == nil or beside == nil or bag.clearWide != bag.besideWide then
+			return 0.0
+		end
+
+		local out: float = Easings.settle((bag.at as float?) ?? 0.0)
+		local now: float = clear! + (beside! - clear!) * out
+		local along: float = now - beside!
+
+		if bag.covered != true then
+			along = now - clear!
+		end
+
+		local density: float = Display.scale()
+
+		return (Math.floor(along * density + 0.5) as float) / density
+	end
+
+	fn tick(el: Element, dt: float) -> nil
+		local bag: table = el.data.scratch
+		local covered: boolean = StripItem.covered()
+		local to: float = 0.0
+		local time: float = StripItem.going
+
+		if covered then
+			to = 1.0
+			time = StripItem.coming
+		end
+
+		-- Nothing moves in the frame the room changes: it is laid out in
+		-- its new place in that one, and drawn where it was.
+		if bag.at == nil or MotionPrefs.reduced then
+			bag.at = to
+		elseif bag.covered == covered and bag.at as float? != to then
+			local at: float = (bag.at as float?) ?? 0.0
+			local step: float = MotionPrefs.frame(dt) / MotionPrefs.time(time)
+
+			if covered then
+				at = Math.min(at + step, 1.0)
+			else
+				at = Math.max(at - step, 0.0)
+			end
+
+			bag.at = at
+		elseif bag.covered != covered then
+			Repaint.request("TitleStrip")
+		end
+
+		bag.covered = covered
+
+		if bag.at as float? != to then
+			Repaint.request("TitleStrip")
+		end
+
+		local next: float = StripItem.shift(bag)
+		local was: float = el.shiftX
+
+		if next != was then
+			local m: float = Element.paintMargin
+			Repaint.moving()
+			el.markMovedWithin(Math.min(was, next) - m, -m, Math.max(was, next) + el.size.width + m, el.size.height + m, false)
+		end
+	end
+
+	-- Where the first thing in it begins is noted as well: centred in the
+	-- room it is given, that goes another way than the room's edge. As it is
+	-- laid out, not as it is drawn: some move it once more as they draw.
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local size: Size = self.super.layout(el, constraints)
+		local held: Element = el
+		local inner: float = 0.0
+
+		while held.childCount() > 0 do
+			held = held.childAt(1)!
+			inner = inner + held.offset.dx
+		end
+
+		el.data.scratch.inner = inner
+		el.passes = false
+
+		return size
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		local bag: table = el.data.scratch
+		local wide: integer, _ = Window.getSize()
+		local at: float = x + ((bag.inner as float?) ?? 0.0)
+
+		-- Not where a screen sliding in is now: where it stands.
+		local up: Element? = el.parent
+		while up != nil do
+			at = at - up!.shiftX
+			up = up!.parent
+		end
+
+		if StripItem.covered() then
+			bag.beside = at
+			bag.besideWide = wide
+		else
+			bag.clear = at
+			bag.clearWide = wide
+		end
+
+		local along: float = StripItem.shift(bag)
+		el.shiftX = along
+		el.paintChildren(x + along, y)
 	end
 end
 

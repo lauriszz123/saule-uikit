@@ -1,0 +1,157 @@
+from shine import Headless, Keyboard
+from init import *
+
+-- The window's buttons coming over the strip and going, as they do over a
+-- window that fills the screen.
+
+local laid = {count: 0}
+
+class Counted extends View
+	fn init()
+		self.super(nil)
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		laid.count += 1
+		return constraints.constrain(Size(20.0, 20.0))
+	end
+end
+
+-- What puts its child in the middle only as it draws, as the Editor's name.
+class Late extends View
+	fn init()
+		self.super(nil)
+	end
+
+	fn childViews() -> table<View>
+		local views: table<View> = {Text("Name")}
+		return views
+	end
+
+	fn layout(el: Element, constraints: Constraints) -> Size
+		local size: Size = constraints.biggest()
+		el.childAt(1)!.layout(Constraints(0.0, size.width, 0.0, size.height))
+		el.childAt(1)!.offset = Offset(size.width / 2.0 - 30.0, 0.0)
+		return size
+	end
+
+	fn paint(el: Element, x: float, y: float) -> nil
+		el.childAt(1)!.offset = Offset(el.size.width / 2.0, 0.0)
+		el.paintChildren(x, y)
+	end
+end
+
+local opened = fn(middle: View) -> Tester
+	MotionPrefs.reduced = false
+	return Tester(VStack(alignment: StackAlignment.Fill) do
+		Toolbar(windowTitle: false) do
+			BarButton("First", fn() end)
+			Counted()
+			show(middle)
+			BarButton("Last", fn() end)
+		end
+		Spacer()
+	end, width: 800, height: 400)
+end
+
+local buttons = fn(t: Tester, reach: float)
+	Headless.setTitleBar(true, reach, 0.0)
+	t.pump()
+end
+
+local left = fn(t: Tester, name: string) -> float
+	return t.find(name).frame.x
+end
+
+local near = fn(a: float, b: float) -> boolean
+	return Math.abs(a - b) <= 1.0
+end
+
+describe "A toolbar that is the window's strip" do
+	after do
+		MotionPrefs.reduced = false
+	end
+
+	test "slides beside the window's buttons as they come, and back" do
+		local t = opened(Text("Month").centered().expanded())
+		buttons(t, 0.0)
+		t.wait(1.0)
+		local clear = left(t, "First")
+		local middle = left(t, "Month")
+		local last = left(t, "Last")
+		buttons(t, 76.0)
+		-- Where it was, in the frame it is laid out in its new place.
+		expect(near(left(t, "First"), clear)).toBeTrue()
+		expect(near(left(t, "Month"), middle)).toBeTrue()
+		local was = clear
+		for i = 1, 8 do
+			t.pump()
+			local now = left(t, "First")
+			expect(now > was).toBeTrue()
+			expect(now - was < 16.0).toBeTrue()
+			was = now
+		end
+		expect(was < 75.0).toBeTrue()
+		t.wait(0.5)
+		expect(near(left(t, "First"), 76.0)).toBeTrue()
+		-- What is centred goes half as far, what stands at the end not at all.
+		expect(near(left(t, "Month"), middle + (76.0 - clear) / 2.0)).toBeTrue()
+		expect(near(left(t, "Last"), last)).toBeTrue()
+		buttons(t, 0.0)
+		expect(near(left(t, "First"), 76.0)).toBeTrue()
+		t.pump(6)
+		expect(left(t, "First") < 76.0).toBeTrue()
+		expect(left(t, "First") > clear).toBeTrue()
+		t.wait(0.5)
+		expect(near(left(t, "First"), clear)).toBeTrue()
+		t.close()
+	end
+
+	test "so does what is put in its place only as it is drawn" do
+		local t = opened(Late().expanded())
+		buttons(t, 0.0)
+		t.wait(1.0)
+		local was = left(t, "Name")
+		buttons(t, 76.0)
+		expect(near(left(t, "Name"), was)).toBeTrue()
+		t.wait(0.6)
+		expect(near(left(t, "Name"), was + 30.0)).toBeTrue()
+		t.close()
+	end
+
+	test "turned back half way, it goes on from there" do
+		local t = opened(Spacer())
+		buttons(t, 0.0)
+		t.wait(1.0)
+		buttons(t, 76.0)
+		t.pump(6)
+		local was = left(t, "First")
+		buttons(t, 0.0)
+		expect(near(left(t, "First"), was)).toBeTrue()
+		t.pump(2)
+		expect(left(t, "First") < was).toBeTrue()
+		t.close()
+	end
+
+	test "is laid out once for it, and only drawn on its way" do
+		local t = opened(Spacer())
+		buttons(t, 0.0)
+		t.wait(1.0)
+		buttons(t, 76.0)
+		local before = laid.count
+		t.wait(0.6)
+		expect(laid.count).toBe(before)
+		expect(near(left(t, "First"), 76.0)).toBeTrue()
+		t.close()
+	end
+
+	test "is there at once with less motion" do
+		local t = opened(Spacer())
+		MotionPrefs.reduced = true
+		buttons(t, 0.0)
+		t.wait(1.0)
+		buttons(t, 76.0)
+		expect(near(left(t, "First"), 76.0)).toBeTrue()
+		t.close()
+	end
+end

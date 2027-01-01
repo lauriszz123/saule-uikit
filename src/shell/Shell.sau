@@ -243,6 +243,12 @@ export class Toolbar extends View
 			end
 		end
 
+		if unified then
+			for i: integer, item: View in row do
+				row[i] = TitleStrip.sliding(item)
+			end
+		end
+
 		local high: float = self.height ?? Sizes.bar()
 		local insets: EdgeInsets = EdgeInsets.symmetric(horizontal: self.inset)
 		local bag: table = context.data().scratch
