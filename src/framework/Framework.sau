@@ -2835,6 +2835,9 @@ export class Element
 			local leftover: Element? = pool[j]
 
 			if leftover != nil then
+				-- Where it was is drawn again: layout compares the children
+				-- there are by then, and it is none of them.
+				leftover!.damageOwn()
 				leftover!.unmount()
 				changed = true
 			end

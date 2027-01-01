@@ -1,0 +1,55 @@
+from shine import Graphics
+from init import Action, AppLoop, BuildContext, LazyGrid, Tester, Text, View
+
+-- A grid that loses cells within a row it keeps (what a search found,
+-- narrowed by a letter): where they were is drawn again.
+class Found extends View
+	static count: integer = 3
+	static more: Action? = nil
+
+	fn init()
+		self.super(nil)
+	end
+
+	fn body(context: BuildContext) -> View
+		local revision = context.state("revision", 0)
+		Found.more = fn()
+			revision.set(revision.int(0) + 1)
+		end
+		local cell = fn(i: integer) -> View
+			return Text("Cell " .. i)
+		end
+		local stamp = fn(i: integer) -> string
+			return tostring(i)
+		end
+		return LazyGrid(Found.count, 100.0, 40.0, cell, stamp: stamp)
+	end
+end
+
+describe "A lazy grid with fewer cells in a row" do
+	after do
+		AppLoop.partial = false
+	end
+
+	test "has the places of those gone drawn again" do
+		AppLoop.partial = true
+		local t = Tester(Found(), width: 400, height: 200)
+		t.settle()
+		Found.count = 1
+		Found.more!()
+		t.settle()
+		local at = Fake.home() .. "/seen.png"
+		Graphics.captureScreenshot(at)
+		local seen = Graphics.loadImage(at)!
+		local marks = 0
+		for y = 0, 39 do
+			for x = 110, 299 do
+				if seen.getPixel(x, y) != seen.getPixel(390, 190) then
+					marks = marks + 1
+				end
+			end
+		end
+		t.close()
+		expect(marks).toBe(0)
+	end
+end
